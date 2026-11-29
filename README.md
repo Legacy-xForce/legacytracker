@@ -1,5 +1,13 @@
 # Legacy Tracker
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)"  srcset="docs/brand/tracker-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/tracker-light.svg">
+    <img alt="Legacy Tracker" src="docs/brand/tracker-dark.svg" width="96">
+  </picture>
+</p>
+
 Real-time location sharing for the Legacy group. A phone app records where you
 go with a native tracking engine, a Fastify + PostGIS server serves it over REST
 and WebSocket, and a browser map shows it to the people you choose. Sign-in is
