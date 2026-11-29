@@ -19,7 +19,7 @@ describe('AppSwitcher', () => {
             'https://calendar.legacy-group.tech',
             window.location.origin,
             'https://auth.legacy-group.tech',
-            'https://casino.legacy-group.tech'
+            'https://legacy-casino.pages.dev'
         ]);
         expect(apps.every((a) => a.attributes('target') === undefined)).toBe(true);
         expect(apps[1].attributes('aria-current')).toBe('page');
