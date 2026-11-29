@@ -11,6 +11,7 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private var trackingChannel: TrackingChannel? = null
     private var updateChannel: UpdateChannel? = null
+    private var iconChannel: IconChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +39,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         trackingChannel = TrackingChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         updateChannel = UpdateChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        iconChannel = IconChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -45,6 +47,8 @@ class MainActivity : FlutterActivity() {
         trackingChannel = null
         updateChannel?.dispose()
         updateChannel = null
+        iconChannel?.dispose()
+        iconChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

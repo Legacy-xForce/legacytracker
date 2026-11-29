@@ -9,6 +9,8 @@ import '../../../core/constants.dart';
 import '../../auth/api_tokens_screen.dart';
 import '../../auth/auth_provider.dart';
 import '../../debug/debug_log_screen.dart';
+import '../../settings/app_icon.dart';
+import '../../settings/app_icon_card.dart';
 import '../../updates/app_updater.dart';
 import '../../updates/app_updates_card.dart';
 import '../../updates/update_channel_card.dart';
@@ -74,6 +76,10 @@ class TrackingProfileTab extends StatelessWidget {
           const SizedBox(height: 24),
           const _SectionLabel('Appearance'),
           const AppearanceCard(),
+          if (AppIcon.isSupported) ...[
+            const SizedBox(height: 8),
+            const AppIconCard(),
+          ],
           const SizedBox(height: 24),
           const _SectionLabel('Map'),
           const DefaultMapStyleCard(),
