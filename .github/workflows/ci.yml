@@ -68,6 +68,16 @@ jobs:
       - uses: ./.github/actions/flutter-env
       - name: Cache Swift Package Manager
         uses: ./.github/actions/spm-cache
+      # Cached build products are compiler-specific: a new Xcode major version
+      # starts a fresh cache instead of reusing objects built by another one.
+      - name: Read Xcode version
+        id: xcode
+        run: echo "major=$(xcodebuild -version | head -n 1 | awk '{print $2}' | cut -d. -f1)" >> "$GITHUB_OUTPUT"
+      - name: Cache Xcode build products
+        uses: ./.github/actions/xcode-cache
+        with:
+          key: xcode-derived-${{ runner.os }}-xcode${{ steps.xcode.outputs.major }}-${{ hashFiles('src/client/pubspec.lock', 'src/client/ios/Runner.xcodeproj/project.pbxproj') }}
+          restore-key: xcode-derived-${{ runner.os }}-xcode${{ steps.xcode.outputs.major }}-
       - name: Build iOS release app without code signing
         run: flutter build ios --release --no-codesign
         working-directory: src/client
@@ -100,25 +110,45 @@ jobs:
           if [ "${{ github.event_name }}" = pull_request ]; then
             files=$(gh pr diff ${{ github.event.pull_request.number }} --name-only -R ${{ github.repository }})
           else
-            files=$(gh api "repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}" -q '.files[].filename' || echo src/client/ios/)
+            files=$(gh api "repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}" -q '.files[].filename' || echo src/client/ios/Runner/Tracking/)
           fi
-          if grep -qE '^(src/client/ios/|src/client/test/fixtures/tracking-vectors\.json|src/client/android/app/src/main/kotlin/com/legacy/legacytracker/tracking/)' <<<"$files"; then
+          # Only the engine sources and the vectors they share: an icon, a
+          # plist or any other UI change must not pay for a simulator build.
+          if grep -qE '^(src/client/ios/Runner/Tracking/|src/client/ios/RunnerTests/TrackingVectorsTests\.swift|src/client/test/fixtures/tracking-vectors\.json|src/client/android/app/src/main/kotlin/com/legacy/legacytracker/tracking/)' <<<"$files"; then
             echo changed=true >> "$GITHUB_OUTPUT"
           fi
       - name: Engine unit tests (Swift)
         if: steps.engine.outputs.changed == 'true'
         working-directory: src/client
         run: |
-          set -o pipefail
-          flutter build ios --config-only --simulator --debug
+          set -euo pipefail
+          # flutter-env already ran pub get; don't pay for it a second time.
+          flutter build ios --config-only --simulator --debug --no-pub
+
+          # Pin one device and the host architecture: without arch, xcodebuild
+          # matches both slices of the same simulator and builds them twice.
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
           devices = json.load(sys.stdin)["devices"]
           print(next(d["udid"] for runtime, ds in devices.items() if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))
           ')
-          xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
-            -destination "id=$udid" -only-testing:RunnerTests/TrackingVectorsTests \
-            CODE_SIGNING_ALLOWED=NO | tail -n 80
+          arch=$(uname -m)
+          # Boot up front so startup time is visible in the log, not hidden
+          # inside xcodebuild's quiet test phase.
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+
+          # Keep the full xcodebuild output; tailing it through a pipe used to
+          # throw away the diagnostics exactly when the tests failed.
+          log="$RUNNER_TEMP/xcodebuild-vectors.log"
+          if ! xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+            -destination "platform=iOS Simulator,id=$udid,arch=$arch" \
+            -only-testing:RunnerTests/TrackingVectorsTests \
+            CODE_SIGNING_ALLOWED=NO > "$log" 2>&1; then
+            tail -n 200 "$log"
+            exit 1
+          fi
+          tail -n 40 "$log"
 
   # A rolling prerelease with the exact --release binaries from the two jobs
   # above, named after the commit they came from. Assets are raw files (not the

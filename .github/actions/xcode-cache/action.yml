@@ -1,0 +1,28 @@
+name: Xcode build cache
+description: >-
+  Cache Xcode's DerivedData between runs. Without it every CI run recompiles
+  Mapbox, Firebase and the rest of the SwiftPM graph from source, which costs
+  several minutes even when nothing in the app changed.
+inputs:
+  key:
+    description: Full cache key (lockfiles plus the Xcode major version).
+    required: true
+  restore-key:
+    description: Prefix used to restore a cache from an earlier lockfile change.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        # Products + Intermediates are what let Xcode skip compilation;
+        # SourcePackages holds the resolved SwiftPM checkouts, and the module
+        # cache avoids re-parsing SDK and package modules. Index and logs are
+        # deliberately left out — they are large and not reusable.
+        path: |
+          ~/Library/Developer/Xcode/DerivedData/Runner-*/Build/Products
+          ~/Library/Developer/Xcode/DerivedData/Runner-*/Build/Intermediates.noindex
+          ~/Library/Developer/Xcode/DerivedData/Runner-*/SourcePackages
+          ~/Library/Developer/Xcode/DerivedData/ModuleCache.noindex
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-key }}
