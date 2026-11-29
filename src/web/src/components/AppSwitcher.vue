@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-type AppId = 'calendar' | 'tracker' | 'auth';
+type AppId = 'calendar' | 'tracker' | 'auth' | 'casino';
 
 const props = defineProps<{ current: AppId }>();
 
@@ -23,6 +23,12 @@ const apps: { id: AppId; name: string; url: string; repo: string }[] = [
         name: 'Auth',
         url: 'https://auth.legacy-group.tech',
         repo: 'https://github.com/Legacy-xForce/legacy-auth'
+    },
+    {
+        id: 'casino',
+        name: 'Casino',
+        url: 'https://casino.legacy-group.tech',
+        repo: 'https://github.com/Legacy-xForce/legacy-casino'
     }
 ];
 
@@ -93,10 +99,10 @@ onBeforeUnmount(() => {
                 v-if="open"
                 role="menu"
                 aria-label="Legacy Apps"
-                class="bg-surface-container-high shadow-level-3 absolute top-[calc(100%+0.5rem)] right-0 z-10 w-72 origin-top-right rounded-xl p-4"
+                class="bg-surface-container-high shadow-level-3 absolute top-[calc(100%+0.5rem)] right-0 z-10 w-80 origin-top-right rounded-xl p-4"
             >
                 <p class="type-title-sm m-0 mb-3 px-1">Legacy <span class="text-on-surface-variant">Apps</span></p>
-                <div class="grid grid-cols-3 gap-1">
+                <div class="grid grid-cols-4 gap-1">
                     <div
                         v-for="app in appLinks"
                         :key="app.id"
@@ -111,17 +117,26 @@ onBeforeUnmount(() => {
                         >
                             <span class="relative block size-12">
                                 <img
-                                    :src="`/brand/${app.id}-dark.svg`"
-                                    class="app-mark-dark absolute inset-0 size-full"
+                                    v-if="app.id === 'casino'"
+                                    src="/brand/casino.svg"
+                                    class="absolute inset-0 size-full"
                                     alt=""
                                     aria-hidden="true"
                                 />
-                                <img
-                                    :src="`/brand/${app.id}-light.svg`"
-                                    class="app-mark-light absolute inset-0 hidden size-full"
-                                    alt=""
-                                    aria-hidden="true"
-                                />
+                                <template v-else>
+                                    <img
+                                        :src="`/brand/${app.id}-dark.svg`"
+                                        class="app-mark-dark absolute inset-0 size-full"
+                                        alt=""
+                                        aria-hidden="true"
+                                    />
+                                    <img
+                                        :src="`/brand/${app.id}-light.svg`"
+                                        class="app-mark-light absolute inset-0 hidden size-full"
+                                        alt=""
+                                        aria-hidden="true"
+                                    />
+                                </template>
                             </span>
                             <span class="type-body-sm text-on-surface text-center leading-tight">{{ app.name }}</span>
                         </a>
