@@ -18,6 +18,7 @@ const rosterEntry = {
     here_since: '2026-10-20T07:40:12.000Z',
     battery_level: 81,
     is_charging: false,
+    app_version: '1.9.2',
     tracking_issues: [],
     last_seen_at: iso
 };
@@ -373,7 +374,8 @@ export const openApiDocument = {
                                             timestamp: iso,
                                             source: 'move',
                                             battery_level: 81,
-                                            is_charging: false
+                                            is_charging: false,
+                                            app_version: '1.9.2'
                                         }
                                     ]
                                 },
@@ -1355,6 +1357,10 @@ export const openApiDocument = {
                     },
                     battery_level: { type: 'integer', minimum: 0, maximum: 100 },
                     is_charging: { type: 'boolean' },
+                    app_version: {
+                        type: ['string', 'null'],
+                        description: 'Installed app version the phone last reported.'
+                    },
                     tracking_issues: {
                         type: 'array',
                         items: { type: 'string' },
@@ -1400,6 +1406,10 @@ export const openApiDocument = {
                     },
                     battery_level: { type: 'integer', minimum: 0, maximum: 100 },
                     is_charging: { type: 'boolean' },
+                    app_version: {
+                        type: 'string',
+                        description: 'Installed app version, e.g. `1.9.2`. Leaving it out keeps the last report.'
+                    },
                     tracking_issues: {
                         type: 'array',
                         description:

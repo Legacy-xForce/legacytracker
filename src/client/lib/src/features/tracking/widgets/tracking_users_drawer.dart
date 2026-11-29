@@ -1200,6 +1200,19 @@ class _UserDetailPaneState extends State<_UserDetailPane>
             ],
           ),
         ],
+        if (profile.appVersion != null) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Icon(Icons.smartphone_rounded, size: 20),
+              const SizedBox(width: 12),
+              Text(
+                'App version ${profile.appVersion}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+          ),
+        ],
         if (sharing != null) ...[
           const SizedBox(height: 12),
           SwitchListTile(

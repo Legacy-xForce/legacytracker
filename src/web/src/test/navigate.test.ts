@@ -39,6 +39,7 @@ describe('the navigate pill', () => {
         hereSince: null,
         batteryLevel: 80,
         isCharging: false,
+        appVersion: null,
         trackingIssues: []
     };
 

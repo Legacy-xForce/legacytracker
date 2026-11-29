@@ -84,6 +84,7 @@ describe('the refresh button', () => {
         hereSince: null,
         batteryLevel: 80,
         isCharging: false,
+        appVersion: null,
         trackingIssues: []
     };
 

@@ -246,6 +246,8 @@ interface KnownLocation {
   recordedAt: string;
   batteryLevel: number | null;
   isCharging: boolean | null;
+  /** Installed app version the device last reported; null if it didn't say. */
+  appVersion: string | null;
   source: string | null;
   /** Settings blocking updates, as the device reported them; null if it didn't say. */
   trackingIssues: TrackingIssue[] | null;
@@ -262,6 +264,7 @@ interface LocationPayload {
   timestamp?: string;
   battery_level?: number;
   is_charging?: boolean;
+  app_version?: string;
   source?: string;
   tracking_issues?: unknown;
 }
@@ -807,6 +810,9 @@ async function ensureBackendSchema(): Promise<void> {
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_charging boolean",
     );
     await pool.query(
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS app_version text",
+    );
+    await pool.query(
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS tracking_issues text[] NOT NULL DEFAULT '{}'",
     );
     await pool.query(
@@ -976,6 +982,11 @@ function parseLocationItem(item: unknown): KnownLocation | null {
       : Math.max(0, Math.min(100, Math.round(batteryLevelRaw)));
   const isCharging =
     typeof payload.is_charging === "boolean" ? payload.is_charging : null;
+  const appVersion =
+    typeof payload.app_version === "string" &&
+    payload.app_version.trim().length > 0
+      ? payload.app_version.trim().slice(0, 64)
+      : null;
   const source =
     typeof payload.source === "string" && payload.source.trim().length > 0
       ? payload.source.trim()
@@ -990,6 +1001,7 @@ function parseLocationItem(item: unknown): KnownLocation | null {
     recordedAt: timestamp.toISOString(),
     batteryLevel,
     isCharging,
+    appVersion,
     source,
     trackingIssues: parseTrackingIssues(payload.tracking_issues),
   };
@@ -1048,6 +1060,7 @@ async function touchLastSeen(
   userId: string,
   batteryLevel: number | null,
   isCharging: boolean | null,
+  appVersion: string | null,
   trackingIssues: TrackingIssue[] | null,
 ): Promise<void> {
   try {
@@ -1056,9 +1069,10 @@ async function touchLastSeen(
        SET last_seen_at = now(),
            battery_level = COALESCE($2, battery_level),
            is_charging = COALESCE($3, is_charging),
-           tracking_issues = COALESCE($4::text[], tracking_issues)
+           app_version = COALESCE($4, app_version),
+           tracking_issues = COALESCE($5::text[], tracking_issues)
        WHERE id = $1`,
-      [userId, batteryLevel, isCharging, trackingIssues],
+      [userId, batteryLevel, isCharging, appVersion, trackingIssues],
     );
   } catch (error) {
     app.log.warn({ error, userId }, "Unable to update last_seen_at");
@@ -1107,7 +1121,7 @@ function isSamePosition(
  * stored — the engine's recorded points already describe the path to within
  * a few metres. Batches can arrive out of order (an offline backlog after a
  * newer live point), so the broadcast only moves a viewer's marker forward in
- * time; anything else just refreshes presence (last seen + battery).
+ * time; anything else just refreshes presence (last seen, battery and app version).
  */
 async function ingestPoints(
   userId: string,
@@ -1140,6 +1154,7 @@ async function ingestPoints(
     userId,
     newest.batteryLevel,
     newest.isCharging,
+    newest.appVersion,
     trackingIssues,
   );
 
@@ -1166,6 +1181,7 @@ async function ingestPoints(
           here_since: hereSince,
           battery_level: newest.batteryLevel,
           is_charging: newest.isCharging,
+          app_version: newest.appVersion,
           last_seen_at: lastSeenAt,
           ...issues,
         }
@@ -1175,6 +1191,7 @@ async function ingestPoints(
           here_since: hereSince,
           battery_level: newest.batteryLevel,
           is_charging: newest.isCharging,
+          app_version: newest.appVersion,
           last_seen_at: lastSeenAt,
           ...issues,
         };
@@ -1204,6 +1221,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     last_seen_at: Date | null;
     battery_level: number | null;
     is_charging: boolean | null;
+    app_version: string | null;
     tracking_issues: string[] | null;
     recorded_at: Date | null;
     latitude: number | null;
@@ -1212,7 +1230,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     heading: number | null;
   }>(
     `SELECT u.id, u.name, u.last_seen_at, u.battery_level, u.is_charging,
-            u.tracking_issues, l.recorded_at, l.latitude, l.longitude, l.speed, l.heading
+            u.app_version, u.tracking_issues, l.recorded_at, l.latitude, l.longitude, l.speed, l.heading
      FROM users u
      LEFT JOIN LATERAL (
        SELECT recorded_at,
@@ -1262,6 +1280,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
       here_since: dwells.get(row.id)?.since ?? null,
       battery_level: memory?.batteryLevel ?? row.battery_level,
       is_charging: memory?.isCharging ?? row.is_charging,
+      app_version: memory?.appVersion ?? row.app_version,
       tracking_issues: row.tracking_issues ?? [],
       last_seen_at: row.last_seen_at
         ? new Date(row.last_seen_at).toISOString()

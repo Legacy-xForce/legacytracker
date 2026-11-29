@@ -236,6 +236,15 @@ travels with uploads, so a fix shows up with the next one (a parked phone
 checks in about every 30 min; opening the app uploads right away). A user who
 isn't sharing with the viewer never has it revealed.
 
+### Installed app version
+
+Every upload also carries the installed version (`app_version`, e.g. `1.9.2`),
+read once natively on Android (`packageManager`) and iOS (`Info.plist`) and
+attached to each point just like battery. The server keeps the newest report in
+`users.app_version`, sends it on snapshot entries and live/presence updates,
+and leaves it out of redacted entries for users who hide from the viewer. An
+upload without the field (an older build) leaves the last value in place.
+
 ## Sharing with specific users
 
 Everyone with the tracker scope sees everyone by default. A user can switch
@@ -260,11 +269,11 @@ drawer. Admins get no exception.
 |---|---|
 | `POST /api/v1/devices` (JWT) | `{platform, replaces?}` → `{device_id, device_token}` |
 | `DELETE /api/v1/devices/:id` | JWT, or the device's own token |
-| `POST /api/v1/location` | Also accepts `Authorization: Device <token>` (plus `X-Token-Rotation: 1` to opt into rotation); `coords.accuracy`; `source` ∈ `move`, `trip_start`, `trip_end`, `ping`, `heartbeat`, `live` (not stored); response adds `stored`, `live_ttl_s`, and `device_token` when the token was rotated; broadcast only moves a marker forward in time |
+| `POST /api/v1/location` | Also accepts `Authorization: Device <token>` (plus `X-Token-Rotation: 1` to opt into rotation); `coords.accuracy`; `app_version`; `source` ∈ `move`, `trip_start`, `trip_end`, `ping`, `heartbeat`, `live` (not stored); response adds `stored`, `live_ttl_s`, and `device_token` when the token was rotated; broadcast only moves a marker forward in time |
 | FCM data | `lt_cmd` (`live`/`idle`/`refresh`), `lt_ttl` |
 | `POST /api/v1/users/:userId/location-refresh` (JWT) | Wakes that user's phone; `200` roster entry / `504 device_unreachable` / `403 not_sharing` / `409 no_device` / `404` |
 | History | `trip_start`/`trip_end` delimit sessions; silent stops (≥ 10 min, < 75 m) split; `heartbeat`/`ping` excluded; average speed = distance / time |
-| Schema | `location_history.accuracy`, `users.battery_level/is_charging/tracking_issues`, `devices` + `device_token_history` (`prev_token_hash`, `token_issued_at`), created by `ensureBackendSchema()` on boot |
+| Schema | `location_history.accuracy`, `users.battery_level/is_charging/app_version/tracking_issues`, `devices` + `device_token_history` (`prev_token_hash`, `token_issued_at`), created by `ensureBackendSchema()` on boot |
 
 ## Rollout
 

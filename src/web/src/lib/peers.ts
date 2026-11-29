@@ -5,7 +5,7 @@ import { parseTrackingIssues, type TrackingIssue } from './tracking-issues';
 export interface Peer {
     id: string;
     name: string;
-    /** False when they switched off sharing with us: no position, battery or presence. */
+    /** False when they switched off sharing with us: no position, battery, app version or presence. */
     sharing: boolean;
     latitude: number | null;
     longitude: number | null;
@@ -19,6 +19,8 @@ export interface Peer {
     lastSeenAt: number | null;
     batteryLevel: number | null;
     isCharging: boolean | null;
+    /** Installed app version their phone last reported; null until it says. */
+    appVersion: string | null;
     /** Phone settings that block their location updates, as they last reported them. */
     trackingIssues: TrackingIssue[];
 }
@@ -61,6 +63,7 @@ function applyUpdate(peers: Map<string, Peer>, payload: Record<string, unknown>)
               lastSeenAt: null,
               batteryLevel: null,
               isCharging: null,
+              appVersion: null,
               trackingIssues: []
           };
     if (incomingName !== null && incomingName !== id) peer.name = incomingName;
@@ -82,6 +85,9 @@ function applyUpdate(peers: Map<string, Peer>, payload: Record<string, unknown>)
     const battery = num(payload.battery_level);
     if (battery !== null) peer.batteryLevel = Math.round(battery);
     if (typeof payload.is_charging === 'boolean') peer.isCharging = payload.is_charging;
+    if (typeof payload.app_version === 'string' && payload.app_version !== '') {
+        peer.appVersion = payload.app_version;
+    }
     // An empty list is a report that nothing is wrong; a missing field leaves it as it was.
     if (Array.isArray(payload.tracking_issues)) peer.trackingIssues = parseTrackingIssues(payload.tracking_issues);
 
@@ -97,6 +103,7 @@ function applyUpdate(peers: Map<string, Peer>, payload: Record<string, unknown>)
             peer.lastSeenAt = null;
             peer.batteryLevel = null;
             peer.isCharging = null;
+            peer.appVersion = null;
             peer.trackingIssues = [];
         }
     }

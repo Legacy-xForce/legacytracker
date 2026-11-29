@@ -15,6 +15,7 @@ import '../../data/network/device_service.dart';
 import '../location/battery_service.dart';
 import '../location/tracking_engine.dart';
 import '../location/tracking_permissions.dart';
+import '../updates/app_updater.dart';
 import 'last_known_center.dart';
 
 /// UI-side view of location sharing.
@@ -43,6 +44,7 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
            ) {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_restoreCenter());
+    unawaited(_readOwnAppVersion());
     _peerSubscription = backend.peerStream.listen((data) {
       peers = data;
       notifyListeners();
@@ -96,6 +98,17 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether the map has a real place to open on: a live fix, or the one
   /// cached from the last session.
   bool get hasKnownLocation => lastLocation != null || _cachedCenter != null;
+
+  /// The engine knows the installed version natively; the UI's own profile
+  /// (which the stream deliberately skips) reads it from the updater instead.
+  Future<void> _readOwnAppVersion() async {
+    final status = await AppUpdater.status();
+    if (_disposed || status == null || status.currentVersionName.isEmpty) {
+      return;
+    }
+    selfProfile.appVersion = status.currentVersionName;
+    notifyListeners();
+  }
 
   Future<void> _restoreCenter() async {
     final center = await _lastCenter.load();

@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- snapshot can show battery badges even right after a server restart.
   battery_level integer,
   is_charging boolean,
+  -- Installed app version reported with uploads, so the roster can tell which
+  -- build a user is running even right after a server restart.
+  app_version text,
   -- Phone settings the device last reported as blocking location updates
   -- (see services/tracking-issues.ts); empty when nothing is wrong.
   tracking_issues text[] NOT NULL DEFAULT '{}',
