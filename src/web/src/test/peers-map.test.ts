@@ -20,6 +20,7 @@ function peer(id: string, name: string, latitude: number | null, longitude: numb
         lastSeenAt: Date.now(),
         batteryLevel: null,
         isCharging: null,
+        appVersion: null,
         trackingIssues: []
     };
 }

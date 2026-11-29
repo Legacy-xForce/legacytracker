@@ -81,6 +81,7 @@ async function sendLocation({ latitude, longitude, speed, heading }, source) {
         source,
         battery_level: 80,
         is_charging: false,
+        app_version: '1.9.2',
         tracking_issues: []
       }
     ])

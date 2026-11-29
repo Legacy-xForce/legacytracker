@@ -90,14 +90,33 @@ describe('applyMessage', () => {
         expect(isStale(ada, NOW)).toBe(false);
     });
 
+    it('keeps the installed app version across updates that do not mention it', () => {
+        const peers = roster({ user_id: 'a', username: 'Ada', app_version: '1.9.2' });
+        expect(peers.get('a')!.appVersion).toBe('1.9.2');
+
+        applyMessage(peers, { user_id: 'a', battery_level: 40 });
+        expect(peers.get('a')!.appVersion).toBe('1.9.2');
+
+        applyMessage(peers, { user_id: 'a', app_version: '1.9.3' });
+        expect(peers.get('a')!.appVersion).toBe('1.9.3');
+    });
+
     it('clears everything about someone who stops sharing', () => {
-        const peers = roster({ user_id: 'a', username: 'Ada', latitude: 1, longitude: 2, battery_level: 80 });
+        const peers = roster({
+            user_id: 'a',
+            username: 'Ada',
+            latitude: 1,
+            longitude: 2,
+            battery_level: 80,
+            app_version: '1.9.2'
+        });
         applyMessage(peers, { user_id: 'a', username: 'Ada', sharing: false });
 
         const ada = peers.get('a')!;
         expect(ada.sharing).toBe(false);
         expect(hasPosition(ada)).toBe(false);
         expect(ada.batteryLevel).toBeNull();
+        expect(ada.appVersion).toBeNull();
     });
 
     it('tracks the settings a phone reports as blocking its updates', () => {

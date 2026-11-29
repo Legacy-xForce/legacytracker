@@ -293,6 +293,10 @@ class RemoteBackend implements Backend {
     profile.batteryLevel =
         (payload['battery_level'] as num?)?.toInt() ?? profile.batteryLevel;
     profile.isCharging = payload['is_charging'] as bool? ?? profile.isCharging;
+    final appVersion = payload['app_version'] as String?;
+    if (appVersion != null && appVersion.isNotEmpty) {
+      profile.appVersion = appVersion;
+    }
     // An empty list is a report that nothing is wrong; a missing field
     // leaves it as it was.
     if (payload.containsKey('tracking_issues')) {
@@ -307,6 +311,7 @@ class RemoteBackend implements Backend {
         profile.lastSeenAt = null;
         profile.batteryLevel = null;
         profile.isCharging = null;
+        profile.appVersion = null;
         profile.trackingIssues = const [];
       }
     }

@@ -16,6 +16,9 @@ class UserProfile {
   int? batteryLevel;
   bool? isCharging;
 
+  /// Installed app version this user's phone last reported; null until it does.
+  String? appVersion;
+
   /// Phone settings this user's device last reported as blocking location
   /// updates; empty when nothing is wrong (or nothing was reported yet).
   List<TrackingIssue> trackingIssues;
@@ -47,6 +50,7 @@ class UserProfile {
     this.sharesWithMe = true,
     this.batteryLevel,
     this.isCharging,
+    this.appVersion,
     this.trackingIssues = const [],
     this.lastLocation,
     this.lastSeenAt,
@@ -63,6 +67,7 @@ class UserProfile {
     batterySavingEnabled: data['battery_saving_enabled'] as bool? ?? false,
     batteryLevel: (data['battery_level'] as num?)?.toInt(),
     isCharging: data['is_charging'] as bool?,
+    appVersion: data['app_version'] as String?,
   );
 
   /// Whether we haven't heard from this user's device for long enough that

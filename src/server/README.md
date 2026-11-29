@@ -264,6 +264,7 @@ Request body (single object or array, any order):
   "source": "move",
   "battery_level": 81,
   "is_charging": false,
+  "app_version": "1.9.2",
   "tracking_issues": ["battery_optimization"]
 }
 ```
@@ -277,6 +278,12 @@ report. Stored in `users.tracking_issues` and sent to viewers as
 `tracking_issues` on snapshot entries and live/presence updates (never in the
 redacted entry of a user who hides from the viewer). See
 `services/tracking-issues.ts`.
+
+`app_version` (optional): the installed app version (`1.9.2`) the phone sends
+with every point. The newest report wins and is stored in `users.app_version`;
+leaving the field out (older builds) keeps the last one. Like battery, it is
+sent to viewers on snapshot entries and live/presence updates, and omitted from
+the redacted entry of a user who hides from the viewer.
 
 `source`: `trip_start` / `move` / `trip_end` (recorded path), `ping` (on-demand
 fix), `heartbeat` (parked liveness), `live` (realtime while watched — broadcast
@@ -341,12 +348,12 @@ someone watches. See `services/dwell-tracker.ts`.
 **Live update** (broadcast on ingest when a user's newest point moved forward):
 
 ```json
-{ "user_id": "alice", "latitude": 45.07, "longitude": 7.68, "speed": 12.5, "heading": 270, "recorded_at": "...", "here_since": "...", "battery_level": 81, "is_charging": false, "tracking_issues": [], "last_seen_at": "..." }
+{ "user_id": "alice", "latitude": 45.07, "longitude": 7.68, "speed": 12.5, "heading": 270, "recorded_at": "...", "here_since": "...", "battery_level": 81, "is_charging": false, "app_version": "1.9.2", "tracking_issues": [], "last_seen_at": "..." }
 ```
 
 **Presence update** (same position, or an older batch arriving late): the same
-message without coordinates — refreshes `last_seen_at`, `here_since` and
-battery only.
+message without coordinates — refreshes `last_seen_at`, `here_since`, battery
+and app version only.
 
 **Signed out** (just before the server closes the socket, after a back-channel
 logout for the session that opened it): `{ "type": "signed_out" }`. Clients

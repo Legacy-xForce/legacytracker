@@ -19,6 +19,8 @@ final class Uploader {
     private let state: EngineState
     private let store: TrackingStore
     private let session: URLSession
+    /// The installed version can't change without relaunching the app.
+    private let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     /// Batch reads, JSON encoding and acknowledged deletes: off the main thread, one at a time.
     private let work = DispatchQueue(label: "com.legacy.legacytracker.upload", qos: .utility)
     private(set) var busy = false
@@ -77,9 +79,9 @@ final class Uploader {
         let store = self.store
         work.async { [weak self] in
             let batch = store.pending(limit: Tuning.uploadBatchSize)
-            var body: [[String: Any]] = batch.map { Uploader.json($0.fix, $0.source, $0.battery, $0.charging) }
+            var body: [[String: Any]] = batch.map { Uploader.json($0.fix, $0.source, $0.battery, $0.charging, self?.appVersion) }
             if let live = live {
-                body.append(Uploader.json(live, Uploader.sourceLive, liveBattery.0, liveBattery.1))
+                body.append(Uploader.json(live, Uploader.sourceLive, liveBattery.0, liveBattery.1, self?.appVersion))
             }
             // The server keeps the latest report, so the newest point carries it.
             if !body.isEmpty { body[body.count - 1]["tracking_issues"] = issues }
@@ -152,7 +154,7 @@ final class Uploader {
         return token
     }
 
-    static func json(_ fix: Fix, _ source: String, _ battery: Int?, _ charging: Bool?) -> [String: Any] {
+    static func json(_ fix: Fix, _ source: String, _ battery: Int?, _ charging: Bool?, _ appVersion: String?) -> [String: Any] {
         var coords: [String: Any] = [
             "latitude": fix.lat,
             "longitude": fix.lon,
@@ -168,6 +170,7 @@ final class Uploader {
         ]
         if let battery = battery { json["battery_level"] = battery }
         if let charging = charging { json["is_charging"] = charging }
+        if let appVersion = appVersion { json["app_version"] = appVersion }
         return json
     }
 }

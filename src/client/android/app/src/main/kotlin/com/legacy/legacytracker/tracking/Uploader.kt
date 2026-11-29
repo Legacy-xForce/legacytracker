@@ -38,6 +38,14 @@ class Uploader(context: Context, private val state: EngineState, private val sto
     private val appContext = context.applicationContext
     private val lock = Any()
 
+    /** The installed version can't change without restarting the process. */
+    private val appVersion: String? = try {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+            .versionName?.takeIf { it.isNotEmpty() }
+    } catch (e: Exception) {
+        null
+    }
+
     /**
      * Uploads every pending point, plus [livePoint] — a broadcast-only fix the
      * server shows to viewers but never stores. Blocking; call off the main
@@ -60,11 +68,11 @@ class Uploader(context: Context, private val state: EngineState, private val sto
 
             val body = JSONArray()
             for (point in batch) {
-                body.put(pointJson(point.fix, point.source, point.battery, point.charging))
+                body.put(pointJson(point.fix, point.source, point.battery, point.charging, appVersion))
             }
             live?.let {
                 val (level, charging) = battery()
-                body.put(pointJson(it, SOURCE_LIVE, level, charging))
+                body.put(pointJson(it, SOURCE_LIVE, level, charging, appVersion))
             }
             // The phone's settings as of now ride on the newest point; the
             // server keeps the latest report, so older queued points needn't.
@@ -178,7 +186,13 @@ class Uploader(context: Context, private val state: EngineState, private val sto
 
         private fun iso(time: Long): String = isoFormat.get()!!.format(Date(time))
 
-        fun pointJson(fix: Fix, source: String, battery: Int?, charging: Boolean?): JSONObject {
+        fun pointJson(
+            fix: Fix,
+            source: String,
+            battery: Int?,
+            charging: Boolean?,
+            appVersion: String?,
+        ): JSONObject {
             val coords = JSONObject()
                 .put("latitude", fix.lat)
                 .put("longitude", fix.lon)
@@ -194,6 +208,7 @@ class Uploader(context: Context, private val state: EngineState, private val sto
                 .put("source", source)
             battery?.let { json.put("battery_level", it) }
             charging?.let { json.put("is_charging", it) }
+            appVersion?.let { json.put("app_version", it) }
             return json
         }
     }

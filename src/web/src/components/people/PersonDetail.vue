@@ -191,6 +191,9 @@ async function changeSharing(enabled: boolean) {
             <StatCard :icon="here.icon" :label="here.label" :value="here.value" />
         </div>
         <p v-else class="type-body-md mt-[18px]">No recent location</p>
+        <p v-if="peer.sharing && peer.appVersion" class="type-body-md text-on-surface-variant mt-3">
+            App version {{ peer.appVersion }}
+        </p>
 
         <template v-if="peer.sharing">
             <h3 class="type-title-sm mt-[22px] font-bold">Today</h3>
