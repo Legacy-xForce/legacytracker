@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import AppSwitcher from '../components/AppSwitcher.vue';
 
 describe('AppSwitcher', () => {
-    it('links to the three apps in place and their repositories in new tabs', async () => {
+    it('shows the Legacy Apps grid and one GitHub link for the current project', async () => {
         const switcher = mount(AppSwitcher, { props: { current: 'tracker' } });
         const trigger = switcher.get('button');
         expect(trigger.attributes('aria-label')).toBe('Legacy apps');
@@ -11,14 +11,10 @@ describe('AppSwitcher', () => {
 
         await trigger.trigger('click');
         const menu = switcher.get('[role="menu"]');
-        const items = menu.findAll('a[role="menuitem"]');
+        expect(menu.text()).toContain('Legacy Apps');
 
-        const apps = items.slice(0, 3);
-        expect(apps.map((a) => a.text().replace(/\s*Current$/, ''))).toEqual([
-            'Legacy Calendar',
-            'Legacy Tracker',
-            'Legacy Auth'
-        ]);
+        const apps = menu.findAll('a[role="menuitem"]');
+        expect(apps.map((a) => a.text())).toEqual(['Calendar', 'Tracker', 'Auth']);
         expect(apps.map((a) => a.attributes('href'))).toEqual([
             'https://calendar.legacy-group.tech',
             window.location.origin,
@@ -27,13 +23,11 @@ describe('AppSwitcher', () => {
         expect(apps.every((a) => a.attributes('target') === undefined)).toBe(true);
         expect(apps[1].attributes('aria-current')).toBe('page');
 
-        const repos = items.slice(3);
-        expect(repos.map((a) => a.attributes('href'))).toEqual([
-            'https://github.com/Legacy-xForce/legacy-calendar',
-            'https://github.com/Legacy-xForce/legacytracker',
-            'https://github.com/Legacy-xForce/legacy-auth'
-        ]);
-        expect(repos.every((a) => a.attributes('target') === '_blank')).toBe(true);
-        expect(repos.every((a) => a.attributes('rel') === 'noopener noreferrer')).toBe(true);
+        // The footer has a single GitHub icon, for this app's repository only.
+        const footer = menu.findAll('a').filter((a) => a.attributes('href')?.includes('github.com'));
+        expect(footer).toHaveLength(1);
+        expect(footer[0].attributes('href')).toBe('https://github.com/Legacy-xForce/legacytracker');
+        expect(footer[0].attributes('target')).toBe('_blank');
+        expect(footer[0].attributes('rel')).toBe('noopener noreferrer');
     });
 });
