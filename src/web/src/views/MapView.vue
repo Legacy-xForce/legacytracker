@@ -7,6 +7,7 @@ import PeersMap from '../components/PeersMap.vue';
 import PlaceDraftLayer, { type PlaceDraft } from '../components/places/PlaceDraftLayer.vue';
 import PlacesPanel from '../components/places/PlacesPanel.vue';
 import ReplayLayer from '../components/ReplayLayer.vue';
+import AppSwitcher from '../components/AppSwitcher.vue';
 import UserAvatar from '../components/UserAvatar.vue';
 import ApiTokensDialog from '../components/account/ApiTokensDialog.vue';
 import TripHistory from '../components/history/TripHistory.vue';
@@ -386,6 +387,7 @@ watch(replaying, (isReplaying) => {
         </div>
 
         <div class="absolute top-3 right-3 z-[1001] flex flex-col items-end gap-3">
+            <AppSwitcher current="tracker" />
             <PopoverMenu v-model="accountMenu">
                 <template #trigger>
                     <button

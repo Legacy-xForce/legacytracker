@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { AuthError } from '../api/auth';
+import AppSwitcher from '../components/AppSwitcher.vue';
 import BrandMark from '../components/BrandMark.vue';
 import Icon from '../components/ui/Icon.vue';
 import Spinner from '../components/ui/Spinner.vue';
@@ -26,7 +27,10 @@ async function signIn() {
 </script>
 
 <template>
-    <main class="flex min-h-full items-center justify-center overflow-hidden px-5 pt-8 pb-6">
+    <main class="relative flex min-h-full items-center justify-center overflow-hidden px-5 pt-8 pb-6">
+        <div class="absolute top-4 right-4 z-10">
+            <AppSwitcher current="tracker" />
+        </div>
         <section class="w-full max-w-[420px]">
             <BrandMark />
             <h1 class="type-headline-sm mt-5 text-center font-bold">Legacy Tracker</h1>
