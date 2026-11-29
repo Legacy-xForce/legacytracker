@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import AppSwitcher from '../components/AppSwitcher.vue';
 
 describe('AppSwitcher', () => {
-    it('shows the Legacy Apps grid and one GitHub link for the current project', async () => {
+    it('shows the Legacy Apps grid with a GitHub badge on each app', async () => {
         const switcher = mount(AppSwitcher, { props: { current: 'tracker' } });
         const trigger = switcher.get('button');
         expect(trigger.attributes('aria-label')).toBe('Legacy apps');
@@ -23,11 +23,14 @@ describe('AppSwitcher', () => {
         expect(apps.every((a) => a.attributes('target') === undefined)).toBe(true);
         expect(apps[1].attributes('aria-current')).toBe('page');
 
-        // The footer has a single GitHub icon, for this app's repository only.
-        const footer = menu.findAll('a').filter((a) => a.attributes('href')?.includes('github.com'));
-        expect(footer).toHaveLength(1);
-        expect(footer[0].attributes('href')).toBe('https://github.com/Legacy-xForce/legacytracker');
-        expect(footer[0].attributes('target')).toBe('_blank');
-        expect(footer[0].attributes('rel')).toBe('noopener noreferrer');
+        // Each tile carries a GitHub badge for its own repository.
+        const github = menu.findAll('a').filter((a) => a.attributes('href')?.includes('github.com'));
+        expect(github.map((a) => a.attributes('href'))).toEqual([
+            'https://github.com/Legacy-xForce/legacy-calendar',
+            'https://github.com/Legacy-xForce/legacytracker',
+            'https://github.com/Legacy-xForce/legacy-auth'
+        ]);
+        expect(github.every((a) => a.attributes('target') === '_blank')).toBe(true);
+        expect(github.every((a) => a.attributes('rel') === 'noopener noreferrer')).toBe(true);
     });
 });
