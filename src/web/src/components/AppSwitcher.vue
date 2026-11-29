@@ -1,30 +1,26 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import Icon from './ui/Icon.vue';
 
 type AppId = 'calendar' | 'tracker' | 'auth';
 
 const props = defineProps<{ current: AppId }>();
 
-const apps: { id: AppId; name: string; icon: string; url: string; repo: string }[] = [
+const apps: { id: AppId; name: string; url: string; repo: string }[] = [
     {
         id: 'calendar',
         name: 'Calendar',
-        icon: 'calendarMonth',
         url: 'https://calendar.legacy-group.tech',
         repo: 'https://github.com/Legacy-xForce/legacy-calendar'
     },
     {
         id: 'tracker',
         name: 'Tracker',
-        icon: 'location',
         url: 'https://tracker.legacy-group.tech',
         repo: 'https://github.com/Legacy-xForce/legacytracker'
     },
     {
         id: 'auth',
         name: 'Auth',
-        icon: 'lock',
         url: 'https://auth.legacy-group.tech',
         repo: 'https://github.com/Legacy-xForce/legacy-auth'
     }
@@ -96,7 +92,7 @@ onBeforeUnmount(() => {
                 v-if="open"
                 role="menu"
                 aria-label="Legacy Apps"
-                class="bg-surface-container-high shadow-level-3 absolute top-[calc(100%+0.5rem)] right-0 z-10 w-72 origin-top-right rounded-2xl p-4"
+                class="bg-surface-container-high shadow-level-3 absolute top-[calc(100%+0.5rem)] right-0 z-10 w-72 origin-top-right rounded-xl p-4"
             >
                 <p class="type-title-sm m-0 mb-3 px-1">Legacy <span class="text-on-surface-variant">Apps</span></p>
                 <div class="grid grid-cols-3 gap-1">
@@ -109,11 +105,19 @@ onBeforeUnmount(() => {
                         class="hover:bg-on-surface/6 flex flex-col items-center gap-2 rounded-xl p-2 no-underline"
                         :class="app.id === current ? 'bg-surface-container' : undefined"
                     >
-                        <span
-                            class="bg-surface-container flex size-12 items-center justify-center rounded-full"
-                            :class="app.id === current ? 'text-primary' : 'text-on-surface-variant'"
-                        >
-                            <Icon :name="app.icon as 'calendarMonth' | 'location' | 'lock'" :size="24" />
+                        <span class="relative block size-12">
+                            <img
+                                :src="`/brand/${app.id}-dark.svg`"
+                                class="app-mark-dark absolute inset-0 size-full"
+                                alt=""
+                                aria-hidden="true"
+                            />
+                            <img
+                                :src="`/brand/${app.id}-light.svg`"
+                                class="app-mark-light absolute inset-0 hidden size-full"
+                                alt=""
+                                aria-hidden="true"
+                            />
                         </span>
                         <span class="type-body-sm text-on-surface text-center leading-tight">{{ app.name }}</span>
                     </a>
@@ -139,3 +143,17 @@ onBeforeUnmount(() => {
         </Transition>
     </div>
 </template>
+
+<style scoped>
+.app-mark-light {
+    display: none;
+}
+
+html[data-theme='catppuccin-latte'] .app-mark-dark {
+    display: none;
+}
+
+html[data-theme='catppuccin-latte'] .app-mark-light {
+    display: block;
+}
+</style>
