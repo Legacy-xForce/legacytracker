@@ -616,6 +616,8 @@ class TrackingMapTabState extends State<TrackingMapTab>
       context,
       selectedLayer: widget.selectedLayer,
       onLayerSelected: widget.onLayerSelected,
+      mapVariant: settings?.mapVariant ?? MapVariant.auto,
+      onMapVariantChanged: (variant) => settings?.setMapVariant(variant),
       orientationLocked: settings?.orientationLocked ?? true,
       onOrientationLockChanged: (locked) =>
           settings?.setOrientationLocked(locked),

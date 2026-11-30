@@ -1,4 +1,7 @@
+/// <reference types="node" />
 import { mount } from '@vue/test-utils';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
 import MapVariantPicker from '../components/ui/MapVariantPicker.vue';
@@ -52,5 +55,18 @@ describe('MapVariantPicker', () => {
         expect(radio('Night').getAttribute('aria-checked')).toBe('true');
         expect(radio('Auto, follows the time of day').getAttribute('aria-checked')).toBe('false');
         wrapper.unmount();
+    });
+});
+
+describe('map lighting placement', () => {
+    const view = readFileSync(resolve(process.cwd(), 'src/views/MapView.vue'), 'utf8');
+    const dialog = readFileSync(resolve(process.cwd(), 'src/components/ui/AppearanceDialog.vue'), 'utf8');
+
+    it('lives in the top-right layers popover, not the Appearance dialog', () => {
+        // Issue #263: both clients keep this setting with the layer choices.
+        const popover = view.match(/<PopoverMenu v-model="styleMenu">[\s\S]*?<\/PopoverMenu>/)?.[0] ?? '';
+        expect(popover).toContain('<MapVariantPicker />');
+        expect(popover).toContain('icon="layers"');
+        expect(dialog).not.toContain('MapVariantPicker');
     });
 });

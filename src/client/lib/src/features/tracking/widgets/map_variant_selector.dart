@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../map_settings.dart';
 import '../map_variant.dart';
 
-/// The "Map lighting" card in the profile tab: the same variant selector the
-/// web's appearance dialog has - Auto follows the time of day, the rest pin
-/// one of Mapbox Standard's four presets. Saved on this device only.
-class MapVariantCard extends StatelessWidget {
-  const MapVariantCard({super.key});
+/// The "Map lighting" pills in the map's layers sheet: the same variant
+/// selector the web has - Auto follows the time of day, the rest pin one of
+/// Mapbox Standard's four presets. Saved on this device only.
+class MapVariantSelector extends StatelessWidget {
+  const MapVariantSelector({
+    super.key,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final MapVariant selected;
+  final ValueChanged<MapVariant> onChanged;
 
   static const _icons = {
     MapVariant.auto: Icons.brightness_auto_rounded,
@@ -20,40 +25,18 @@ class MapVariantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final settings = context.watch<MapSettings>();
-    final theme = Theme.of(context);
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Map lighting. Auto follows the time of day. '
-              'Saved on this device only.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final variant in MapVariant.values)
-                  _VariantPill(
-                    icon: _icons[variant]!,
-                    label: variant.label,
-                    selected: settings.mapVariant == variant,
-                    onTap: () => settings.setMapVariant(variant),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final variant in MapVariant.values)
+          _VariantPill(
+            icon: _icons[variant]!,
+            label: variant.label,
+            selected: selected == variant,
+            onTap: () => onChanged(variant),
+          ),
+      ],
     );
   }
 }
@@ -109,7 +92,9 @@ class _VariantPill extends StatelessWidget {
                     label,
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
                       fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected ? scheme.onPrimaryContainer : scheme.onSurface,
+                      color: selected
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurface,
                     ),
                   ),
                   if (selected) ...[

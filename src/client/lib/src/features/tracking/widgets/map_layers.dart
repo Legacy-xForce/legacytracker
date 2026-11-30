@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../map_variant.dart';
 import 'tracking_map_layer.dart';
+import 'map_variant_selector.dart';
 import '../../../core/tokens.dart';
 import '../../../core/palette.dart';
 
@@ -119,12 +121,14 @@ class MapLayerButton extends StatelessWidget {
   }
 }
 
-/// Opens the layers sheet from the bottom of the screen: map type, how the map
-/// may be turned and tilted, and what is drawn on it.
+/// Opens the layers sheet from the bottom of the screen: map type and lighting,
+/// how the map may be turned and tilted, and what is drawn on it.
 Future<void> showMapLayersSheet(
   BuildContext context, {
   required MapLayer selectedLayer,
   required ValueChanged<MapLayer> onLayerSelected,
+  required MapVariant mapVariant,
+  required ValueChanged<MapVariant> onMapVariantChanged,
   required bool orientationLocked,
   required ValueChanged<bool> onOrientationLockChanged,
   required bool view3d,
@@ -141,6 +145,8 @@ Future<void> showMapLayersSheet(
     builder: (context) => _MapLayersSheet(
       selectedLayer: selectedLayer,
       onLayerSelected: onLayerSelected,
+      mapVariant: mapVariant,
+      onMapVariantChanged: onMapVariantChanged,
       orientationLocked: orientationLocked,
       onOrientationLockChanged: onOrientationLockChanged,
       view3d: view3d,
@@ -157,6 +163,8 @@ class _MapLayersSheet extends StatefulWidget {
   const _MapLayersSheet({
     required this.selectedLayer,
     required this.onLayerSelected,
+    required this.mapVariant,
+    required this.onMapVariantChanged,
     required this.orientationLocked,
     required this.onOrientationLockChanged,
     required this.view3d,
@@ -169,6 +177,8 @@ class _MapLayersSheet extends StatefulWidget {
 
   final MapLayer selectedLayer;
   final ValueChanged<MapLayer> onLayerSelected;
+  final MapVariant mapVariant;
+  final ValueChanged<MapVariant> onMapVariantChanged;
   final bool orientationLocked;
   final ValueChanged<bool> onOrientationLockChanged;
   final bool view3d;
@@ -186,6 +196,7 @@ class _MapLayersSheetState extends State<_MapLayersSheet> {
   // The sheet stays open while switches are flipped, so it keeps its own copy
   // of what the caller owns.
   late MapLayer _layer = widget.selectedLayer;
+  late MapVariant _variant = widget.mapVariant;
   late bool _locked = widget.orientationLocked;
   late bool _view3d = widget.view3d;
   late bool? _events = widget.showEvents;
@@ -218,6 +229,25 @@ class _MapLayersSheetState extends State<_MapLayersSheet> {
                     ),
                   ),
               ],
+            ),
+            const SizedBox(height: 8),
+            const Divider(),
+            const SizedBox(height: 12),
+            Text('Map lighting', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              'Auto follows the time of day. Saved on this device only.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            MapVariantSelector(
+              selected: _variant,
+              onChanged: (variant) {
+                setState(() => _variant = variant);
+                widget.onMapVariantChanged(variant);
+              },
             ),
             const SizedBox(height: 8),
             const Divider(),
