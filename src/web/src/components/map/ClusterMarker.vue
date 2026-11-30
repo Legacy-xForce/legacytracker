@@ -34,7 +34,7 @@ function left(index: number): string {
 
 <template>
     <!-- Several people close together on screen: their faces in one bubble. A face selects that
-         person; the rest of the bubble zooms in until they separate. -->
+         person; the rest of the bubble opens the list of everyone in the group. -->
     <div
         class="peer-cluster"
         :style="{ width: `${width}px`, height: `${CLUSTER.height}px` }"

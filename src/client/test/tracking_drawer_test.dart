@@ -190,6 +190,81 @@ void main() {
     expect(find.text('Search checkpoints'), findsOneWidget);
   });
 
+  testWidgets('a group tap lists everyone in the bubble, not everyone', (
+    tester,
+  ) async {
+    final host = _GroupDrawerHost();
+    await tester.pumpWidget(host.build());
+    await _expand(tester);
+
+    host.selectGroup(['bob']);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Group'), findsOneWidget);
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('Carol'), findsNothing);
+    expect(find.text('Me'), findsNothing);
+
+    // The old zoom gesture is still one tap away.
+    await tester.tap(find.byTooltip('Zoom to people'));
+    expect(host.zoomCalls, 1);
+
+    // A person in the group opens their details; back returns to the group
+    // list, not to everyone.
+    await tester.tap(find.text('Bob'));
+    await tester.pumpAndSettle();
+    expect(host.selectedUserId, 'bob');
+    await tester.tap(find.byTooltip('Group'));
+    await tester.pumpAndSettle();
+    expect(host.clearCalls, 1);
+    expect(host.groupMemberIds, ['bob']);
+    expect(find.text('Bob'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('All people'));
+    await tester.pumpAndSettle();
+    expect(host.clearGroupCalls, 1);
+    expect(find.text('People'), findsOneWidget);
+    expect(find.text('Carol'), findsOneWidget);
+  });
+
+  testWidgets('a group selection opens a folded sheet', (tester) async {
+    final sizes = <double>[];
+    Widget build(List<String>? ids, int tick) {
+      return MultiProvider(
+        providers: [Provider<LocalAvatarStore?>.value(value: null)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 800,
+              child: TrackingUsersDrawer(
+                selfProfile: UserProfile(id: 'me', name: 'Me'),
+                peers: [UserProfile(id: 'bob', name: 'Bob')],
+                selfTrackingPaused: false,
+                selfMissingPermissions: false,
+                selfBatterySavingEnabled: false,
+                selectedUserId: null,
+                groupMemberIds: ids,
+                groupSelectionTick: tick,
+                onUserSelected: (_) {},
+                onSelectionCleared: () {},
+                onExtentChanged: sizes.add,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(null, 0));
+    await tester.pump();
+    final collapsed = sizes.last;
+
+    await tester.pumpWidget(build(['bob'], 1));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(sizes.last, greaterThan(collapsed));
+  });
+
   testWidgets('collapse folds the sheet back to its peek', (tester) async {
     final key = GlobalKey<TrackingUsersDrawerState>();
     final sizes = <double>[];
@@ -310,6 +385,81 @@ class _DrawerHost {
 
   void clearSelection() {
     selectedUserId = null;
+    _notifier.notify();
+  }
+}
+
+class _GroupDrawerHost {
+  _GroupDrawerHost();
+
+  List<String>? groupMemberIds;
+  String? selectedUserId;
+  int clearCalls = 0;
+  int clearGroupCalls = 0;
+  int zoomCalls = 0;
+  int _selectionTick = 0;
+  int _groupTick = 0;
+  final _notifier = _Rebuild();
+
+  Widget build() {
+    return MultiProvider(
+      providers: [
+        Provider<LocalAvatarStore?>.value(value: null),
+        ChangeNotifierProvider<AuthProvider>.value(value: _anonymousAuth()),
+        ChangeNotifierProvider<CheckpointsProvider>(
+          create: (_) => CheckpointsProvider(
+            service: CheckpointService(baseUrl: 'https://tracker.example'),
+          ),
+        ),
+      ],
+      child: MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 800,
+            child: ListenableBuilder(
+              listenable: _notifier,
+              builder: (context, _) => TrackingUsersDrawer(
+                selfProfile: UserProfile(id: 'me', name: 'Me'),
+                // Not sharing keeps the rows tappable without a location.
+                peers: [
+                  UserProfile(id: 'bob', name: 'Bob', sharesWithMe: false),
+                  UserProfile(id: 'carol', name: 'Carol', sharesWithMe: false),
+                ],
+                selfTrackingPaused: false,
+                selfMissingPermissions: false,
+                selfBatterySavingEnabled: false,
+                selectedUserId: selectedUserId,
+                selectionTick: _selectionTick,
+                groupMemberIds: groupMemberIds,
+                groupSelectionTick: _groupTick,
+                onUserSelected: (user) {
+                  selectedUserId = user.id;
+                  _selectionTick++;
+                  _notifier.notify();
+                },
+                onSelectionCleared: () {
+                  clearCalls++;
+                  selectedUserId = null;
+                  _notifier.notify();
+                },
+                onGroupCleared: () {
+                  clearGroupCalls++;
+                  groupMemberIds = null;
+                  selectedUserId = null;
+                  _notifier.notify();
+                },
+                onGroupZoom: () => zoomCalls++,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void selectGroup(List<String> ids) {
+    groupMemberIds = ids;
+    _groupTick++;
     _notifier.notify();
   }
 }

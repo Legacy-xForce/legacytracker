@@ -43,6 +43,10 @@ class TrackingUsersDrawer extends StatefulWidget {
     this.selectionTick = 0,
     required this.onUserSelected,
     required this.onSelectionCleared,
+    this.groupMemberIds,
+    this.groupSelectionTick = 0,
+    this.onGroupCleared,
+    this.onGroupZoom,
     this.onExtentChanged,
   });
 
@@ -60,6 +64,21 @@ class TrackingUsersDrawer extends StatefulWidget {
   /// The sheet went back to the list (header back button or Android back), so
   /// the selection that highlights the marker has to be dropped too.
   final VoidCallback onSelectionCleared;
+
+  /// Ids of the people folded into the cluster bubble the viewer tapped.
+  /// While this is set the list shows them instead of everyone; null is the
+  /// ordinary "People" view.
+  final List<String>? groupMemberIds;
+
+  /// Bumped on every group tap, including re-tapping the same bubble, so a
+  /// folded sheet reopens for the list.
+  final int groupSelectionTick;
+
+  /// The group header's "All people" button leaves group mode.
+  final VoidCallback? onGroupCleared;
+
+  /// Keeps the old zoom-to-separate gesture one tap away from the group list.
+  final VoidCallback? onGroupZoom;
 
   /// The fraction of the map's height the sheet currently covers, so the map
   /// can keep a focused marker in the part that's still visible.
@@ -105,9 +124,14 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
     // A selection made outside the drawer (tapping a marker or a cluster face
     // on the map) should open the same detail pane a drawer row tap would,
     // instead of leaving the drawer showing just the list.
-    if (widget.selectedUserId != null &&
-        (widget.selectedUserId != oldWidget.selectedUserId ||
-            widget.selectionTick != oldWidget.selectionTick)) {
+    final groupOpened =
+        widget.groupMemberIds != null &&
+        (widget.groupMemberIds != oldWidget.groupMemberIds ||
+            widget.groupSelectionTick != oldWidget.groupSelectionTick);
+    if (groupOpened ||
+        (widget.selectedUserId != null &&
+            (widget.selectedUserId != oldWidget.selectedUserId ||
+                widget.selectionTick != oldWidget.selectionTick))) {
       // During didUpdateWidget the sheet may not have a layout yet, and
       // expanding then is a silent no-op; wait for the frame.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -242,7 +266,7 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
   @override
   Widget build(BuildContext context) {
     final selfAvatarBytes = context.watch<LocalAvatarStore?>()?.bytes;
-    final users = [
+    final allUsers = [
       _DrawerUser(
         profile: widget.selfProfile,
         isSelf: true,
@@ -262,6 +286,10 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
             ),
           ),
     ];
+    final groupIds = widget.groupMemberIds;
+    final users = groupIds == null
+        ? allUsers
+        : allUsers.where((user) => groupIds.contains(user.profile.id)).toList();
 
     _DrawerUser? detailUser;
     if (widget.selectedUserId != null) {
@@ -342,8 +370,13 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
                           height: _headerHeight,
                           users: users,
                           showingDetail: detailUser != null && !_isCollapsed,
+                          groupSize: widget.groupMemberIds?.length,
                           onBack: _closeDetail,
                           onCheckpoints: _openCheckpoints,
+                          onLeaveGroup:
+                              widget.onGroupCleared ??
+                              widget.onSelectionCleared,
+                          onZoomGroup: widget.onGroupZoom,
                         ),
                       ),
                     ),
@@ -400,19 +433,28 @@ class _SheetHeader extends StatelessWidget {
     required this.height,
     required this.users,
     required this.showingDetail,
+    required this.groupSize,
     required this.onBack,
     required this.onCheckpoints,
+    required this.onLeaveGroup,
+    this.onZoomGroup,
   });
 
   final double height;
   final List<_DrawerUser> users;
   final bool showingDetail;
+
+  /// Set while the sheet lists the members of one tapped cluster bubble.
+  final int? groupSize;
   final VoidCallback onBack;
   final VoidCallback onCheckpoints;
+  final VoidCallback onLeaveGroup;
+  final VoidCallback? onZoomGroup;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final inGroup = groupSize != null;
     return SizedBox(
       height: height,
       child: Column(
@@ -432,46 +474,29 @@ class _SheetHeader extends StatelessWidget {
               child: Row(
                 children: [
                   if (showingDetail) ...[
-                    // The whole "All people" row is the back button. The
-                    // label used to sit outside the arrow's IconButton, so
-                    // tapping it fell through to the header's toggle gesture
-                    // and collapsed the sheet instead of going back.
-                    Tooltip(
-                      message: 'All people',
-                      child: Material(
-                        color: AppPalette.transparent,
-                        child: InkWell(
-                          onTap: onBack,
-                          borderRadius: AppShape.full,
-                          child: Semantics(
-                            button: true,
-                            label: 'All people',
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                minHeight: kMinInteractiveDimension,
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(2, 8, 14, 8),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.arrow_back_rounded,
-                                      color: theme.colorScheme.onSurface,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'All people',
-                                      style: theme.textTheme.titleMedium,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+                    // Back goes to the group list when one is open, otherwise
+                    // to everyone. The whole row is tappable: the label used
+                    // to sit outside the arrow's IconButton, so tapping it
+                    // fell through and collapsed the sheet instead.
+                    _HeaderBackButton(
+                      label: inGroup ? 'Group' : 'All people',
+                      onTap: onBack,
+                    ),
+                  ] else if (inGroup) ...[
+                    _HeaderBackButton(label: 'All people', onTap: onLeaveGroup),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        'Group',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    _countChip(theme, '$groupSize'),
                   ] else ...[
                     Text(
                       'People',
@@ -480,26 +505,22 @@ class _SheetHeader extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.secondaryContainer,
-                        borderRadius: AppShape.full,
-                      ),
-                      child: Text(
-                        '${users.length}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: theme.colorScheme.onSecondaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
+                    _countChip(theme, '${users.length}'),
                   ],
                   if (showingDetail)
                     const Spacer()
+                  else if (inGroup && onZoomGroup != null)
+                    // The old zoom-to-separate gesture stays one tap away.
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: IconButton(
+                          tooltip: 'Zoom to people',
+                          icon: const Icon(Icons.zoom_in_map_rounded),
+                          onPressed: onZoomGroup,
+                        ),
+                      ),
+                    )
                   else
                     // Expanded rather than a Spacer plus a fixed-width button:
                     // the label ellipsizes into whatever the "People" count
@@ -515,6 +536,67 @@ class _SheetHeader extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _countChip(ThemeData theme, String count) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: theme.colorScheme.secondaryContainer,
+      borderRadius: AppShape.full,
+    ),
+    child: Text(
+      count,
+      style: theme.textTheme.labelMedium?.copyWith(
+        color: theme.colorScheme.onSecondaryContainer,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+}
+
+/// The header's back row, shared by the detail and group-list views.
+class _HeaderBackButton extends StatelessWidget {
+  const _HeaderBackButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: AppPalette.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppShape.full,
+          child: Semantics(
+            button: true,
+            label: label,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minHeight: kMinInteractiveDimension,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(2, 8, 14, 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.arrow_back_rounded,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(label, style: theme.textTheme.titleMedium),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

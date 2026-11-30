@@ -89,7 +89,9 @@ const appearanceOpen = ref(false);
 const apiTokensOpen = ref(false);
 const sheetExpanded = ref(false);
 const selectedId = ref<string | null>(null);
-const view = ref<'people' | 'person' | 'history' | 'travel' | 'places'>('people');
+// The members of the cluster bubble that was tapped; the panel lists just them.
+const groupIds = ref<string[] | null>(null);
+const view = ref<'people' | 'group' | 'person' | 'history' | 'travel' | 'places'>('people');
 // The saved place being drawn in the editor, and what is under the crosshair meanwhile.
 const placeDraft = ref<PlaceDraft | null>(null);
 const crosshair = ref<{ latitude: number; longitude: number } | null>(null);
@@ -114,6 +116,10 @@ const people = computed(() =>
             return rank(a.id, a.sharing) - rank(b.id, b.sharing) || a.name.localeCompare(b.name);
         })
 );
+// The panel's list: everyone normally, just the bubble's members in group view.
+const listedPeople = computed(() =>
+    groupIds.value ? people.value.filter((peer) => groupIds.value!.includes(peer.id)) : people.value
+);
 const onMap = computed(() => people.value.filter(hasPosition));
 const self = computed(() => peers.peers.get(selfId.value) ?? null);
 const selfPosition = computed(() =>
@@ -137,7 +143,26 @@ function select(id: string) {
 
 function showPeople() {
     selectedId.value = null;
+    groupIds.value = null;
     view.value = 'people';
+}
+
+/** Tapping a cluster bubble opens the panel on everyone folded into it. */
+function openGroup(ids: string[]) {
+    groupIds.value = ids;
+    selectedId.value = null;
+    view.value = 'group';
+    sheetExpanded.value = true;
+}
+
+/** Back from a person returns to the group list when one is open. */
+function back() {
+    if (selectedId.value && groupIds.value) {
+        selectedId.value = null;
+        view.value = 'group';
+    } else {
+        showPeople();
+    }
 }
 
 // Leaving the tab drops the editor with it.
@@ -147,6 +172,7 @@ watch(view, (now) => {
 
 function showPlaces() {
     selectedId.value = null;
+    groupIds.value = null;
     view.value = 'places';
     sheetExpanded.value = true;
 }
@@ -182,10 +208,12 @@ function onCrosshair(latitude: number, longitude: number) {
 // let go of the highlight, the camera and the details the marker opened.
 function deselect() {
     selectedId.value = null;
-    if (view.value === 'person') view.value = 'people';
+    if (view.value === 'person') view.value = groupIds.value ? 'group' : 'people';
 }
 
 function showTravel() {
+    selectedId.value = null;
+    groupIds.value = null;
     view.value = 'travel';
     // On phones the leaderboard needs the room; the people list is fine peeking.
     sheetExpanded.value = true;
@@ -200,7 +228,7 @@ function openHistory() {
 
 function closeHistory() {
     history.close();
-    view.value = selected.value ? 'person' : 'people';
+    view.value = selected.value ? 'person' : groupIds.value ? 'group' : 'people';
 }
 
 function recenterOnSelf() {
@@ -342,6 +370,7 @@ watch(replaying, (isReplaying) => {
             :view3d="view3d"
             @select="select"
             @deselect="deselect"
+            @group="openGroup"
         >
             <CheckpointsLayer
                 v-if="(showCheckpoints || view === 'places') && !replaying"
@@ -544,7 +573,7 @@ watch(replaying, (isReplaying) => {
                     <button
                         class="hover:bg-on-surface/6 -ml-2 flex size-10 items-center justify-center rounded-full"
                         :aria-label="view === 'history' ? 'Back' : 'All people'"
-                        @click="view === 'history' ? closeHistory() : showPeople()"
+                        @click="view === 'history' ? closeHistory() : back()"
                     >
                         <Icon name="arrowBack" />
                     </button>
@@ -552,6 +581,21 @@ watch(replaying, (isReplaying) => {
                         <h2 class="type-title-md leading-tight font-bold">Trip history</h2>
                         <p class="type-body-sm text-on-surface-variant truncate">{{ history.userName }}</p>
                     </div>
+                    <template v-else-if="view === 'group'">
+                        <h2 class="type-title-md ml-1.5">Group</h2>
+                        <span
+                            class="bg-secondary-container text-on-secondary-container type-label-md ml-2 rounded-full px-2 py-0.5 font-bold"
+                            >{{ groupIds?.length }}</span
+                        >
+                        <button
+                            class="hover:bg-on-surface/6 ml-auto flex size-10 items-center justify-center rounded-full"
+                            aria-label="Zoom to people"
+                            title="Zoom to people"
+                            @click="mapView?.zoomToGroup(groupIds ?? [])"
+                        >
+                            <Icon name="zoomIn" :size="20" />
+                        </button>
+                    </template>
                     <h2 v-else class="type-title-md ml-1.5">All people</h2>
                 </template>
             </template>
@@ -587,12 +631,15 @@ watch(replaying, (isReplaying) => {
                 />
                 <div v-else class="px-3 pb-4">
                     <div v-if="!peers.loaded" class="text-primary flex justify-center p-6"><Spinner :size="28" /></div>
-                    <p v-else-if="people.length === 0" class="type-body-md text-on-surface-variant p-4 text-center">
-                        Nobody is sharing yet.
+                    <p
+                        v-else-if="listedPeople.length === 0"
+                        class="type-body-md text-on-surface-variant p-4 text-center"
+                    >
+                        {{ groupIds ? 'Nobody in this group is on the map.' : 'Nobody is sharing yet.' }}
                     </p>
                     <div v-else class="space-y-1">
                         <PersonRow
-                            v-for="peer in people"
+                            v-for="peer in listedPeople"
                             :key="peer.id"
                             :peer="peer"
                             :self="peer.id === selfId"

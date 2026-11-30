@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import type { Map as MapboxMap } from 'mapbox-gl';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { h, defineComponent, type ShallowRef } from 'vue';
 import PeersMap from '../components/PeersMap.vue';
 import { useMap } from '../lib/mapContext';
@@ -59,6 +59,42 @@ describe('PeersMap', () => {
         await wrapper.setProps({ peers: [peer('a', 'Ada', 45.1, 9.2)] });
         expect(document.querySelector('.peer-cluster')).toBeNull();
         expect(document.querySelectorAll('.peer-marker').length).toBe(1);
+        wrapper.unmount();
+    });
+
+    it('opens the group instead of zooming when the bubble is clicked', async () => {
+        const injected: ShallowRef<MapboxMap | null>[] = [];
+        const grabber = defineComponent({
+            setup() {
+                injected.push(useMap());
+                return () => null;
+            }
+        });
+        const wrapper = mount(PeersMap, {
+            attachTo: document.body,
+            props: {
+                peers: [peer('a', 'Ada', 45.1, 9.2), peer('b', 'Bob', 45.1001, 9.2001)],
+                selfId: 'a',
+                selectedId: null,
+                now: Date.now()
+            },
+            slots: { default: () => h(grabber) }
+        });
+        const fitBounds = vi.spyOn(injected[0].value!, 'fitBounds');
+
+        const click = (selector: string) =>
+            document.querySelector(selector)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        click('.peer-cluster__bubble');
+        expect(wrapper.emitted('group')?.[0]).toEqual([['a', 'b']]);
+        expect(fitBounds).not.toHaveBeenCalled();
+
+        // Faces still pick one person, and the panel's zoom action keeps the old gesture.
+        click('.peer-cluster [data-member="b"]');
+        expect(wrapper.emitted('select')?.[0]).toEqual(['b']);
+
+        wrapper.vm.zoomToGroup(['a', 'b']);
+        expect(fitBounds).toHaveBeenCalledTimes(1);
+        fitBounds.mockRestore();
         wrapper.unmount();
     });
 

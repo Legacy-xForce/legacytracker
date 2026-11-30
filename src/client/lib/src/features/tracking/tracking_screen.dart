@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../features/tracking/tracking_controller.dart';
+import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
 import '../auth/auth_provider.dart';
 import '../travel/travel_tab.dart';
@@ -37,6 +38,13 @@ class _TrackingScreenState extends State<TrackingScreen> {
   // A style picked on the map itself; null follows the default setting.
   MapLayer? _layerOverride;
   String? _selectedUserId;
+
+  /// The people currently folded into a cluster bubble the viewer tapped.
+  /// While set, the sheet lists just those people instead of everyone.
+  List<String>? _selectedGroupIds;
+  // Tapping the same bubble again has to reopen a sheet the viewer folded.
+  int _groupSelectionTick = 0;
+
   // Lets the back gesture tell the map tab to fold the sheet too, which is
   // the tab's own controller animation, not something props can express.
   final GlobalKey<TrackingMapTabState> _mapTabKey =
@@ -94,9 +102,28 @@ class _TrackingScreenState extends State<TrackingScreen> {
     context.read<TrackingController>().setMapTabSelected(index == _mapTab);
   }
 
+  /// Leaving one person's details: the group list (if any) stays open.
   void _clearSelection() {
     if (_selectedUserId == null) return;
     setState(() => _selectedUserId = null);
+  }
+
+  void _selectGroup(List<UserProfile> members) {
+    setState(() {
+      _selectedGroupIds = [for (final member in members) member.id];
+      _selectedUserId = null;
+      _groupSelectionTick++;
+    });
+  }
+
+  /// The group's "All people" button and the Android back gesture both leave
+  /// group mode entirely, not just the person whose details were open.
+  void _clearGroup() {
+    if (_selectedGroupIds == null && _selectedUserId == null) return;
+    setState(() {
+      _selectedGroupIds = null;
+      _selectedUserId = null;
+    });
   }
 
   @override
@@ -118,16 +145,23 @@ class _TrackingScreenState extends State<TrackingScreen> {
                   : Brightness.dark,
             ),
         child: SelectionBackGuard(
-          consumeBack: _selectedIndex != _mapTab || _selectedUserId != null,
+          consumeBack:
+              _selectedIndex != _mapTab ||
+              _selectedUserId != null ||
+              _selectedGroupIds != null,
           onBack: () {
             if (_selectedIndex != _mapTab) {
               _selectTab(_mapTab);
             } else {
               final tab = _mapTabKey.currentState;
               if (tab != null) {
-                tab.clearSelectionAndCollapse();
+                if (_selectedGroupIds != null) {
+                  tab.clearGroupAndCollapse();
+                } else {
+                  tab.clearSelectionAndCollapse();
+                }
               } else {
-                _clearSelection();
+                _clearGroup();
               }
             }
           },
@@ -157,6 +191,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           controller.selfProfile.batterySavingEnabled,
                       viewers: controller.viewers,
                       selectedUserId: _selectedUserId,
+                      groupMemberIds: _selectedGroupIds,
+                      groupSelectionTick: _groupSelectionTick,
                       mapboxTokenService: _mapboxTokenService,
                       onLayerSelected: (layer) =>
                           setState(() => _layerOverride = layer),
@@ -164,6 +200,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                         setState(() => _selectedUserId = user.id);
                       },
                       onSelectionCleared: _clearSelection,
+                      onGroupSelected: _selectGroup,
+                      onGroupCleared: _clearGroup,
                     );
                   },
                 ),

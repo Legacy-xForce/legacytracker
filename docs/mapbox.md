@@ -145,7 +145,9 @@ to an embedded token. The token request has no body and deliberately sends no
   annotation but never the touch point, so each visible face also gets a
   transparent hit-area annotation (`clusterFace` layer, created above the
   bubbles, stacked leftmost-on-top like the web): tapping a face opens that
-  person, anywhere else on the bubble keeps the zoom-to-separate tap.
+  person, anywhere else on the bubble opens the people sheet (phone) or panel
+  (web) listing everyone in the group. Both keep zoom-to-separate as a
+  "Zoom to people" action in that list's header.
 - Calendar events use a rounded-square pin in the event colour; checkpoints are
   geodesic polygons whose radius is respected in metres, with the web's name
   pill (dark, pin glyph, 12 px semibold) as an image marker from zoom 13;

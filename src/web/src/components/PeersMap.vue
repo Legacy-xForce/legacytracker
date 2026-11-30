@@ -43,7 +43,12 @@ const props = withDefaults(
         view3d: false
     }
 );
-const emit = defineEmits<{ select: [id: string]; deselect: [] }>();
+const emit = defineEmits<{
+    select: [id: string];
+    deselect: [];
+    /** The bubble body was tapped: show everyone in that group in the panel. */
+    group: [ids: string[]];
+}>();
 
 const element = ref<HTMLElement | null>(null);
 let map: MapboxMap | null = null;
@@ -94,7 +99,7 @@ function markerLabel(peer: Peer): string {
 }
 
 function groupLabel(members: { name: string }[]): string {
-    return `${members.length} people together: ${members.map((m) => m.name).join(', ')}. Zoom in`;
+    return `${members.length} people together: ${members.map((m) => m.name).join(', ')}. Show everyone in the group`;
 }
 
 function markerProps(peer: Peer) {
@@ -285,7 +290,7 @@ function regroup() {
     }
 }
 
-/** A face selects that person; anywhere else on the bubble zooms in until the group separates. */
+/** A face selects that person; anywhere else on the bubble lists everyone in the group. */
 function openGroup(ids: string[], event: MouseEvent) {
     const face = (event.target as Element | null)?.closest('[data-member]');
     const id = face?.getAttribute('data-member');
@@ -293,9 +298,17 @@ function openGroup(ids: string[], event: MouseEvent) {
         emit('select', id);
         return;
     }
+    following.value = null;
+    emit('group', ids);
+}
+
+/** The panel's zoom action keeps the old zoom-to-separate gesture available. */
+function zoomToGroup(ids: string[]) {
     if (!map) return;
     following.value = null;
-    map.fitBounds(boundsOf(ids.map((member) => entries.get(member)!.motion.shown)), {
+    const points = ids.map((id) => entries.get(id)?.motion.shown).filter((p): p is LatLng => !!p);
+    if (points.length === 0) return;
+    map.fitBounds(boundsOf(points), {
         ...framePadding(props.insets, 90),
         maxZoom: map.getMaxZoom(),
         duration: motion(duration.extraLong)
@@ -434,7 +447,7 @@ watch(
     }
 );
 
-defineExpose({ focus, fitEveryone, zoomBy, resetNorth, following, bearing });
+defineExpose({ focus, fitEveryone, zoomBy, zoomToGroup, resetNorth, following, bearing });
 </script>
 
 <template>

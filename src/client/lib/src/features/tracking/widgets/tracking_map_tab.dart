@@ -64,6 +64,10 @@ class TrackingMapTab extends StatefulWidget {
     required this.onLayerSelected,
     required this.onUserSelected,
     required this.onSelectionCleared,
+    required this.onGroupSelected,
+    required this.onGroupCleared,
+    this.groupMemberIds,
+    this.groupSelectionTick = 0,
     this.mapboxTokenService,
   });
 
@@ -87,12 +91,22 @@ class TrackingMapTab extends StatefulWidget {
   /// Who has the live map open right now, us included.
   final List<MapViewer> viewers;
   final String? selectedUserId;
+
+  /// The members of the group whose bubble the viewer tapped. The sheet shows
+  /// just these people while the list is set.
+  final List<String>? groupMemberIds;
+  final int groupSelectionTick;
   final ValueChanged<MapLayer> onLayerSelected;
   final ValueChanged<UserProfile> onUserSelected;
 
   /// The drawer returned to the list: drop the selected marker and the camera
   /// that was following them.
   final VoidCallback onSelectionCleared;
+
+  /// A tap on a group bubble asks the screen to open the people sheet on the
+  /// members of that group, instead of moving the camera.
+  final ValueChanged<List<UserProfile>> onGroupSelected;
+  final VoidCallback onGroupCleared;
 
   final MapboxTokenService? mapboxTokenService;
 
@@ -414,6 +428,32 @@ class TrackingMapTabState extends State<TrackingMapTab>
   void clearSelectionAndCollapse() {
     _clearSelection();
     _drawerKey.currentState?.collapse();
+  }
+
+  /// Back out of a group entirely: the sheet returns to everyone, folded.
+  void clearGroupAndCollapse() {
+    _clearSelection();
+    widget.onGroupCleared();
+    _drawerKey.currentState?.collapse();
+  }
+
+  List<UserProfile> _groupProfiles(List<String> ids) {
+    final byId = <String, UserProfile>{
+      for (final profile in [widget.selfProfile, ...widget.peers])
+        profile.id: profile,
+    };
+    return [
+      for (final id in ids)
+        if (byId[id] != null) byId[id]!,
+    ];
+  }
+
+  /// The sheet's "zoom to people" action keeps the old cluster gesture
+  /// available now that a plain bubble tap opens the member list.
+  void _zoomToGroup() {
+    final ids = widget.groupMemberIds;
+    if (ids == null) return;
+    _focusCluster(_groupProfiles(ids));
   }
 
   void _focusCluster(List<UserProfile> members) {
@@ -755,8 +795,12 @@ class TrackingMapTabState extends State<TrackingMapTab>
               selfBatterySavingEnabled: widget.selfBatterySavingEnabled,
               selectedUserId: widget.selectedUserId,
               selectionTick: _selectionTick,
+              groupMemberIds: widget.groupMemberIds,
+              groupSelectionTick: widget.groupSelectionTick,
               onUserSelected: _focusUser,
               onSelectionCleared: _clearSelection,
+              onGroupCleared: widget.onGroupCleared,
+              onGroupZoom: _zoomToGroup,
               onExtentChanged: (fraction) {
                 final changed = fraction != _sheetFraction;
                 _sheetFraction = fraction;
@@ -993,8 +1037,8 @@ class TrackingMapTabState extends State<TrackingMapTab>
           // The person bitmap is decoration: its 152x168 box is the beam's
           // footprint, and Mapbox hit-tests that whole box, so the payload
           // lives on a tight avatar-sized hit area instead (below). The
-          // cluster bitmap keeps its payload: the bubble body is the
-          // zoom-to-separate target.
+          // cluster bitmap keeps its payload: the bubble body opens the
+          // list of everyone in the group.
           payload: single
               ? null
               : [for (final m in group.members) m.value.profile],
@@ -1019,7 +1063,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
         // A face inside the bubble selects that person, like on the web.
         // The tap callback names the annotation but never the touch point,
         // so each visible face gets a transparent hit area over the bitmap;
-        // the bubble body keeps the zoom-to-separate tap. Right to left, so
+        // the bubble body opens the group's people. Right to left, so
         // the leftmost zone ends up on top where neighbours overlap - the
         // same stack order the web gives the faces.
         final hit = _imageFor(
@@ -1107,7 +1151,15 @@ class TrackingMapTabState extends State<TrackingMapTab>
     if (payload is UserProfile) {
       _focusUser(payload);
     } else if (payload is List<UserProfile>) {
-      _focusCluster(payload);
+      // Opening the group's list takes over from whoever the camera was
+      // following, as it did when a bubble tap moved the camera.
+      if (_autoFollow || _followedUserId != null) {
+        setState(() {
+          _autoFollow = false;
+          _followedUserId = null;
+        });
+      }
+      widget.onGroupSelected(payload);
     } else if (payload is CalendarEvent) {
       showEventDetails(context, payload);
     }
