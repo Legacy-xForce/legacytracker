@@ -69,6 +69,7 @@ class TrackingStatus {
     this.activityRecognition = true,
     this.batteryOptimizationIgnored = true,
     this.issues = const [],
+    this.gpsUsage = const [],
   });
 
   factory TrackingStatus.fromMap(Map<String, dynamic> map) {
@@ -99,6 +100,7 @@ class TrackingStatus {
       batteryOptimizationIgnored:
           map['batteryOptimizationIgnored'] as bool? ?? true,
       issues: TrackingIssue.parse(map['issues']),
+      gpsUsage: (map['gpsUsage'] as List?)?.cast<String>() ?? const [],
     );
   }
 
@@ -120,6 +122,9 @@ class TrackingStatus {
   /// Phone settings currently blocking location updates, as the engine reports
   /// them to the server with each upload.
   final List<TrackingIssue> issues;
+
+  /// How long GPS ran per day and cause, one ready-made line each.
+  final List<String> gpsUsage;
 }
 
 class TrackingLogEntry {

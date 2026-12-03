@@ -54,9 +54,9 @@ wake-ups cost milliseconds of native code instead of booting Dart.
 
 | | Android | iOS |
 |---|---|---|
-| Stationary → moving | Geofence exit (150 m around the parking spot, `INITIAL_TRIGGER_EXIT` on re-arm); Activity Recognition `IN_VEHICLE`/`ON_BICYCLE`/`RUNNING` enter; balanced-power fix > 150 m away (15 min, piggybacks other apps); app open & moved > 60 m | Region exit (150 m) — relaunches a terminated app; significant-location-change; visit departure; app open & moved > 60 m |
+| Stationary → moving | Geofence exit (150 m around the parking spot, `INITIAL_TRIGGER_EXIT` on re-arm); Activity Recognition `IN_VEHICLE`/`ON_BICYCLE`/`RUNNING` enter; balanced-power fix > 150 m away (15 min, piggybacks other apps); app open & moved > 60 m | Region exit (150 m) — relaunches a terminated app; significant-location-change; app open & moved > 60 m. A visit departure (ignored if over 10 min old) or an "outside the region" answer only takes one fix, and starts a trip if the phone really left |
 | Moving | FLP high accuracy, 2 s (batched 30 s), 1 s while live/visible, 5 s in battery saver; foreground service | Standard updates, best accuracy, `pausesLocationUpdatesAutomatically = false` |
-| Moving → stationary | Every fix within 40 m (or 1.5× accuracy) of the stop's first fix *and* centre for 5 min (2 min if activity says STILL); or no fix for 5 min | Same, with 2 min after 2 min of GPS speeds under 0.5 m/s standing in for STILL |
+| Moving → stationary | Every fix within 40 m (or 1.5× accuracy) of the stop's first fix *and* centre for 5 min (2 min if activity says STILL); or no usable fix (≤ 100 m) for 5 min, 15 min if last seen above 8 m/s (tunnel) | Same, with 2 min after 2 min of GPS speeds under 0.5 m/s standing in for STILL |
 | App on screen, parked | 1 s high accuracy until the app-open fix (or a ping, or while live), then balanced power every 10 s / 25 m | Best accuracy until that fix, then hundred-metre accuracy with a 25 m filter |
 | Wake-up safety net | WorkManager watchdog every 30 min (re-arm, resume a killed trip, heartbeat, flush); boot/app-update receiver | BGAppRefresh (opportunistic) |
 
@@ -114,6 +114,19 @@ red light, 12 m-radius junction turn, roundabout, highway bend, exit ramp):
 | This sampler | 53 of 359 fixes | 1.0 m | 6.3 m |
 | Old PASSIVE filter (50 m), given ideal GPS | 80 | 6.2 m | 46.9 m |
 | Old AGGRESSIVE filter (12 m + 3 s) | 102 | 1.5 m | 10.3 m |
+
+A phone waiting out the stop timeout indoors still records GPS bouncing around
+the building, usually already uploaded. The server cuts it off when building
+sessions: a slow (< 2.5 m/s) ending that stays inside a 125 m box for 4 min or
+more is dropped, and the trip ends where it arrived. The trim never
+removes a whole trip: if too little would be left, the trip is kept as recorded.
+
+## GPS usage in the debug log
+
+Both engines add up how long GPS ran each day and why (trip by trigger, ping by
+reason, app on screen) for the last 7 days. The activity log screen shows it and
+includes it when copied, so battery reports from different phones compare.
+Neither engine sends fixes to Flutter while the app is hidden.
 
 ## Uploading and offline
 

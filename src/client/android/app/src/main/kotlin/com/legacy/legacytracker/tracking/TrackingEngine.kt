@@ -70,6 +70,7 @@ class TrackingEngine private constructor(context: Context) {
     val state = EngineState(app)
     val store = TrackingStore.get(app)
     val uploader = Uploader(app, state, store)
+    private val gpsUsage = GpsUsage(state.gpsUsage) { state.gpsUsage = it }
     private val uploadExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "lt-upload") }
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(app) }
     private val geofencing by lazy { LocationServices.getGeofencingClient(app) }
@@ -208,6 +209,7 @@ class TrackingEngine private constructor(context: Context) {
             UploadWorker.cancel(app)
             store.clearPoints()
             state.clearRuntime()
+            gpsUsage.clear()
             // Read after the final upload, which may have rotated it.
             discarded = state.authHeader
             state.clearCredentials()
@@ -587,7 +589,7 @@ class TrackingEngine private constructor(context: Context) {
         val fast = foregroundPing != null || isLive()
         if (foregroundCallback != null) {
             if (foregroundFast == fast) return
-            stopForegroundSession()
+            removeForegroundUpdates()
         }
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
@@ -607,14 +609,30 @@ class TrackingEngine private constructor(context: Context) {
             fused.requestLocationUpdates(request, callback, looper)
             foregroundCallback = callback
             foregroundFast = fast
+            trackGpsUse()
         } catch (e: SecurityException) {
             log("position", "Foreground updates refused: ${e.message}")
         }
     }
 
     private fun stopForegroundSession() {
+        removeForegroundUpdates()
+        trackGpsUse()
+    }
+
+    private fun removeForegroundUpdates() {
         foregroundCallback?.let { fused.removeLocationUpdates(it) }
         foregroundCallback = null
+    }
+
+    private fun trackGpsUse() {
+        val session = trip?.takeIf { it.isRequestingGps }
+        val cause = when {
+            session != null -> "${session.kind.name.lowercase()}: ${GpsUsage.normalize(session.cause)}"
+            foregroundCallback != null -> "app on screen"
+            else -> null
+        }
+        gpsUsage.mark(cause)
     }
 
     private fun onForegroundFix(fix: Fix) {
@@ -900,6 +918,7 @@ class TrackingEngine private constructor(context: Context) {
     // ── Status and events for the UI ────────────────────────────────────────
 
     fun status(): Map<String, Any?> {
+        trackGpsUse()
         val anchor = state.anchor
         val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
         return mapOf(
@@ -921,6 +940,7 @@ class TrackingEngine private constructor(context: Context) {
             "activityRecognition" to hasActivityRecognition(),
             "batteryOptimizationIgnored" to power.isIgnoringBatteryOptimizations(app.packageName),
             "issues" to TrackingIssues.detect(app),
+            "gpsUsage" to gpsUsage.lines(),
         )
     }
 
@@ -943,7 +963,8 @@ class TrackingEngine private constructor(context: Context) {
     }
 
     private fun emitLocation(fix: Fix) {
-        if (listener == null) return
+        // Nobody sees the map of a hidden app; don't wake Flutter for every fix.
+        if (listener == null || !appVisible) return
         emit(
             mapOf(
                 "type" to "location",
@@ -991,7 +1012,13 @@ class TrackingEngine private constructor(context: Context) {
         private var callback: LocationCallback? = null
         private var profile: RequestProfile? = null
         private val startedAt = SystemClock.elapsedRealtime()
-        private var lastFixElapsed = SystemClock.elapsedRealtime()
+        /** Why GPS runs now: [reason], until a ping turns into a trip. */
+        var cause = reason
+            private set
+        val isRequestingGps get() = callback != null
+        /** Last fix good enough to detect a stop, and the speed it reported. */
+        private var lastUsableElapsed = SystemClock.elapsedRealtime()
+        private var lastUsableSpeed = -1f
         private var lastFix: Fix? = null
         private var lastAccepted: Fix? = null
         private var rejectedJumps = 0
@@ -1055,6 +1082,7 @@ class TrackingEngine private constructor(context: Context) {
             profile = null
             handler.removeCallbacks(tick)
             cancelSessionAlarm()
+            trackGpsUse()
         }
 
         fun finish(stop: Fix?): List<PathSampler.Recorded> = sampler.finishTrip(stop)
@@ -1079,6 +1107,7 @@ class TrackingEngine private constructor(context: Context) {
                 .build()
             try {
                 fused.requestLocationUpdates(request, cb, looper)
+                trackGpsUse()
                 if (kind == SessionKind.TRIP) log("position", "GPS ${wanted.name} (${wanted.intervalMs / 1000.0}s)")
             } catch (e: SecurityException) {
                 log("position", "GPS refused: ${e.message}")
@@ -1088,6 +1117,8 @@ class TrackingEngine private constructor(context: Context) {
         fun convertToTrip(why: String) {
             if (kind == SessionKind.TRIP) return
             kind = SessionKind.TRIP
+            cause = why
+            lastUsableElapsed = SystemClock.elapsedRealtime()
             prepareNewTrip(state.anchor)
             state.mode = TrackingMode.MOVING
             removeGeofence()
@@ -1096,6 +1127,7 @@ class TrackingEngine private constructor(context: Context) {
             tripService?.showNotification(ping = false)
             log("state", "Moving ($why)")
             refreshProfile()
+            trackGpsUse()
             scheduleTick()
             emitState()
         }
@@ -1107,7 +1139,6 @@ class TrackingEngine private constructor(context: Context) {
         }
 
         private fun onFix(fix: Fix) {
-            lastFixElapsed = SystemClock.elapsedRealtime()
             lastFix = fix
             lastFixTime = max(lastFixTime, fix.time)
             emitLocation(fix)
@@ -1124,6 +1155,8 @@ class TrackingEngine private constructor(context: Context) {
             if (isJump(fix)) return
 
             if (fix.accuracy <= Tuning.MAX_STOP_ACCURACY_M) {
+                lastUsableElapsed = SystemClock.elapsedRealtime()
+                if (fix.hasSpeed) lastUsableSpeed = fix.speed
                 val stop = stopDetector.offer(fix, stopTimeout())
                 if (stop != null) {
                     endTrip(this, stop, "no movement for ${stopTimeout() / 60_000} min")
@@ -1214,14 +1247,16 @@ class TrackingEngine private constructor(context: Context) {
             if (trip !== this) return
             val now = SystemClock.elapsedRealtime()
             if (lastFixTime > state.lastFixAt) state.lastFixAt = lastFixTime
+            trackGpsUse()
             if (kind == SessionKind.PING) {
                 if (now - startedAt >= Tuning.PING_TIMEOUT_MS) {
                     completePing(pingBest ?: lastFix)
                     return
                 }
             } else {
-                if (now - lastFixElapsed >= Tuning.NO_FIX_TIMEOUT_MS) {
-                    endTrip(this, currentStop(), "no GPS fixes for ${Tuning.NO_FIX_TIMEOUT_MS / 60_000} min")
+                val timeout = Tuning.noFixTimeoutMs(lastUsableSpeed)
+                if (now - lastUsableElapsed >= timeout) {
+                    endTrip(this, currentStop(), "no usable GPS fix for ${timeout / 60_000} min")
                     return
                 }
                 refreshProfile()

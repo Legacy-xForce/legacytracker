@@ -22,6 +22,7 @@ struct Fix {
 
     var hasSpeed: Bool { speed >= 0 }
     var hasAccuracy: Bool { accuracy < Fix.unknownAccuracy }
+    var age: TimeInterval { Date().timeIntervalSince1970 - Double(time) / 1000 }
 }
 
 extension Fix {

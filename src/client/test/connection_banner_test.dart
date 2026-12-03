@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +31,28 @@ void main() {
       await tester.pump();
       expect(monitor.quality, ConnectionQuality.good);
       expect(monitor.bannerVisible, isFalse);
+      monitor.dispose();
+    });
+
+    testWidgets('a probe finishing after the app is left stops the loop', (
+      tester,
+    ) async {
+      var probes = 0;
+      final answer = Completer<Duration>();
+      final monitor = ConnectionMonitor(
+        probe: () {
+          probes++;
+          return answer.future;
+        },
+      )..start();
+      monitor.didChangeAppLifecycleState(AppLifecycleState.paused);
+      answer.complete(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(minutes: 1));
+      expect(probes, 1);
+
+      monitor.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(probes, 2);
       monitor.dispose();
     });
 

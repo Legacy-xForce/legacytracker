@@ -88,6 +88,11 @@ class EngineState(context: Context) {
         get() = prefs.getString(K_LAST_UPLOAD_ERROR, null)
         set(value) { prefs.edit().putString(K_LAST_UPLOAD_ERROR, value).apply() }
 
+    /** Saved [GpsUsage] totals. */
+    var gpsUsage: String?
+        get() = prefs.getString(K_GPS_USAGE, null)
+        set(value) { prefs.edit().putString(K_GPS_USAGE, value).apply() }
+
     var lastFixAt: Long
         get() = prefs.getLong(K_LAST_FIX, 0L)
         set(value) { prefs.edit().putLong(K_LAST_FIX, value).apply() }
@@ -117,6 +122,7 @@ class EngineState(context: Context) {
             .remove(K_LAST_HEARTBEAT)
             .remove(K_ACTIVITY)
             .remove(K_ACTIVITY_AT)
+            .remove(K_GPS_USAGE)
             .commit()
     }
 
@@ -162,6 +168,7 @@ class EngineState(context: Context) {
         const val K_LAST_UPLOAD_OK = "last_upload_ok"
         const val K_LAST_UPLOAD_ERROR = "last_upload_error"
         const val K_LAST_FIX = "last_fix"
+        const val K_GPS_USAGE = "gps_usage"
         const val K_LAST_HEARTBEAT = "last_heartbeat"
         const val K_ACTIVITY = "activity"
         const val K_ACTIVITY_AT = "activity_at"

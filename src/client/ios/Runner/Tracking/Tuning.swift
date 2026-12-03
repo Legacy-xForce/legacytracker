@@ -22,7 +22,15 @@ enum Tuning {
     static let stopTimeoutStill: TimeInterval = 2 * 60
     /// Every fix with a valid speed below this, for `stopTimeoutStill`, counts as stopped.
     static let stillSpeed: Double = 0.5
+    /// No usable fix (none at all, or only ones too coarse to detect a stop) ends the trip.
     static let noFixTimeout: TimeInterval = 5 * 60
+    /// Last seen at road speed: probably a tunnel, so wait longer before ending the trip.
+    static let noFixTimeoutFast: TimeInterval = 15 * 60
+    static let fastSpeed: Double = 8
+    /// iOS can report a departure hours late; older than this it says nothing about now.
+    static let visitMaxAge: TimeInterval = 10 * 60
+    /// A fix older than this is a cached one and proves no movement.
+    static let maxFixAge: TimeInterval = 30
     static let tickInterval: TimeInterval = 20
     static let resumeWindow: TimeInterval = 10 * 60
 
@@ -50,4 +58,9 @@ enum Tuning {
 
     static let maxStoredPoints = 100_000
     static let maxLogEntries = 500
+    static let gpsUsageDays = 7
+
+    static func noFixTimeout(lastSpeed: Double) -> TimeInterval {
+        lastSpeed > fastSpeed ? noFixTimeoutFast : noFixTimeout
+    }
 }
