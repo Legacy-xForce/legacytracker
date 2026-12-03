@@ -100,3 +100,74 @@ test("a zigzag of GPS jitter that never leaves the spot is not a trip", () => {
   ]);
   assert.equal(sessions.length, 0);
 });
+
+test("wander recorded while waiting for the stop is trimmed off the end", () => {
+  // Modelled on issue #265: a real walk, then six minutes of indoor bouncing
+  // at walking pace before the engine decided the trip was over.
+  const bounce = [0, 40, -30, 25, -35, 45, -20, 30, -40, 10, 35, -25];
+  const sessions = buildSessions([
+    point(0, 0, 0, "trip_start"),
+    point(2, 200, 3),
+    point(4, 450, 4),
+    point(6, 700, 1.3),
+    ...bounce.map((offset, i) => point(6.5 + i * 0.5, 700 + offset, 1.2)),
+  ]);
+
+  assert.equal(sessions.length, 1);
+  const end = sessions[0].points[sessions[0].points.length - 1];
+  assert.equal(end.recordedAt, point(6, 700, 1.3).recordedAt);
+  assert.equal(sessions[0].pointCount, 4);
+});
+
+test("a slow walk that keeps getting somewhere keeps its ending", () => {
+  const sessions = buildSessions([
+    point(0, 0, 0, "trip_start"),
+    ...Array.from({ length: 10 }, (_, i) =>
+      point(i + 1, (i + 1) * 60, i === 0 ? 2.2 : 1),
+    ),
+  ]);
+
+  assert.equal(sessions[0].pointCount, 11);
+});
+
+test("a short slow approach is not mistaken for waiting", () => {
+  const sessions = buildSessions([
+    point(0, 0, 0, "trip_start"),
+    point(2, 800, 12),
+    point(3, 840, 1),
+    point(5, 860, 1),
+    point(6, 870, 0, "trip_end"),
+  ]);
+
+  assert.equal(sessions[0].pointCount, 5);
+});
+
+test("trimming the ending never makes a slow walk disappear", () => {
+  // The only reading above walking jitter falls in the part that is cut off.
+  const sessions = buildSessions([
+    point(0, 0, 0, "trip_start"),
+    point(1, 100, 1.2),
+    point(2, 200, 1.3),
+    point(3, 300, 1.2),
+    point(4, 400, 1.1),
+    point(5, 420, 2.4),
+    point(7, 390, 0.5),
+    point(10, 410, 0.1),
+  ]);
+
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].pointCount, 4);
+});
+
+test("a trip is left whole when trimming would shrink it to nothing", () => {
+  const sessions = buildSessions([
+    point(0, 0, 0, "trip_start"),
+    point(1, 90, 2.2),
+    point(2, 170, 1.2),
+    point(5, 150, 0.5),
+    point(8, 180, 0.1),
+  ]);
+
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].pointCount, 5);
+});

@@ -13,6 +13,13 @@ const MIN_SESSION_TOP_SPEED = 2.0;
 // somewhere: it must reach at least this far from where it started (the same
 // radius the engine's geofence uses to begin a trip).
 const MIN_SESSION_EXTENT_METERS = 150;
+// The engine only ends a trip after minutes without displacement, and what it
+// records meanwhile (indoors, GPS bounces around the building) has already been
+// uploaded. A trip's slow ending that stays inside one small box for this long
+// is that wait, not travel.
+const ARRIVAL_BOX_METERS = 125;
+const ARRIVAL_MIN_MINUTES = 4;
+const ARRIVAL_MAX_SPEED = 2.5;
 
 // Liveness/on-demand fixes taken while stationary — never part of a trip.
 const NON_TRIP_SOURCES = new Set(["heartbeat", "ping"]);
@@ -45,7 +52,62 @@ function minutesBetween(a: HistoryPoint, b: HistoryPoint): number {
   );
 }
 
-function summarize(points: HistoryPoint[]): LocationSession | null {
+/** Diagonal of the bounding box around `points`. */
+function boxDiagonalMeters(
+  minLat: number,
+  maxLat: number,
+  minLon: number,
+  maxLon: number,
+): number {
+  return haversineMeters(
+    { latitude: minLat, longitude: minLon },
+    { latitude: maxLat, longitude: maxLon },
+  );
+}
+
+/** Ends a trip where it arrived, dropping the wander recorded afterwards. */
+function trimArrival(points: HistoryPoint[]): HistoryPoint[] {
+  const last = points[points.length - 1];
+  if (!last) return points;
+
+  let arrival = points.length - 1;
+  let minLat = last.latitude;
+  let maxLat = last.latitude;
+  let minLon = last.longitude;
+  let maxLon = last.longitude;
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const p = points[i];
+    minLat = Math.min(minLat, p.latitude);
+    maxLat = Math.max(maxLat, p.latitude);
+    minLon = Math.min(minLon, p.longitude);
+    maxLon = Math.max(maxLon, p.longitude);
+    if (
+      p.speed >= ARRIVAL_MAX_SPEED ||
+      boxDiagonalMeters(minLat, maxLat, minLon, maxLon) > ARRIVAL_BOX_METERS
+    ) {
+      break;
+    }
+    arrival = i;
+  }
+
+  if (minutesBetween(points[arrival], last) < ARRIVAL_MIN_MINUTES) {
+    return points;
+  }
+  const trimmed = points.slice(0, arrival + 1);
+  // Trimming tidies a trip's end; it must never be why a trip disappears.
+  return extentMeters(trimmed) < MIN_SESSION_EXTENT_METERS ? points : trimmed;
+}
+
+/** How far the trip ever got from where it started. */
+function extentMeters(points: HistoryPoint[]): number {
+  return points.reduce(
+    (farthest, p) => Math.max(farthest, haversineMeters(points[0], p)),
+    0,
+  );
+}
+
+function summarize(recorded: HistoryPoint[]): LocationSession | null {
+  const points = trimArrival(recorded);
   if (points.length < MIN_SESSION_POINTS) {
     return null;
   }
@@ -53,14 +115,9 @@ function summarize(points: HistoryPoint[]): LocationSession | null {
   let distanceMeters = 0;
   let topSpeed = 0;
   let speedSum = 0;
-  let extentMeters = 0;
   for (let i = 0; i < points.length; i += 1) {
     speedSum += points[i].speed;
     topSpeed = Math.max(topSpeed, points[i].speed);
-    extentMeters = Math.max(
-      extentMeters,
-      haversineMeters(points[0], points[i]),
-    );
     if (i > 0) {
       distanceMeters += haversineMeters(points[i - 1], points[i]);
     }
@@ -68,8 +125,9 @@ function summarize(points: HistoryPoint[]): LocationSession | null {
 
   if (
     distanceMeters < MIN_SESSION_DISTANCE_METERS ||
-    extentMeters < MIN_SESSION_EXTENT_METERS ||
-    topSpeed < MIN_SESSION_TOP_SPEED
+    extentMeters(points) < MIN_SESSION_EXTENT_METERS ||
+    // Judged on everything recorded, so that trimming can't fail this.
+    !recorded.some((p) => p.speed >= MIN_SESSION_TOP_SPEED)
   ) {
     return null;
   }
