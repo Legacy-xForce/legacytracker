@@ -115,7 +115,7 @@ class TrackingMapTab extends StatefulWidget {
 }
 
 class TrackingMapTabState extends State<TrackingMapTab>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final MarkerIconFactory _icons = MarkerIconFactory();
   final Map<String, MarkerImage> _images = {};
   static const _maxCachedImages = 160;
@@ -178,7 +178,12 @@ class TrackingMapTabState extends State<TrackingMapTab>
     if (widget.centerIsKnown) _cameraZoom = _startZoom;
     _icons.addListener(_handleIconsChanged);
     _syncMarkerMotions();
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) =>
+      _syncAvatarAnimation();
 
   @override
   void didUpdateWidget(covariant TrackingMapTab oldWidget) {
@@ -193,6 +198,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _avatarAnimation?.cancel();
     _icons
       ..removeListener(_handleIconsChanged)
@@ -228,6 +234,10 @@ class TrackingMapTabState extends State<TrackingMapTab>
   void _syncAvatarAnimation() {
     _avatarAnimation?.cancel();
     _avatarAnimation = null;
+    // iOS keeps a hidden app running during a trip: a timer left going would
+    // wake the CPU up to 20 times a second the whole way.
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     final wait = _icons.untilNextAvatarFrame;
     if (wait == null) return;
     // Never faster than 20 fps: each frame is a 300x340 PNG that goes through
@@ -243,15 +253,12 @@ class TrackingMapTabState extends State<TrackingMapTab>
   void _advanceAvatars() {
     _avatarAnimation = null;
     if (!mounted) return;
-    final lifecycle = WidgetsBinding.instance.lifecycleState;
-    final visible =
-        TickerMode.valuesOf(context).enabled &&
-        (lifecycle == null || lifecycle == AppLifecycleState.resumed);
-    // Keep the clock running while hidden (so the loop is in step when it
-    // returns) but make no bitmaps nobody can see. Don't queue frames behind
+    // Make no bitmaps behind a covering screen. Don't queue frames behind
     // renders that haven't finished either: the marker keeps its last bitmap
     // (see _slotImages) and the animation slows down instead of the phone.
-    if (visible && _pendingImages.isEmpty) _publishScene();
+    if (TickerMode.valuesOf(context).enabled && _pendingImages.isEmpty) {
+      _publishScene();
+    }
     _syncAvatarAnimation();
   }
 

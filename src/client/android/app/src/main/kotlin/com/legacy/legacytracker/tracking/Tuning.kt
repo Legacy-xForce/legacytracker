@@ -48,8 +48,14 @@ object Tuning {
     const val STOP_TIMEOUT_MS = 5 * 60_000L
     /** Activity recognition says STILL: trust it and stop sooner. */
     const val STOP_TIMEOUT_STILL_MS = 2 * 60_000L
-    /** No fix at all (garage, tunnel) for this long ends the trip. */
+    /** No usable fix (none at all, or only ones too coarse to detect a stop) ends the trip. */
     const val NO_FIX_TIMEOUT_MS = 5 * 60_000L
+    /** Last seen at road speed: probably a tunnel, so wait longer before ending the trip. */
+    const val NO_FIX_TIMEOUT_FAST_MS = 15 * 60_000L
+    const val FAST_SPEED_MS = 8f
+
+    fun noFixTimeoutMs(lastSpeedMs: Float) =
+        if (lastSpeedMs > FAST_SPEED_MS) NO_FIX_TIMEOUT_FAST_MS else NO_FIX_TIMEOUT_MS
     const val SESSION_TICK_MS = 20_000L
     /** Inexact wake-up backstop in case the CPU sleeps through the tick. */
     const val SESSION_ALARM_MS = 6 * 60_000L
@@ -94,4 +100,5 @@ object Tuning {
     // ── Storage ─────────────────────────────────────────────────────────────
     const val MAX_STORED_POINTS = 100_000
     const val MAX_LOG_ENTRIES = 500
+    const val GPS_USAGE_DAYS = 7
 }

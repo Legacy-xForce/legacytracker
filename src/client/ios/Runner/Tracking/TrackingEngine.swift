@@ -29,10 +29,14 @@ private enum SessionKind { case trip, ping }
 private final class Session {
     var kind: SessionKind
     let reason: String
+    /// Why GPS runs now: `reason`, until a ping turns into a trip.
+    var cause: String
+    /// Last fix good enough to detect a stop, and the speed it reported.
+    var lastUsableAt = Date()
+    var lastUsableSpeed = -1.0
     let sampler = PathSampler()
     let stopDetector = StopDetector()
     let startedAt = Date()
-    var lastFixAt = Date()
     var lastFix: Fix?
     var lastAccepted: Fix?
     var rejectedJumps = 0
@@ -69,6 +73,7 @@ private final class Session {
     init(kind: SessionKind, reason: String) {
         self.kind = kind
         self.reason = reason
+        cause = reason
     }
 
     func prepareNewTrip(anchor: Fix?) {
@@ -115,6 +120,7 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     let state = EngineState()
     let store = TrackingStore()
     private(set) lazy var uploader = Uploader(state: state, store: store)
+    private lazy var gpsUsage = GpsUsage(state: state)
     private let manager = CLLocationManager()
     private let pathMonitor = NWPathMonitor()
 
@@ -321,6 +327,8 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
 
     private func convertToTrip(_ current: Session, _ reason: String) {
         current.kind = .trip
+        current.cause = reason
+        current.lastUsableAt = Date()
         current.prepareNewTrip(anchor: state.anchor)
         state.mode = .moving
         disarmRegion()
@@ -420,6 +428,19 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
             manager.stopUpdatingLocation()
             gpsRunning = false
         }
+        trackGpsUse()
+    }
+
+    private func trackGpsUse() {
+        var cause: String?
+        if gpsRunning {
+            if let current = session {
+                cause = "\(current.kind == .trip ? "trip" : "ping"): \(GpsUsage.normalize(current.cause))"
+            } else {
+                cause = "app on screen"
+            }
+        }
+        gpsUsage.mark(cause)
     }
 
     private func applyGpsProfile() {
@@ -456,9 +477,12 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     }
 
     private func tripFix(_ trip: Session, _ fix: Fix) {
-        trip.lastFixAt = Date()
         trip.lastFix = fix
         if isJump(trip, fix) { return }
+        if fix.accuracy <= Tuning.maxStopAccuracy {
+            trip.lastUsableAt = Date()
+            if fix.hasSpeed { trip.lastUsableSpeed = fix.speed }
+        }
 
         let timeout = trip.stopTimeout(after: fix)
         if fix.accuracy <= Tuning.maxStopAccuracy,
@@ -513,6 +537,8 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     }
 
     private func pingSessionFix(_ ping: Session, _ fix: Fix) {
+        // iOS often opens a session with the last cached location.
+        guard fix.age <= Tuning.maxFixAge else { return }
         ping.lastFix = fix
         if fix.accuracy <= Tuning.pingGoodAccuracy {
             completePing(ping, fix)
@@ -591,7 +617,7 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
 
     /// Significant-change updates while parked: a fallback trip trigger.
     private func significantChangeFix(_ fix: Fix) {
-        guard state.mode == .stationary else { return }
+        guard state.mode == .stationary, fix.age <= Tuning.maxFixAge else { return }
         guard let anchor = state.anchor else {
             if fix.accuracy <= Tuning.pingMaxAccuracy {
                 state.anchor = fix
@@ -616,12 +642,20 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didDetermineState regionState: CLRegionState, for region: CLRegion) {
         guard region.identifier == TrackingEngine.regionId, regionState == .outside,
               state.mode == .stationary, session == nil else { return }
-        enterMoving("outside the parked area")
+        // Judged from whatever position iOS has at hand, which indoors can be far off.
+        requestPing("outside the parked area")
     }
 
     func locationManager(_ manager: CLLocationManager, didVisit visit: CLVisit) {
         guard visit.departureDate != Date.distantFuture, state.mode == .stationary else { return }
-        enterMoving("visit ended")
+        let departed = visit.departureDate.timeIntervalSince1970
+        let parkedSince = Double(state.anchor?.time ?? 0) / 1000
+        guard Date().timeIntervalSince1970 - departed <= Tuning.visitMaxAge, departed > parkedSince else {
+            log("state", "Ignored an old visit departure")
+            return
+        }
+        // Take one fix first: it becomes a trip only if the phone really left.
+        requestPing("visit ended")
     }
 
     func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?, withError error: Error) {
@@ -683,6 +717,7 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
 
     private func onTick() {
         if lastFixTime > Int64(state.lastFixAt) { state.lastFixAt = Double(lastFixTime) }
+        trackGpsUse()
         guard let current = session else {
             stopTick()
             return
@@ -693,8 +728,9 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
                 completePing(current, current.pingBest ?? current.lastFix)
             }
         case .trip:
-            if Date().timeIntervalSince(current.lastFixAt) >= Tuning.noFixTimeout {
-                endTrip(current, stop: current.currentStop(), why: "no GPS fixes for \(Int(Tuning.noFixTimeout / 60)) min")
+            let timeout = Tuning.noFixTimeout(lastSpeed: current.lastUsableSpeed)
+            if Date().timeIntervalSince(current.lastUsableAt) >= timeout {
+                endTrip(current, stop: current.currentStop(), why: "no usable GPS fix for \(Int(timeout / 60)) min")
                 return
             }
             applyGpsProfile()
@@ -909,6 +945,7 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     }
 
     func status() -> [String: Any] {
+        trackGpsUse()
         let anchor = state.anchor
         let access = locationAccess()
         let lastFix = max(Double(lastFixTime), state.lastFixAt)
@@ -925,6 +962,7 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
             "activityRecognition": true,
             "batteryOptimizationIgnored": true,
             "issues": trackingIssues(access),
+            "gpsUsage": gpsUsage.lines(),
         ]
         if state.lastUploadOkAt > 0 { map["lastUploadAt"] = NSNumber(value: Int64(state.lastUploadOkAt * 1000)) }
         if let error = state.lastUploadError { map["lastUploadError"] = error }
@@ -956,7 +994,8 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     }
 
     private func emitLocation(_ fix: Fix) {
-        guard listener != nil else { return }
+        // Nobody sees the map of a hidden app; don't wake Flutter for every fix.
+        guard listener != nil, appVisible else { return }
         var event: [String: Any] = [
             "type": "location",
             "lat": fix.lat,

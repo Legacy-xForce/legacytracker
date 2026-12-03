@@ -59,6 +59,10 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
         'activity=${s.activityRecognition} '
         'batteryExempt=${s.batteryOptimizationIgnored}',
       )
+      ..writeln()
+      ..writeln('== GPS use ==')
+      ..writeln(s.gpsUsage.isEmpty ? 'none recorded' : s.gpsUsage.join('\n'))
+      ..writeln()
       ..writeln('entries: ${_entries.length}')
       ..writeln();
     for (final e in _entries) {
@@ -116,6 +120,23 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
           : Column(
               children: [
                 _SummaryHeader(summary: _summary),
+                if (_summary.gpsUsage.isNotEmpty)
+                  ExpansionTile(
+                    dense: true,
+                    title: const Text('GPS use'),
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 200),
+                        child: ListView(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                          children: [
+                            for (final line in _summary.gpsUsage) Text(line),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 const Divider(height: 1),
                 if (categories.isNotEmpty)
                   SizedBox(

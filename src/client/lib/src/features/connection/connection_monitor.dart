@@ -65,6 +65,7 @@ class ConnectionMonitor extends ChangeNotifier with WidgetsBindingObserver {
   bool _started = false;
   bool _disposed = false;
   bool _running = false;
+  bool _paused = false;
 
   ConnectionQuality get quality => _quality;
 
@@ -94,10 +95,12 @@ class ConnectionMonitor extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _paused = false;
       recheck();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       // Nobody is looking; don't spend battery on it.
+      _paused = true;
       _timer?.cancel();
       _timer = null;
     }
@@ -117,6 +120,8 @@ class ConnectionMonitor extends ChangeNotifier with WidgetsBindingObserver {
 
     _apply(latency);
     _timer?.cancel();
+    // A probe still in flight when the app was left must not restart the loop.
+    if (_paused) return;
     _timer = Timer(latency == null ? retryDelay : interval, _check);
   }
 
