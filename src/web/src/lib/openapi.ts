@@ -802,7 +802,7 @@ export const openApiDocument = {
                 operationId: 'register-device',
                 summary: 'Register a phone for background uploads',
                 description:
-                    'Only sessions of the Legacy Tracker phone app may register devices; a web session gets 403.',
+                    'Only sessions of the Legacy Tracker phone app may register devices; a web session gets 403. One phone per account: the account’s other phones are signed out, and a phone signed out that way gets 409 instead of a new credential until the user signs in again.',
                 security: sessionOnly,
                 requestBody: {
                     required: true,
@@ -823,6 +823,9 @@ export const openApiDocument = {
                             }
                         }
                     },
+                    '409': errorResponse(
+                        'The phone was signed out by a sign-in on another phone and must sign in again.'
+                    ),
                     ...commonErrors
                 }
             }
@@ -853,6 +856,50 @@ export const openApiDocument = {
                                     properties: { revoked: { type: 'boolean' } }
                                 },
                                 example: { revoked: true }
+                            }
+                        }
+                    },
+                    ...commonErrors
+                }
+            }
+        },
+        '/api/v1/devices/{id}/status': {
+            get: {
+                tags: ['Devices and app updates'],
+                operationId: 'device-status',
+                summary: 'Whether this phone still holds the account’s credential',
+                description:
+                    'One phone per account: signing in on another phone revokes this one. The app asks on launch and resume, and returns to the sign-in screen when `replaced` is true.',
+                security: tokenOrSession,
+                parameters: [
+                    {
+                        name: 'id',
+                        in: 'path',
+                        required: true,
+                        description: 'Device id.',
+                        schema: { type: 'string' }
+                    }
+                ],
+                responses: {
+                    '200': {
+                        description: 'The credential’s state.',
+                        content: {
+                            'application/json': {
+                                schema: {
+                                    type: 'object',
+                                    required: ['active', 'replaced'],
+                                    properties: {
+                                        active: {
+                                            type: 'boolean',
+                                            description: 'The device exists and has not been revoked.'
+                                        },
+                                        replaced: {
+                                            type: 'boolean',
+                                            description: 'Another phone signed in to the same account.'
+                                        }
+                                    }
+                                },
+                                example: { active: false, replaced: true }
                             }
                         }
                     },

@@ -14,6 +14,35 @@ export interface DeviceAuthOptions {
   onReuse?: (device: { deviceId: string; userId: string }) => void;
 }
 
+/** A phone that registered while another one held the account's credential. */
+export class DeviceReplacedError extends Error {
+  constructor() {
+    super("The account is signed in on another phone");
+    this.name = "DeviceReplacedError";
+  }
+}
+
+/** A device this registration (or a sweep) signed out. */
+export interface RevokedDevice {
+  deviceId: string;
+  /** The OP session the device registered with, to close its streams. */
+  sessionSid: string | null;
+}
+
+export interface DeviceRegistration {
+  deviceId: string;
+  token: string;
+  /** Phones this registration signed out, for closing their streams. */
+  replaced: RevokedDevice[];
+}
+
+export interface DeviceStatus {
+  /** The row exists and has not been revoked. */
+  active: boolean;
+  /** Another phone took the account's credential over. */
+  replaced: boolean;
+}
+
 interface CacheEntry {
   identity: DeviceIdentity | null;
   /** When the token was issued (0 for unknown tokens). */
@@ -28,6 +57,13 @@ interface TokenRow {
   token_hash: string;
   prev_token_hash: string | null;
   issued_at: Date;
+}
+
+interface RevokedRow {
+  id: string;
+  token_hash: string;
+  prev_token_hash: string | null;
+  session_sid: string | null;
 }
 
 // Live mode uploads a point every few seconds per device; caching keeps that
@@ -56,6 +92,14 @@ export const DEVICE_SCHEMA: readonly string[] = [
   "ALTER TABLE devices ADD COLUMN IF NOT EXISTS prev_token_hash text",
   "CREATE UNIQUE INDEX IF NOT EXISTS devices_prev_token_hash_idx ON devices (prev_token_hash)",
   "ALTER TABLE devices ADD COLUMN IF NOT EXISTS token_issued_at timestamptz NOT NULL DEFAULT now()",
+  // Why a credential was revoked: `replaced` is a sign-in elsewhere (never
+  // re-registered without the user signing in again), `inactive` is the
+  // inactivity sweep, `signed_out` covers explicit sign-out and OP logout.
+  "ALTER TABLE devices ADD COLUMN IF NOT EXISTS revoked_reason text",
+  // The OP session that registered this device, so a back-channel logout can
+  // end its tracking too.
+  "ALTER TABLE devices ADD COLUMN IF NOT EXISTS session_sid text",
+  "CREATE INDEX IF NOT EXISTS devices_session_sid_idx ON devices (session_sid)",
   `CREATE TABLE IF NOT EXISTS device_token_history (
      token_hash text PRIMARY KEY,
      device_id text NOT NULL REFERENCES devices(id),
@@ -70,6 +114,13 @@ export function hashDeviceToken(token: string): string {
 
 function newToken(): string {
   return crypto.randomBytes(32).toString("base64url");
+}
+
+function revokedDevices(rows: RevokedRow[]): RevokedDevice[] {
+  return rows.map((row) => ({
+    deviceId: row.id,
+    sessionSid: row.session_sid,
+  }));
 }
 
 /**
@@ -89,6 +140,12 @@ function newToken(): string {
  * consumes that hash without issuing a replacement, so the copy stops
  * working while the real phone keeps tracking with its current token. No
  * credential is ever handed to whoever triggered a reuse warning.
+ *
+ * One phone per account: registering signs the account's other phones out
+ * (`revoked_reason = 'replaced'`, see [register]), and a credential whose
+ * device has not uploaded or been created within [revokeInactive]'s window is
+ * revoked. Revoked rows are kept for [pruneRevoked]'s retention window so an
+ * old token that comes back can still be recognised, then deleted.
  */
 export class DeviceAuth {
   private readonly cache = new Map<string, CacheEntry>();
@@ -108,36 +165,151 @@ export class DeviceAuth {
     userId: string,
     platform: string | null,
     replacesDeviceId: string | null,
-  ): Promise<{ deviceId: string; token: string }> {
+    sessionSid: string | null = null,
+  ): Promise<DeviceRegistration> {
+    // An app whose own credential was revoked because the user signed in
+    // elsewhere must not take the account back: it has to sign in again.
+    if (replacesDeviceId) {
+      const previous = await this.pool.query<{
+        revoked_reason: string | null;
+      }>("SELECT revoked_reason FROM devices WHERE id = $1 AND user_id = $2", [
+        replacesDeviceId,
+        userId,
+      ]);
+      if (previous.rows[0]?.revoked_reason === "replaced") {
+        throw new DeviceReplacedError();
+      }
+    }
+
     const token = newToken();
     const deviceId = crypto.randomUUID();
     await this.pool.query(
-      `INSERT INTO devices (id, user_id, token_hash, platform)
-       VALUES ($1, $2, $3, $4)`,
-      [deviceId, userId, hashDeviceToken(token), platform],
+      `INSERT INTO devices (id, user_id, token_hash, platform, session_sid)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [deviceId, userId, hashDeviceToken(token), platform, sessionSid],
     );
-    if (replacesDeviceId) {
-      await this.revoke(replacesDeviceId, userId);
-    }
-    return { deviceId, token };
+    // One phone per account: whoever signs in elsewhere gets the credential.
+    // Comparing (created_at, id) settles two simultaneous sign-ins in exactly
+    // one direction, and covers `replaces` without a special case — the old
+    // row is just another device of the user.
+    const revoked = await this.pool.query<RevokedRow>(
+      `UPDATE devices SET revoked_at = now(), revoked_reason = 'replaced'
+       WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL
+         AND (created_at, id) < (SELECT created_at, id FROM devices WHERE id = $2)
+       RETURNING id, token_hash, prev_token_hash, session_sid`,
+      [userId, deviceId],
+    );
+    this.forget(revoked.rows);
+    return {
+      deviceId,
+      token,
+      replaced: revokedDevices(revoked.rows),
+    };
   }
 
-  async revoke(deviceId: string, userId: string): Promise<boolean> {
-    const result = await this.pool.query<{
-      token_hash: string;
-      prev_token_hash: string | null;
-    }>(
-      `UPDATE devices SET revoked_at = now()
+  async revoke(
+    deviceId: string,
+    userId: string,
+    reason = "signed_out",
+  ): Promise<boolean> {
+    const result = await this.pool.query<RevokedRow>(
+      `UPDATE devices SET revoked_at = now(), revoked_reason = $3
        WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
-       RETURNING token_hash, prev_token_hash`,
-      [deviceId, userId],
+       RETURNING id, token_hash, prev_token_hash, session_sid`,
+      [deviceId, userId, reason],
     );
-    for (const row of result.rows) {
-      this.cache.delete(row.token_hash);
-      if (row.prev_token_hash) this.cache.delete(row.prev_token_hash);
-    }
+    this.forget(result.rows);
     this.lastTouch.delete(deviceId);
     return (result.rowCount ?? 0) > 0;
+  }
+
+  /** Whether [deviceId] still holds the account's credential. */
+  async status(deviceId: string, userId: string): Promise<DeviceStatus> {
+    const result = await this.pool.query<{
+      revoked_at: Date | null;
+      revoked_reason: string | null;
+    }>(
+      `SELECT revoked_at, revoked_reason FROM devices
+       WHERE id = $1 AND user_id = $2`,
+      [deviceId, userId],
+    );
+    const row = result.rows[0];
+    return {
+      active: row !== undefined && row.revoked_at === null,
+      replaced: row?.revoked_reason === "replaced",
+    };
+  }
+
+  /** Revokes the devices registered by one OP session (back-channel logout). */
+  async revokeSession(
+    sessionSid: string,
+    reason = "signed_out",
+  ): Promise<RevokedDevice[]> {
+    const result = await this.pool.query<RevokedRow>(
+      `UPDATE devices SET revoked_at = now(), revoked_reason = $2
+       WHERE session_sid = $1 AND revoked_at IS NULL
+       RETURNING id, token_hash, prev_token_hash, session_sid`,
+      [sessionSid, reason],
+    );
+    this.forget(result.rows);
+    return revokedDevices(result.rows);
+  }
+
+  /** Revokes every live device of one account (lost access). */
+  async revokeAllForUser(
+    userId: string,
+    reason = "signed_out",
+  ): Promise<RevokedDevice[]> {
+    const result = await this.pool.query<RevokedRow>(
+      `UPDATE devices SET revoked_at = now(), revoked_reason = $2
+       WHERE user_id = $1 AND revoked_at IS NULL
+       RETURNING id, token_hash, prev_token_hash, session_sid`,
+      [userId, reason],
+    );
+    this.forget(result.rows);
+    return revokedDevices(result.rows);
+  }
+
+  /**
+   * Revokes credentials whose device has not reported for [days]. A phone
+   * that never uploaded counts from its registration.
+   */
+  async revokeInactive(days: number): Promise<RevokedDevice[]> {
+    if (!(days > 0)) return [];
+    const result = await this.pool.query<RevokedRow>(
+      `UPDATE devices SET revoked_at = now(), revoked_reason = 'inactive'
+       WHERE revoked_at IS NULL
+         AND coalesce(last_seen_at, created_at) < now() - $1 * interval '1 day'
+       RETURNING id, token_hash, prev_token_hash, session_sid`,
+      [days],
+    );
+    this.forget(result.rows);
+    return revokedDevices(result.rows);
+  }
+
+  /**
+   * Deletes devices revoked more than [days] ago, with their retired-token
+   * trail. Returns how many device rows went. A token older than this is
+   * unknown rather than retired, which only means the phone re-registers.
+   */
+  async pruneRevoked(days: number): Promise<number> {
+    if (!(days > 0)) return 0;
+    await this.pool.query(
+      `DELETE FROM device_token_history
+       WHERE device_id IN (
+         SELECT id FROM devices
+         WHERE revoked_at IS NOT NULL
+           AND revoked_at < now() - $1 * interval '1 day'
+       )`,
+      [days],
+    );
+    const result = await this.pool.query(
+      `DELETE FROM devices
+       WHERE revoked_at IS NOT NULL
+         AND revoked_at < now() - $1 * interval '1 day'`,
+      [days],
+    );
+    return result.rowCount ?? 0;
   }
 
   /**
@@ -275,6 +447,15 @@ export class DeviceAuth {
       "UPDATE devices SET last_seen_at = now() WHERE id = $1",
       [deviceId],
     );
+  }
+
+  /** Drops cached identities for rows that were just revoked. */
+  private forget(rows: RevokedRow[]): void {
+    for (const row of rows) {
+      this.cache.delete(row.token_hash);
+      if (row.prev_token_hash) this.cache.delete(row.prev_token_hash);
+      this.lastTouch.delete(row.id);
+    }
   }
 
   /** The live device whose current or previous token hashes to [hash]. */

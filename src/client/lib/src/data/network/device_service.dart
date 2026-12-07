@@ -19,6 +19,24 @@ class DeviceCredentials {
   String get authHeader => 'Device $token';
 }
 
+/// Whether this install still holds the account's upload credential.
+class DeviceStatus {
+  const DeviceStatus({required this.active, required this.replaced});
+
+  final bool active;
+  final bool replaced;
+}
+
+/// The account signed in on another phone, which took this install's
+/// credential away. Registering again would take it back, so the app signs
+/// out instead.
+class DeviceReplacedException implements Exception {
+  const DeviceReplacedException();
+
+  @override
+  String toString() => 'Signed in on another phone';
+}
+
 /// Registers this install with the server. The native engine uploads while
 /// the app is closed — possibly for days — so it can't depend on the
 /// short-lived session JWT; it presents a revocable device token instead.
@@ -46,6 +64,9 @@ class DeviceService {
           body: jsonEncode({'platform': platform, 'replaces': ?replaces}),
         )
         .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 409) {
+      throw const DeviceReplacedException();
+    }
     if (response.statusCode != 200) {
       throw Exception('Device registration failed (${response.statusCode})');
     }
@@ -55,6 +76,27 @@ class DeviceService {
       token: body['device_token'] as String,
       userId: userId,
     );
+  }
+
+  /// Whether [deviceId] still holds the account's credential. Null when the
+  /// server can't be asked (offline, expired session): nothing changes then.
+  Future<DeviceStatus?> status(String accessToken, String deviceId) async {
+    try {
+      final response = await _httpClient
+          .get(
+            _baseUri.replace(path: '/api/v1/devices/$deviceId/status'),
+            headers: {'authorization': 'Bearer $accessToken'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode != 200) return null;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return DeviceStatus(
+        active: body['active'] == true,
+        replaced: body['replaced'] == true,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Revokes [credentials] using the device token itself, so sign-out works

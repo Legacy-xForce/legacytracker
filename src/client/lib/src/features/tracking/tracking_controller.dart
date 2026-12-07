@@ -33,6 +33,7 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     DeviceService? deviceService,
     BatteryService? batteryService,
     UserProfile? initialProfile,
+    this.onDeviceReplaced,
   }) : deviceService = deviceService ?? DeviceService(baseUrl: baseUrl),
        batteryService = batteryService ?? BatteryService(),
        selfProfile =
@@ -61,6 +62,10 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
   final DeviceService deviceService;
   final BatteryService batteryService;
   final UserProfile selfProfile;
+
+  /// The account signed in on another phone, which took this install's
+  /// upload credential away. The app signs out instead of registering again.
+  final VoidCallback? onDeviceReplaced;
 
   bool isTracking = false;
   bool permissionGranted = false;
@@ -141,6 +146,8 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
         _setAppForeground(true);
         // Permissions may have been changed in Settings meanwhile.
         if (isTracking) unawaited(_rearm());
+        // The account may have signed in on another phone meanwhile.
+        unawaited(_checkDeviceStillCurrent());
         break;
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
@@ -329,6 +336,9 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
         ? null
         : (header: cached.authHeader, deviceId: cached.deviceId);
     if (!forceRegister && cached != null && cached.userId == selfProfile.id) {
+      // Another phone may have signed in since this one last ran: its
+      // credential is gone and registering again would take the account back.
+      if (await _wasReplaced(cached.deviceId)) return null;
       return cachedCredential;
     }
     final accessToken = getAccessToken();
@@ -343,6 +353,15 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
       await DeviceCredentialStore.save(prefs, credentials);
       unawaited(TrackingEngine.log('auth', 'Registered upload credentials'));
       return (header: credentials.authHeader, deviceId: credentials.deviceId);
+    } on DeviceReplacedException {
+      unawaited(
+        TrackingEngine.log(
+          'auth',
+          'This phone was signed out by a sign-in on another phone',
+        ),
+      );
+      onDeviceReplaced?.call();
+      return null;
     } catch (error) {
       unawaited(
         TrackingEngine.log(
@@ -352,6 +371,35 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
       );
       return (header: 'Bearer $accessToken', deviceId: null);
     }
+  }
+
+  /// Whether the server has taken [deviceId]'s credential away because the
+  /// account signed in on another phone. Asks the server; offline or a
+  /// refused session answer "no" and leave everything as it is. Reports the
+  /// replacement through [onDeviceReplaced] and returns true when it happened.
+  Future<bool> _wasReplaced(String deviceId) async {
+    final accessToken = getAccessToken();
+    if (accessToken == null) return false;
+    final status = await deviceService.status(accessToken, deviceId);
+    if (status == null || status.active || !status.replaced) return false;
+    unawaited(
+      TrackingEngine.log(
+        'auth',
+        'This phone was signed out by a sign-in on another phone',
+      ),
+    );
+    onDeviceReplaced?.call();
+    return true;
+  }
+
+  /// Whether this install's stored device is still the account's. Called when
+  /// the app comes back to the foreground; does nothing without a stored
+  /// credential.
+  Future<void> _checkDeviceStillCurrent() async {
+    final prefs = await SharedPreferences.getInstance();
+    final cached = DeviceCredentialStore.load(prefs);
+    if (cached == null || cached.userId != selfProfile.id) return;
+    await _wasReplaced(cached.deviceId);
   }
 
   void _onEngineEvent(Map<String, dynamic> event) {

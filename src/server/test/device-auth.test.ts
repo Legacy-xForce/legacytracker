@@ -7,6 +7,7 @@ import type { Pool } from "pg";
 import {
   DEVICE_SCHEMA,
   DeviceAuth,
+  DeviceReplacedError,
   type DeviceAuthOptions,
 } from "../src/services/device-auth";
 
@@ -178,4 +179,148 @@ test("a reused token never affects another user's device", async () => {
   });
   assert.notEqual(bob.deviceId, deviceId);
   assert.deepEqual(reused, [{ deviceId, userId: "alice" }]);
+});
+
+test("registering a phone signs the account's other phones out", async () => {
+  const { auth, deviceId, token } = await harness();
+  // Cached before: revoking must drop the cached identity too.
+  await auth.verify(token);
+
+  const second = await auth.register("alice", "ios", null);
+  assert.notEqual(second.deviceId, deviceId);
+  assert.deepEqual(
+    second.replaced.map((device) => device.deviceId),
+    [deviceId],
+  );
+  assert.equal(await auth.verify(token), null);
+  assert.deepEqual(await auth.verify(second.token), alice(second.deviceId));
+});
+
+test("a replaced phone cannot take the account back by re-registering", async () => {
+  const { auth, deviceId } = await harness();
+  const second = await auth.register("alice", "ios", null);
+
+  // The old app notices its upload was refused and tries to re-register.
+  await assert.rejects(
+    auth.register("alice", "android", deviceId),
+    DeviceReplacedError,
+  );
+  // The phone that signed in keeps the credential.
+  assert.deepEqual(await auth.verify(second.token), alice(second.deviceId));
+});
+
+test("a phone signed out for inactivity may register again", async () => {
+  const { auth, deviceId } = await harness();
+  await db.query(
+    "UPDATE devices SET last_seen_at = now() - interval '31 days'",
+  );
+  await auth.revokeInactive(30);
+
+  // Signing in again takes the credential back; it is not a replacement.
+  const again = await auth.register("alice", "android", deviceId);
+  assert.notEqual(again.deviceId, deviceId);
+  assert.deepEqual(await auth.verify(again.token), alice(again.deviceId));
+});
+
+test("a phone that went quiet for the whole window is signed out", async () => {
+  const { auth, token } = await harness();
+  await auth.verify(token);
+  await db.query(
+    "UPDATE devices SET last_seen_at = now() - interval '31 days'",
+  );
+
+  assert.equal((await auth.revokeInactive(30)).length, 1);
+  assert.equal(await auth.verify(token), null);
+});
+
+test("inactivity counts from registration for a phone that never uploaded", async () => {
+  const { auth, token } = await harness();
+  await db.query("UPDATE devices SET created_at = now() - interval '31 days'");
+
+  assert.equal((await auth.revokeInactive(30)).length, 1);
+  assert.equal(await auth.verify(token), null);
+});
+
+test("a phone still reporting is not swept", async () => {
+  const { auth, deviceId, token } = await harness();
+  await auth.verify(token);
+  await db.query(
+    "UPDATE devices SET last_seen_at = now() - interval '29 days'",
+  );
+
+  assert.equal((await auth.revokeInactive(30)).length, 0);
+  assert.deepEqual(await auth.verify(token), alice(deviceId));
+});
+
+test("revoked devices are deleted after the retention window", async () => {
+  const { auth, deviceId } = await harness();
+  await db.query(
+    "INSERT INTO device_token_history (token_hash, device_id) VALUES ('retired', $1)",
+    [deviceId],
+  );
+  await auth.revoke(deviceId, "alice");
+  await db.query(
+    "UPDATE devices SET revoked_at = now() - interval '31 days' WHERE id = $1",
+    [deviceId],
+  );
+
+  assert.equal(await auth.pruneRevoked(30), 1);
+  const devices = await db.query("SELECT id FROM devices");
+  const history = await db.query("SELECT token_hash FROM device_token_history");
+  assert.deepEqual(devices.rows, []);
+  assert.deepEqual(history.rows, []);
+});
+
+test("a device revoked inside the retention window is still recognised", async () => {
+  const { auth, deviceId, token } = await harness();
+  await auth.revoke(deviceId, "alice");
+  await db.query(
+    "UPDATE devices SET revoked_at = now() - interval '29 days' WHERE id = $1",
+    [deviceId],
+  );
+
+  assert.equal(await auth.pruneRevoked(30), 0);
+  const devices = await db.query("SELECT id FROM devices");
+  assert.deepEqual(devices.rows, [{ id: deviceId }]);
+});
+
+test("a back-channel logout signs out the phone registered with that session", async () => {
+  const { auth, deviceId, token } = await harness();
+  await db.query("UPDATE devices SET session_sid = 'sid-1'");
+
+  assert.deepEqual(await auth.revokeSession("other-sid"), []);
+  assert.deepEqual(await auth.verify(token), alice(deviceId));
+
+  assert.deepEqual(await auth.revokeSession("sid-1"), [
+    { deviceId, sessionSid: "sid-1" },
+  ]);
+  assert.equal(await auth.verify(token), null);
+});
+
+test("status tells a live phone from a replaced one", async () => {
+  const { auth, deviceId } = await harness();
+  await db.query("INSERT INTO users (id, name) VALUES ('bob', 'Bob')");
+
+  assert.deepEqual(await auth.status(deviceId, "alice"), {
+    active: true,
+    replaced: false,
+  });
+
+  const second = await auth.register("alice", "ios", null);
+  assert.deepEqual(await auth.status(deviceId, "alice"), {
+    active: false,
+    replaced: true,
+  });
+  assert.deepEqual(await auth.status(second.deviceId, "alice"), {
+    active: true,
+    replaced: false,
+  });
+  assert.deepEqual(await auth.status("unknown", "alice"), {
+    active: false,
+    replaced: false,
+  });
+  assert.deepEqual(await auth.status(deviceId, "bob"), {
+    active: false,
+    replaced: false,
+  });
 });

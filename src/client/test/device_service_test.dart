@@ -66,6 +66,44 @@ void main() {
     );
   });
 
+  test('register reports a phone signed out by another one', () {
+    final service = DeviceService(
+      baseUrl: 'https://tracker.example',
+      httpClient: MockClient(
+        (_) async => http.Response('{"error":"device_replaced"}', 409),
+      ),
+    );
+    expect(
+      service.register('jwt', userId: 'u', platform: 'android', replaces: 'd'),
+      throwsA(isA<DeviceReplacedException>()),
+    );
+  });
+
+  test('status asks with the session JWT and reads the answer', () async {
+    late http.Request sent;
+    final service = DeviceService(
+      baseUrl: 'https://tracker.example',
+      httpClient: MockClient((request) async {
+        sent = request;
+        return http.Response('{"active":false,"replaced":true}', 200);
+      }),
+    );
+    final status = await service.status('jwt-token', 'dev-1');
+    expect(sent.method, 'GET');
+    expect(sent.url.path, '/api/v1/devices/dev-1/status');
+    expect(sent.headers['authorization'], 'Bearer jwt-token');
+    expect(status?.active, isFalse);
+    expect(status?.replaced, isTrue);
+  });
+
+  test('status answers null when the server cannot say', () async {
+    final service = DeviceService(
+      baseUrl: 'https://tracker.example',
+      httpClient: MockClient((_) async => http.Response('{}', 401)),
+    );
+    expect(await service.status('expired', 'dev-1'), isNull);
+  });
+
   test('unregister revokes with the device token itself', () async {
     late http.Request sent;
     final service = DeviceService(

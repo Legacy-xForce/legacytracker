@@ -17,6 +17,7 @@ class RemoteBackend implements Backend {
     required this.baseUrl,
     required this.getAccessToken,
     required this.selfId,
+    this.onSignedOut,
   });
 
   final String baseUrl;
@@ -25,6 +26,8 @@ class RemoteBackend implements Backend {
   // backend instance lives far longer than any single token's validity.
   final String Function() getAccessToken;
   final String selfId;
+  /// The server ended this session (signed out elsewhere, access removed).
+  final void Function()? onSignedOut;
   final http.Client _httpClient = http.Client();
   final StreamController<List<UserProfile>> _peerController =
       StreamController<List<UserProfile>>.broadcast();
@@ -201,6 +204,12 @@ class RemoteBackend implements Backend {
     dev.log('[ws] received: $message', name: 'RemoteBackend');
     final decoded = jsonDecode(message);
     if (decoded is Map<String, dynamic>) {
+      if (decoded['type'] == 'signed_out') {
+        // The server ended this session: the OP session is gone (signed out
+        // elsewhere, access removed) or another phone took the account over.
+        onSignedOut?.call();
+        return;
+      }
       if (decoded['type'] == 'snapshot' && decoded['users'] is List) {
         _handleSnapshot(List<dynamic>.from(decoded['users'] as List));
         return;

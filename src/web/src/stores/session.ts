@@ -16,16 +16,23 @@ export const STORAGE_KEY = 'legacytracker.oidc';
 export const LEGACY_KEY = 'legacytracker.session';
 // Refresh a little early so a request never goes out with a token about to lapse.
 const REFRESH_MARGIN_MS = 60_000;
+// A session left unused for this long is dropped at the next load, like the server's
+// device inactivity sweep (DEVICE_INACTIVITY_DAYS, 30 days).
+export const INACTIVITY_LIMIT_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const NO_ACCESS_MESSAGE = "This account can't use Legacy Tracker.";
 // A session that ended without the user asking: revoked or expired at Legacy Auth, access removed,
 // or signed out in another app.
 export const SESSION_ENDED_MESSAGE = 'Your session ended. Sign in again to continue.';
+// A stored session nobody used for a month.
+export const INACTIVITY_MESSAGE = 'You were signed out after 30 days without using the app.';
 
 interface StoredGrant {
     refreshToken: string;
     idToken: string | null;
     calendar: boolean;
+    // When the app last ran with this grant. Missing on grants stored before the check.
+    lastUsedAt?: number;
 }
 
 interface LegacySession {
@@ -50,12 +57,13 @@ function loadGrant(): StoredGrant | null {
     return {
         refreshToken: stored.refreshToken,
         idToken: typeof stored.idToken === 'string' ? stored.idToken : null,
-        calendar: stored.calendar === true
+        calendar: stored.calendar === true,
+        lastUsedAt: typeof stored.lastUsedAt === 'number' ? stored.lastUsedAt : undefined
     };
 }
 
 function saveGrant(grant: StoredGrant) {
-    storage.set(STORAGE_KEY, JSON.stringify(grant));
+    storage.set(STORAGE_KEY, JSON.stringify({ ...grant, lastUsedAt: Date.now() }));
 }
 
 function loadLegacy(): LegacySession | null {
@@ -176,7 +184,13 @@ export const useSessionStore = defineStore('session', () => {
 
     /** Resumes a session from the stored refresh token. Returns whether one is active. */
     async function restore(): Promise<boolean> {
-        if (!loadGrant()) {
+        const grant = loadGrant();
+        // A grant stored before the check has no timestamp: it gets one now.
+        if (grant?.lastUsedAt !== undefined && Date.now() - grant.lastUsedAt > INACTIVITY_LIMIT_MS) {
+            endSession(INACTIVITY_MESSAGE);
+            return false;
+        }
+        if (!grant) {
             const old = loadLegacy();
             if (!old || old.refreshExpiresAt <= Date.now()) {
                 clear();

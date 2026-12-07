@@ -43,6 +43,8 @@ Create a `.env` file (or export variables):
 | `ANDROID_MIN_SUPPORTED_CODE` | `0` | Oldest Android build (`version_code`) still allowed; older builds show "Update required". |
 | `AUTH_ALLOWED_CLIENTS` | `tracker-spa,tracker-mobile` | OIDC clients (`client_id`) whose access tokens are accepted, and the `aud` of back-channel logout tokens. |
 | `AUTH_MOBILE_CLIENT` | `tracker-mobile` | The only OIDC client allowed to register devices and request Mapbox tokens. |
+| `DEVICE_INACTIVITY_DAYS` | `30` | A phone that has not uploaded for this many days is signed out (its device token is revoked). |
+| `DEVICE_RETENTION_DAYS` | `30` | Revoked device rows (and their retired-token history) are deleted this many days after revocation. |
 | `CORS_ALLOWED_ORIGINS` | — | Comma-separated browser origins allowed to call the API. Unset reflects any origin (and logs a warning). |
 | `WEB_APP_URL` | `https://legacytracker.pages.dev` | Web map that a browser opening the API root (`GET /`) is redirected to. |
 | `TRUSTED_PROXY_CIDRS` | Cloudflare's published ranges plus `loopback` and `uniquelocal` | Comma-separated networks whose `X-Forwarded-For` entries are believed. Sets Fastify's `trustProxy`, so it decides what `request.ip` is, which the logs carry. API token address checks resolve their own client address instead (see [API tokens](#api-tokens)); a wrong list here only mislabels logs. |
@@ -199,7 +201,8 @@ long-lived device token instead of the user JWT.
 
 | Method   | Path                    | Auth | Description |
 |----------|-------------------------|------|-------------|
-| `POST`   | `/api/v1/devices`       | JWT  | Body `{ "platform": "android", "replaces": "<old device id>" }` (both optional). Returns `{ "device_id", "device_token" }`; `replaces` revokes the old token. OpenID Provider tokens must come from `AUTH_MOBILE_CLIENT` (the app), otherwise `403`. |
+| `POST`   | `/api/v1/devices`       | JWT  | Body `{ "platform": "android", "replaces": "<old device id>" }` (both optional). Returns `{ "device_id", "device_token" }`. **One phone per account:** every other phone of the account is signed out (its token is revoked as `replaced` and its streams are closed), and a phone signed out that way gets `409 {"error":"device_replaced"}` on re-registration until the user signs in again. OpenID Provider tokens must come from `AUTH_MOBILE_CLIENT` (the app), otherwise `403`. |
+| `GET`    | `/api/v1/devices/:id/status` | JWT, read API token, or that device's own token | Returns `{ "active": bool, "replaced": bool }`: whether the phone still holds the account's credential, and whether another phone took it. |
 | `DELETE` | `/api/v1/devices/:id`   | JWT, write API token, or that device's own token | Revokes the token (sign-out). |
 
 Device tokens rotate: an upload that sends `Authorization: Device <token>` and
@@ -212,6 +215,14 @@ real phone keeps tracking with its current token without any user action.
 Clients that don't send the header keep their token unchanged.
 
 Only `sha256(token)` is stored.
+
+A phone that has not uploaded for `DEVICE_INACTIVITY_DAYS` (default 30) is
+signed out: its token is revoked as `inactive` and it has to register again.
+A back-channel logout also revokes the phone registered with that OP session,
+and lost access revokes every device of the account. Device rows stay readable
+for `DEVICE_RETENTION_DAYS` (default 30) after revocation so an old token that
+comes back is recognised as retired, then they are deleted — the table does not
+grow forever with reinstalls and old phones.
 
 ### Mapbox tokens
 

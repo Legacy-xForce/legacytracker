@@ -24,6 +24,10 @@ Future<String> _systemBrowser(Uri url, String callbackScheme) =>
       callbackUrlScheme: callbackScheme,
     );
 
+/// How long a session may go unused before it is dropped. Matches the server's
+/// device inactivity sweep (`DEVICE_INACTIVITY_DAYS`, 30 days).
+const inactivityLimit = Duration(days: 30);
+
 /// The session: signing in through Legacy Auth's OpenID Provider in the
 /// system browser (password or passkey, shared with the phone's browser), and
 /// keeping a tracker token and, for accounts with the calendar, a calendar
@@ -52,6 +56,8 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   final BrowserAuth _browser;
   final Future<TokenStorage> Function() _storageFactory;
   TokenManager? _tokens;
+  /// When the app was last in the foreground, for [inactivityLimit].
+  static const _lastUsedKey = 'lt_last_used_at';
 
   bool isInitializing = true;
   bool isLoading = false;
@@ -88,7 +94,11 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
       storage: await _storageFactory(),
     );
     await tokens.load();
-    if (tokens.hasSession) {
+    if (tokens.hasSession && await _inactiveTooLong()) {
+      // Nothing was used for a month: don't resume the session (or keep
+      // uploading in the background) as if someone were still there.
+      await _clearSession(message: inactivityMessage);
+    } else if (tokens.hasSession) {
       username = tokens.username;
       try {
         // OP access tokens aren't stored: a launch always starts with a refresh.
@@ -106,8 +116,26 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
       }
       _scheduleRefresh();
     }
+    await _markUsed();
     isInitializing = false;
     notifyListeners();
+  }
+
+  /// Whether the app has not been opened for [inactivityLimit]. A session
+  /// with no recorded use (an upgrade from before this check) counts as
+  /// active: its timestamp is written now.
+  Future<bool> _inactiveTooLong() async {
+    final prefs = await SharedPreferences.getInstance();
+    final last = prefs.getInt(_lastUsedKey);
+    if (last == null) return false;
+    return DateTime.now()
+            .difference(DateTime.fromMillisecondsSinceEpoch(last)) >
+        inactivityLimit;
+  }
+
+  Future<void> _markUsed() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_lastUsedKey, DateTime.now().millisecondsSinceEpoch);
   }
 
   /// Signs in at Legacy Auth in the system browser. Completes normally if the
@@ -195,7 +223,12 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Signs out on this phone, then at Legacy Auth (which ends the session in
   /// the phone's browser too, so the next sign-in asks again).
-  Future<void> logout() async {
+  ///
+  /// [message] is left on the sign-in screen. [endOpSession] is false when the
+  /// OP session is already over (ended elsewhere) or belongs to another
+  /// phone's sign-in: opening its end-session URL then would sign that one
+  /// out too.
+  Future<void> logout({String? message, bool endOpSession = true}) async {
     final tokens = _tokens;
     isLoading = true;
     notifyListeners();
@@ -203,13 +236,16 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     var hadGrant = false;
     try {
       idToken = tokens?.idToken;
-      hadGrant = (tokens?.hasSession ?? false) && !(tokens?.isLegacy ?? true);
+      hadGrant =
+          endOpSession &&
+          (tokens?.hasSession ?? false) &&
+          !(tokens?.isLegacy ?? true);
       if (tokens?.isLegacy ?? false) {
         final legacy = await tokens!.storage.loadLegacy();
         if (legacy != null) await authService.logout(legacy.tokens.refreshToken);
       }
     } finally {
-      await _clearSession();
+      await _clearSession(message: message);
       isLoading = false;
       notifyListeners();
     }
@@ -366,10 +402,12 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
+      unawaited(_markUsed());
       if (isAuthenticated) unawaited(_refreshSession());
     } else if (state == AppLifecycleState.paused) {
       _foreground = false;
       _refreshTimer?.cancel();
+      unawaited(_markUsed());
     }
   }
 

@@ -2,7 +2,14 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { signInUrl } from '../api/oidc';
 import { redirectTo } from '../lib/redirect';
-import { LEGACY_KEY, SESSION_ENDED_MESSAGE, STORAGE_KEY, useSessionStore } from '../stores/session';
+import {
+    INACTIVITY_LIMIT_MS,
+    INACTIVITY_MESSAGE,
+    LEGACY_KEY,
+    SESSION_ENDED_MESSAGE,
+    STORAGE_KEY,
+    useSessionStore
+} from '../stores/session';
 import { b64url, fakeJwt, jsonResponse, tokenResponse } from './helpers';
 
 vi.mock('../lib/redirect', () => ({ redirectTo: vi.fn() }));
@@ -233,6 +240,36 @@ describe('the OP session', () => {
 
         expect(await session.restore()).toBe(false);
         expect(storedRefreshToken()).toBe('rt-0');
+    });
+
+    it('drops a grant left unused for 30 days without asking the OP', async () => {
+        localStorage.setItem(
+            STORAGE_KEY,
+            JSON.stringify({
+                refreshToken: 'rt-0',
+                idToken: 'id-token',
+                calendar: true,
+                lastUsedAt: Date.now() - INACTIVITY_LIMIT_MS - 1000
+            })
+        );
+        tokenHandler = rotatingTokenEndpoint('rt-0');
+        const session = useSessionStore();
+
+        expect(await session.restore()).toBe(false);
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+        expect(session.signInError).toBe(INACTIVITY_MESSAGE);
+        expect(tokenRequests).toHaveLength(0);
+    });
+
+    it('records the use of a restored grant', async () => {
+        storeGrant('rt-0');
+        tokenHandler = rotatingTokenEndpoint('rt-0');
+        const before = Date.now();
+        const session = useSessionStore();
+
+        expect(await session.restore()).toBe(true);
+        const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as { lastUsedAt: number };
+        expect(stored.lastUsedAt).toBeGreaterThanOrEqual(before);
     });
 
     it('never lets two tabs refresh with the same token', async () => {

@@ -29,7 +29,12 @@ import {
 } from "./services/checkpoints";
 import { CLOUDFLARE_CIDRS, clientAddressOf } from "./services/client-address";
 import ConnectionManager from "./services/connection-manager";
-import { DEVICE_SCHEMA, DeviceAuth } from "./services/device-auth";
+import {
+  DEVICE_SCHEMA,
+  DeviceAuth,
+  DeviceReplacedError,
+  type DeviceRegistration,
+} from "./services/device-auth";
 import {
   advanceDwell,
   DWELL_MAX_SPEED,
@@ -108,6 +113,19 @@ const AUTH_MOBILE_CLIENT = process.env.AUTH_MOBILE_CLIENT ?? "tracker-mobile";
 // no page at "/", every endpoint lives under /api/v1.
 const WEB_APP_URL =
   process.env.WEB_APP_URL ?? "https://legacytracker.pages.dev";
+
+// A phone whose credential has not reported for this long is signed out: the
+// tracking engine stops uploading and the app asks for a sign-in again.
+const DEVICE_INACTIVITY_DAYS = (() => {
+  const value = Number(process.env.DEVICE_INACTIVITY_DAYS ?? 30);
+  return Number.isFinite(value) && value > 0 ? value : 30;
+})();
+// Revoked device rows are kept this long so an old token that comes back is
+// still recognised as retired instead of merely unknown.
+const DEVICE_RETENTION_DAYS = (() => {
+  const value = Number(process.env.DEVICE_RETENTION_DAYS ?? 30);
+  return Number.isFinite(value) && value > 0 ? value : 30;
+})();
 
 const authVerifier = {
   jwks: JWKS,
@@ -1536,6 +1554,10 @@ app.post("/api/v1/mapbox/token", async (request, reply) => {
 // tracking engine uploads with. `replaces` revokes the device's previous
 // token (re-registration after reinstall / token loss). Only the phone app's
 // sessions may do this: a token taken from the web app can't mint devices.
+//
+// One phone per account: registering takes the credential away from every
+// other phone (they are signed out). A phone whose credential was taken that
+// way cannot take it back by re-registering — it gets 409 and must sign in.
 app.post("/api/v1/devices", async (request, reply) => {
   const identity = await authenticate(request, reply, { sessionOnly: true });
   if (!identity) return reply;
@@ -1558,16 +1580,58 @@ app.post("/api/v1/devices", async (request, reply) => {
       : null;
 
   await ensureUserExists(identity.userId, identity.displayName);
-  const { deviceId, token } = await deviceAuth.register(
-    identity.userId,
-    platform,
-    replaces,
-  );
+  let registration: DeviceRegistration;
+  try {
+    registration = await deviceAuth.register(
+      identity.userId,
+      platform,
+      replaces,
+      identity.sid,
+    );
+  } catch (error) {
+    if (error instanceof DeviceReplacedError) {
+      app.log.info(
+        { userId: identity.userId, deviceId: replaces },
+        "[devices] refused re-registration by a replaced device",
+      );
+      return reply.code(409).send({ error: "device_replaced" });
+    }
+    throw error;
+  }
+  const { deviceId, token, replaced } = registration;
+  // Phones signed out by this registration stop tracking right away; their
+  // open streams are closed so the app goes to the sign-in screen.
+  for (const device of replaced) {
+    if (device.sessionSid) {
+      connectionManager.closeSession(device.sessionSid, { type: "signed_out" });
+    }
+  }
   app.log.info(
-    { userId: identity.userId, deviceId, platform },
+    { userId: identity.userId, deviceId, platform, signedOut: replaced.length },
     "[devices] registered device",
   );
   return reply.send({ device_id: deviceId, device_token: token });
+});
+
+// Whether this phone still holds the account's credential. The app asks on
+// launch and resume so a phone signed out by another one goes to the sign-in
+// screen instead of re-registering behind the user's back.
+app.get("/api/v1/devices/:id/status", async (request, reply) => {
+  const identity = await getIngestIdentity(request);
+  if (!identity.ok) {
+    return rejectRequest(
+      request,
+      reply,
+      "/api/v1/devices/:id/status",
+      identity,
+    );
+  }
+
+  const { id } = request.params as { id: string };
+  if (identity.deviceId !== null && identity.deviceId !== id) {
+    return reply.code(403).send({ error: "Forbidden" });
+  }
+  return reply.send(await deviceAuth.status(id, identity.userId));
 });
 
 app.delete("/api/v1/devices/:id", async (request, reply) => {
@@ -2339,8 +2403,12 @@ app.post("/auth/backchannel-logout", async (request, reply) => {
   let closed = 0;
   if (verified.accessRevoked && verified.sub) {
     purgeApiTokens(verified.sub, "the account lost access");
+    // Every phone of the account loses its upload credential with the access.
+    await deviceAuth.revokeAllForUser(verified.sub, "access_revoked");
     closed = connectionManager.closeUser(verified.sub, message);
   } else if (verified.sid) {
+    // The OP session ended: whatever phone registered with it stops tracking.
+    await deviceAuth.revokeSession(verified.sid, "signed_out");
     closed = connectionManager.closeSession(verified.sid, message);
   } else if (verified.sub) {
     closed = connectionManager.closeUser(verified.sub, message, {
@@ -2493,6 +2561,27 @@ const start = async (): Promise<void> => {
         );
     pruneTrail();
     setInterval(pruneTrail, 24 * 60 * 60 * 1000).unref();
+    // Signs out phones that went quiet for DEVICE_INACTIVITY_DAYS, then drops
+    // the rows of devices revoked longer ago than DEVICE_RETENTION_DAYS. The
+    // table would otherwise grow with every reinstall and every old token.
+    const sweepDevices = async () => {
+      try {
+        const inactive = await deviceAuth.revokeInactive(
+          DEVICE_INACTIVITY_DAYS,
+        );
+        const pruned = await deviceAuth.pruneRevoked(DEVICE_RETENTION_DAYS);
+        if (inactive.length > 0 || pruned > 0) {
+          app.log.info(
+            { inactive: inactive.length, pruned },
+            "[devices] swept inactive and revoked devices",
+          );
+        }
+      } catch (error) {
+        app.log.warn({ error }, "[devices] unable to sweep devices");
+      }
+    };
+    void sweepDevices();
+    setInterval(sweepDevices, 24 * 60 * 60 * 1000).unref();
     setInterval(() => {
       if (connectionManager.sweep() > 0) updateViewers();
       const now = Date.now();

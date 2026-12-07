@@ -273,14 +273,28 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
         baseUrl: baseUrl,
         getAccessToken: () => _auth.accessToken ?? '',
         selfId: widget.selfId,
+        onSignedOut: _sessionEnded,
       );
       _trackingController = TrackingController(
         backend: backend,
         baseUrl: baseUrl,
         getAccessToken: () => _auth.accessToken,
         initialProfile: widget.profile ?? UserProfile(id: widget.selfId, name: widget.selfId),
+        onDeviceReplaced: _deviceReplaced,
       );
     }
+  }
+
+  /// The OP session ended under us (signed out elsewhere, access removed):
+  /// drop this phone's session without touching the OP one.
+  void _sessionEnded() {
+    unawaited(_auth.logout(message: sessionEndedMessage, endOpSession: false));
+  }
+
+  /// Another phone signed in to the same account and took the upload
+  /// credential. Registering again would take it back, so sign out instead.
+  void _deviceReplaced() {
+    unawaited(_auth.logout(message: replacedMessage, endOpSession: false));
   }
 
   @override

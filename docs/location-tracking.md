@@ -156,6 +156,16 @@ Neither engine sends fixes to Flutter while the app is hidden.
   Dart's stored token is just the
   registration-time copy; `configure` keeps the engine's own token while the
   device id is unchanged.
+- One phone per account: registering a device signs the account's other
+  phones out. Their streams get `signed_out` and their next upload is refused;
+  the app asks `GET /api/v1/devices/:id/status` on launch and resume, and a
+  `replaced` device goes back to the sign-in screen instead of registering
+  again (`409 device_replaced`). Phones are also signed out after
+  `DEVICE_INACTIVITY_DAYS` (30) without an upload, and when the OP session that
+  registered them ends. Revoked device rows are deleted after
+  `DEVICE_RETENTION_DAYS` (30). The phone app additionally signs out local
+  sessions unused for 30 days, and the web app does the same from its stored
+  last-activity timestamp.
 
 ## Live mode ("someone opened the app")
 
@@ -282,7 +292,8 @@ drawer. Admins get no exception.
 
 | | |
 |---|---|
-| `POST /api/v1/devices` (JWT) | `{platform, replaces?}` → `{device_id, device_token}` |
+| `POST /api/v1/devices` (JWT) | `{platform, replaces?}` → `{device_id, device_token}`; signs the account's other phones out (`409 device_replaced` when this one was signed out that way) |
+| `GET /api/v1/devices/:id/status` | `{active, replaced}`: whether this phone still holds the credential |
 | `DELETE /api/v1/devices/:id` | JWT, or the device's own token |
 | `POST /api/v1/location` | Also accepts `Authorization: Device <token>` (plus `X-Token-Rotation: 1` to opt into rotation); `coords.accuracy`; `app_version`; `source` ∈ `move`, `trip_start`, `trip_end`, `ping`, `heartbeat`, `live` (not stored); response adds `stored`, `live_ttl_s`, and `device_token` when the token was rotated; broadcast only moves a marker forward in time |
 | FCM data | `lt_cmd` (`live`/`idle`/`refresh`), `lt_ttl` |

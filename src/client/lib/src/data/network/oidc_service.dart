@@ -19,6 +19,14 @@ const noTrackerAccessMessage = 'This account can\'t use Legacy Tracker.';
 /// expired at Legacy Auth, access removed, or signed out in another app.
 const sessionEndedMessage = 'Your session ended. Sign in again to continue.';
 
+/// What a session left untouched for [inactivityLimit] is told.
+const inactivityMessage =
+    'You were signed out after 30 days without using the app.';
+
+/// What a phone that another phone signed out is told.
+const replacedMessage =
+    'You signed in on another phone. Sign in here to use this one.';
+
 // `offline_access` gets a refresh token; the OP only grants it with
 // `prompt=consent`, which it answers without asking.
 const _baseScopes = 'openid profile offline_access tracker.read tracker.write';
