@@ -213,11 +213,13 @@ row, in the app and on the web.
    `lt_cmd=refresh` (60 s TTL; iOS: background push, priority 5), and holds the
    request open.
 3. The device skips the usual ping throttle and takes one fresh fix, then
-   uploads it right away (a moving device sends its latest fix instead). Even
-   a coarse fix ends in an upload, so the server always hears back.
-4. The next upload from that user, whatever its source, completes the request:
-   `200` with their roster entry (the same position also reaches viewers over
-   the stream).
+   uploads it right away (a moving device sends its latest fix instead). If it
+   only manages a coarse fix it re-sends the parking spot, which does not count
+   as a fresh position below.
+4. An upload completes the request only when it carries a fix newer than the
+   position the server already held: a parked heartbeat or an offline backlog
+   flushed on waking does not count. Then the server answers `200` with their
+   roster entry (the same position also reaches viewers over the stream).
 5. If nothing arrives within 25 s the server answers `504 device_unreachable`
    and the client shows a toast / snackbar ("Unable to reach device for
    location update. The device may be offline or in battery saver mode.").

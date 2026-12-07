@@ -1199,8 +1199,9 @@ async function ingestPoints(
   // entry and must learn nothing new, not even that the phone is active.
   connectionManager.broadcastEach(messageFor(sharing, userId, update));
   // After the broadcast, so a viewer waiting on a forced refresh already holds
-  // the new position over the stream when its request completes.
-  locationRefresh.noteUpload(userId);
+  // the new position over the stream when its request completes. The coordinator
+  // ignores batches that carry nothing newer (a parked heartbeat, an old backlog).
+  locationRefresh.noteUpload(userId, newest.recordedAt);
 
   return { stored: stored.length };
 }
@@ -1359,8 +1360,10 @@ app.post("/api/v1/users/:userId/location-refresh", async (request, reply) => {
   const identity = await authenticate(request, reply);
   if (!identity) return reply;
   const { userId } = request.params as { userId: string };
-  const { rows: known } = await pool.query(
-    "SELECT 1 FROM users WHERE id = $1",
+  const { rows: known } = await pool.query<{ newest_at: Date | null }>(
+    `SELECT (SELECT max(recorded_at) FROM location_history WHERE user_id = u.id) AS newest_at
+     FROM users u
+     WHERE u.id = $1`,
     [userId],
   );
   if (known.length === 0) {
@@ -1377,7 +1380,17 @@ app.post("/api/v1/users/:userId/location-refresh", async (request, reply) => {
     return reply.code(409).send({ error: "no_device" });
   }
 
-  const outcome = await locationRefresh.request(userId);
+  // Only a fix newer than what we already know counts as an answer. Live
+  // points are never stored, so the in-memory point can be ahead of history.
+  const remembered = lastKnownLocation.get(userId)?.recordedAt ?? null;
+  const storedAt = known[0].newest_at
+    ? new Date(known[0].newest_at).toISOString()
+    : null;
+  const since =
+    remembered !== null && (storedAt === null || remembered > storedAt)
+      ? remembered
+      : storedAt;
+  const outcome = await locationRefresh.request(userId, since);
   app.log.info(
     { requesterId: identity.userId, userId, outcome },
     "[refresh] location refresh finished",

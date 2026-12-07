@@ -28,9 +28,11 @@ const stale = computed(() => isStale(props.peer, props.now));
 const here = computed(() => presence(props.peer, props.now));
 const battery = computed(() => props.peer.batteryLevel);
 const charging = computed(() => props.peer.isCharging === true);
-// When their position last reached the server; `now` ticks, so this stays current.
+// When the fix itself was recorded. `lastSeenAt` moves on every contact,
+// including parked heartbeats that re-send an old parking spot, so it would
+// claim the position is fresher than it is. `now` ticks, so this stays current.
 const updated = computed(() => {
-    const sent = props.peer.lastSeenAt ?? props.peer.recordedAt;
+    const sent = props.peer.recordedAt;
     return hasPosition(props.peer) && sent !== null ? `Updated ${formatUpdatedAgo(props.now - sent)}` : null;
 });
 

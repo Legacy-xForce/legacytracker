@@ -710,13 +710,14 @@ class _DrawerUser {
     return result;
   }
 
-  /// When this user's position last reached the server, as "Updated 5 min
-  /// ago". Null when there is no position to date.
+  /// When this user's position itself was recorded, as "Updated 5 min ago".
+  /// `lastSeenAt` moves on every contact, including parked heartbeats that
+  /// re-send an old parking spot, so it would claim a fresher position than we
+  /// have. Null when there is no position to date.
   String? updatedAgo(DateTime now) {
     final location = profile.lastLocation;
     if (!profile.sharesWithMe || location == null) return null;
-    final sent = profile.lastSeenAt ?? location.timestamp;
-    return 'Updated ${formatUpdatedAgo(now.difference(sent))}';
+    return 'Updated ${formatUpdatedAgo(now.difference(location.timestamp))}';
   }
 
   /// Where this user is in time: how long they've been here, that they're

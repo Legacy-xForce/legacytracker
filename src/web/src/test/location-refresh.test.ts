@@ -138,6 +138,13 @@ describe('the refresh button', () => {
         expect(wrapper.text()).toContain(UNREACHABLE_MESSAGE);
     });
 
+    it('dates the position by its fix, not by a later heartbeat', () => {
+        const now = Date.now();
+        // A parked heartbeat refreshed lastSeenAt, but the only fix is two hours old.
+        const wrapper = open({ recordedAt: now - 2 * 3600_000, lastSeenAt: now });
+        expect(wrapper.text()).toContain('Updated 2 hours ago');
+    });
+
     it('is not offered for someone who hides from you', () => {
         const wrapper = open({ sharing: false });
         expect(wrapper.find('button[aria-label^="Force location update"]').exists()).toBe(false);

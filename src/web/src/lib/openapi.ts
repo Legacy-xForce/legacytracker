@@ -298,7 +298,8 @@ export const openApiDocument = {
                 tags: ['People and live positions'],
                 operationId: 'location-refresh',
                 summary: 'Wake someone’s phone for a fresh position',
-                description: 'Waits up to 25 seconds for the phone to report in, then returns their current entry.',
+                description:
+                    'Waits up to 25 seconds for the phone to report a fix newer than the position already held, then returns their current entry.',
                 security: tokenOrSession,
                 parameters: [
                     {
@@ -323,7 +324,7 @@ export const openApiDocument = {
                     '403': errorResponse('`not_sharing`: they hide their location from you.'),
                     '404': errorResponse('Unknown user.'),
                     '409': errorResponse('`no_device`: they have no phone registered.'),
-                    '504': errorResponse('`device_unreachable`: the phone did not answer in time.')
+                    '504': errorResponse('`device_unreachable`: the phone did not report a fresh fix in time.')
                 }
             }
         },
