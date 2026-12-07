@@ -833,6 +833,9 @@ async function ensureBackendSchema(): Promise<void> {
     await pool.query(
       "ALTER TABLE users ADD COLUMN IF NOT EXISTS tracking_issues text[] NOT NULL DEFAULT '{}'",
     );
+    // Profile pictures moved to Legacy Auth, so the tracker no longer stores
+    // one. Idempotent, but destructive: existing avatar_url values are gone.
+    await pool.query("ALTER TABLE users DROP COLUMN IF EXISTS avatar_url");
     await pool.query(
       "ALTER TABLE location_history ADD COLUMN IF NOT EXISTS source text",
     );
@@ -1427,57 +1430,13 @@ app.get("/api/v1/profile", async (request, reply) => {
   await ensureUserExists(identity.userId, identity.displayName);
 
   const result = await pool.query(
-    "SELECT id, name, avatar_url, role FROM users WHERE id = $1",
+    "SELECT id, name, role FROM users WHERE id = $1",
     [identity.userId],
   );
 
   if (result.rowCount === 0) {
     return reply.code(404).send({ error: "User not found" });
   }
-
-  return reply.send(profileResponse(result.rows[0]));
-});
-
-app.patch("/api/v1/profile", async (request, reply) => {
-  const identity = await authenticate(request, reply);
-  if (!identity) return reply;
-
-  const body = request.body as Record<string, unknown> | null;
-  if (body == null) {
-    return reply.code(400).send({ error: "Missing profile payload" });
-  }
-
-  const name = typeof body.name === "string" ? body.name.trim() : null;
-  const avatarUrl =
-    typeof body.avatar_url === "string" ? body.avatar_url.trim() : null;
-
-  if (name == null && avatarUrl == null) {
-    return reply.code(400).send({ error: "Missing profile update fields" });
-  }
-
-  await ensureUserExists(identity.userId, identity.displayName);
-
-  const updates = [] as string[];
-  const params: Array<unknown> = [identity.userId];
-
-  if (name != null) {
-    updates.push(`name = $${params.length + 1}`);
-    params.push(name);
-  }
-  if (avatarUrl != null) {
-    updates.push(`avatar_url = $${params.length + 1}`);
-    params.push(avatarUrl);
-  }
-
-  await pool.query(
-    `UPDATE users SET ${updates.join(", ")} WHERE id = $1`,
-    params,
-  );
-
-  const result = await pool.query(
-    "SELECT id, name, avatar_url, role FROM users WHERE id = $1",
-    [identity.userId],
-  );
 
   return reply.send(profileResponse(result.rows[0]));
 });
@@ -1682,13 +1641,11 @@ async function getUserRole(userId: string): Promise<string> {
 function profileResponse(user: {
   id: string;
   name: string;
-  avatar_url: string | null;
   role: string | null;
 }) {
   return {
     id: user.id,
     name: user.name,
-    avatar_url: user.avatar_url ?? "",
     role: user.role ?? "user",
   };
 }

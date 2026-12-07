@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:legacytracker/src/data/models/user_model.dart';
-import 'package:legacytracker/src/data/network/auth_service.dart';
 import 'package:legacytracker/src/data/network/checkpoint_service.dart';
 import 'package:legacytracker/src/data/network/oidc_service.dart';
 import 'package:legacytracker/src/data/network/profile_service.dart';
@@ -471,7 +470,6 @@ class _Rebuild extends ChangeNotifier {
 /// Signed out, so the detail pane does not try to load anyone's history.
 AuthProvider _anonymousAuth() {
   final auth = AuthProvider(
-    authService: AuthService(),
     oidcService: OidcService(
       issuer: 'https://auth.example',
       clientId: 'tracker-mobile',

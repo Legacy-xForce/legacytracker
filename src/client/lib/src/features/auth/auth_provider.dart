@@ -6,7 +6,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/user_model.dart';
-import '../../data/network/auth_service.dart';
+import '../../data/network/auth_errors.dart';
 import '../../data/network/device_service.dart';
 import '../../data/network/oidc_service.dart';
 import '../../data/network/profile_service.dart';
@@ -35,7 +35,6 @@ const inactivityLimit = Duration(days: 30);
 /// loses access is signed out at its next refresh.
 class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   AuthProvider({
-    required this.authService,
     required this.oidcService,
     required this.profileService,
     required this.callbackScheme,
@@ -48,7 +47,6 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     _initialize();
   }
 
-  final AuthService authService;
   final OidcService oidcService;
   final ProfileService profileService;
   final DeviceService? deviceService;
@@ -73,8 +71,7 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _foreground = true;
   Timer? _refreshTimer;
 
-  static Future<TokenStorage> _defaultStorage() async =>
-      TokenStorage(await SharedPreferences.getInstance());
+  static Future<TokenStorage> _defaultStorage() async => TokenStorage();
 
   /// The current tracker access token. Kept fresh in the foreground; use
   /// [freshAccessToken] when a request can wait for a refresh.
@@ -90,7 +87,6 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _initialize() async {
     final tokens = _tokens = TokenManager(
       oidc: oidcService,
-      legacyAuth: authService,
       storage: await _storageFactory(),
     );
     await tokens.load();
@@ -213,7 +209,6 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// What the sign-in screen says after the session was refused.
   static String _endMessage(AuthRejectedException error) {
-    if (error is AccountDisabledException) return error.message;
     if (error.message == noTrackerAccessMessage ||
         error.message.contains('no access to tracker')) {
       return noTrackerAccessMessage;
@@ -232,47 +227,17 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     final tokens = _tokens;
     isLoading = true;
     notifyListeners();
-    String? idToken;
-    var hadGrant = false;
-    try {
-      idToken = tokens?.idToken;
-      hadGrant =
-          endOpSession &&
-          (tokens?.hasSession ?? false) &&
-          !(tokens?.isLegacy ?? true);
-      if (tokens?.isLegacy ?? false) {
-        final legacy = await tokens!.storage.loadLegacy();
-        if (legacy != null) await authService.logout(legacy.tokens.refreshToken);
-      }
-    } finally {
-      await _clearSession(message: message);
-      isLoading = false;
-      notifyListeners();
-    }
+    final idToken = tokens?.idToken;
+    final hadGrant = endOpSession && (tokens?.hasSession ?? false);
+    await _clearSession(message: message);
+    isLoading = false;
+    notifyListeners();
     if (hadGrant) {
       try {
         await _browser(await oidcService.endSessionUrl(idToken), callbackScheme);
       } catch (_) {
         // Closed or offline: this phone is signed out either way.
       }
-    }
-  }
-
-  Future<void> updateProfile({required String name, required String avatarUrl}) async {
-    if (username == null) {
-      return;
-    }
-    isLoading = true;
-    notifyListeners();
-    try {
-      profile = await profileService.updateProfile(
-        await freshAccessToken(),
-        name: name.trim(),
-        avatarUrl: avatarUrl.trim(),
-      );
-    } finally {
-      isLoading = false;
-      notifyListeners();
     }
   }
 

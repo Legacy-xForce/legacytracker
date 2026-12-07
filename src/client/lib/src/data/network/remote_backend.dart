@@ -253,7 +253,6 @@ class RemoteBackend implements Backend {
         UserProfile(
           id: remoteUserId,
           name: incomingName ?? remoteUserId,
-          avatarUrl: '',
         );
     if (incomingName != null && incomingName != remoteUserId) {
       profile.name = incomingName;

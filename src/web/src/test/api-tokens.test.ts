@@ -15,7 +15,7 @@ import ApiTokensDialog from '../components/account/ApiTokensDialog.vue';
 import { toasts } from '../lib/toast';
 import { openApiDocument } from '../lib/openapi';
 import { router } from '../router';
-import { fakeJwt, jsonResponse, tokenResponse, startSession } from './helpers';
+import { jsonResponse, startSession } from './helpers';
 
 const summary = {
     id: '0e7a3c3e-2f7b-4f63-9c55-0bb0a4f3c1d2',
@@ -53,9 +53,6 @@ function calls(method: string): { url: URL; body: unknown }[] {
 }
 
 async function signIn() {
-    fetchMock.mockResolvedValueOnce(
-        jsonResponse(tokenResponse(fakeJwt({ sub: 'u', username: 'ada', scopes: { tracker: true } })))
-    );
     await startSession();
 }
 

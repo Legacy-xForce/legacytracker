@@ -193,34 +193,7 @@ export const openApiDocument = {
                         content: {
                             'application/json': {
                                 schema: { $ref: '#/components/schemas/Profile' },
-                                example: { id: userId, name: 'alice', avatar_url: '', role: 'user' }
-                            }
-                        }
-                    },
-                    ...commonErrors
-                }
-            },
-            patch: {
-                tags: ['Profile'],
-                operationId: 'patch-profile',
-                summary: 'Change the display name or avatar',
-                security: tokenOrSession,
-                requestBody: {
-                    required: true,
-                    content: {
-                        'application/json': {
-                            schema: { $ref: '#/components/schemas/ProfileUpdate' },
-                            example: { name: 'Alice' }
-                        }
-                    }
-                },
-                responses: {
-                    '200': {
-                        description: 'The updated profile.',
-                        content: {
-                            'application/json': {
-                                schema: { $ref: '#/components/schemas/Profile' },
-                                example: { id: userId, name: 'Alice', avatar_url: '', role: 'user' }
+                                example: { id: userId, name: 'alice', role: 'user' }
                             }
                         }
                     },
@@ -1365,19 +1338,11 @@ export const openApiDocument = {
             },
             Profile: {
                 type: 'object',
-                required: ['id', 'name', 'avatar_url', 'role'],
+                required: ['id', 'name', 'role'],
                 properties: {
                     id: { type: 'string', format: 'uuid' },
                     name: { type: 'string' },
-                    avatar_url: { type: 'string' },
                     role: { type: 'string', enum: ['user', 'admin'] }
-                }
-            },
-            ProfileUpdate: {
-                type: 'object',
-                properties: {
-                    name: { type: 'string', description: 'New display name.' },
-                    avatar_url: { type: 'string', description: 'New avatar URL.' }
                 }
             },
             RosterEntry: {

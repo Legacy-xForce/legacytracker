@@ -168,7 +168,6 @@ precedence over `Authorization`.
 | Method  | Path               | Description                        |
 |---------|--------------------|------------------------------------|
 | `GET`   | `/api/v1/profile`  | Fetch the current user's profile   |
-| `PATCH` | `/api/v1/profile`  | Update `name` and/or `avatar_url`  |
 
 ### Sharing
 

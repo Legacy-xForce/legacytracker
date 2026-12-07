@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PlacesPanel from '../components/places/PlacesPanel.vue';
 import { searchPlaces } from '../lib/places';
 import { CheckpointError, parseCheckpoints, useCheckpointsStore } from '../stores/checkpoints';
-import { fakeJwt, jsonResponse, startSession, tokenResponse } from './helpers';
+import { jsonResponse, startSession } from './helpers';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -34,9 +34,6 @@ beforeEach(async () => {
     setActivePinia(createPinia());
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockResolvedValueOnce(
-        jsonResponse(tokenResponse(fakeJwt({ sub: 'u', username: 'ada', scopes: { tracker: true } })))
-    );
     await startSession();
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
         init?.method === 'DELETE'

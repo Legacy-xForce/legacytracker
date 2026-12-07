@@ -83,7 +83,7 @@ test("a page of requests is newest first and points at the next one", async () =
   const rows = [1, 2, 3].map((id) => ({
     id: String(id),
     method: "GET",
-    path: "/api/v1/profile",
+    path: "/api/v1/history",
     status_code: 200,
     client_ip: "203.0.113.7",
     user_agent: "curl/8.0",

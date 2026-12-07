@@ -33,41 +33,6 @@ class ProfileService {
     );
   }
 
-  Future<UserProfile> updateProfile(
-    String accessToken, {
-    String? name,
-    String? avatarUrl,
-  }) async {
-    final body = <String, dynamic>{};
-    if (name != null) {
-      body['name'] = name;
-    }
-    if (avatarUrl != null) {
-      body['avatar_url'] = avatarUrl;
-    }
-
-    if (body.isEmpty) {
-      throw Exception('No profile changes provided');
-    }
-
-    final response = await _httpClient.patch(
-      _apiUri('/api/v1/profile'),
-      headers: {
-        'content-type': 'application/json',
-        ..._bearerHeaders(accessToken),
-      },
-      body: jsonEncode(body),
-    );
-
-    if (response.statusCode != 200) {
-      throw Exception('Unable to update profile: ${response.body}');
-    }
-
-    return UserProfile.fromJson(
-      jsonDecode(response.body) as Map<String, dynamic>,
-    );
-  }
-
   Uri _apiUri(String path) {
     return _baseUri.replace(path: path);
   }

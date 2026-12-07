@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchSessions, NotSharingError, parseSessions } from '../api/history';
 import { useSessionStore } from '../stores/session';
-import { fakeJwt, jsonResponse, tokenResponse, startSession } from './helpers';
+import { jsonResponse, startSession } from './helpers';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -11,9 +11,6 @@ beforeEach(async () => {
     setActivePinia(createPinia());
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockResolvedValueOnce(
-        jsonResponse(tokenResponse(fakeJwt({ sub: 'u', username: 'ada', scopes: { tracker: true } })))
-    );
     await startSession();
 });
 

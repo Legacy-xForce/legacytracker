@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'src/core/constants.dart';
 import 'src/core/theme.dart';
 import 'src/core/theme_settings.dart';
-import 'src/data/network/auth_service.dart';
 import 'src/data/network/calendar_service.dart';
 import 'src/data/network/checkpoint_service.dart';
 import 'src/data/network/device_service.dart';
@@ -38,7 +37,6 @@ import 'src/data/models/user_model.dart';
 class App extends StatelessWidget {
   App({super.key});
 
-  final AuthService authService = AuthService(baseUrl: AppConstants.authBaseUrl);
   final OidcService oidcService = OidcService(
     issuer: AppConstants.authBaseUrl,
     clientId: AppConstants.oidcClientId,
@@ -75,7 +73,6 @@ class App extends StatelessWidget {
         ),
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => AuthProvider(
-            authService: authService,
             oidcService: oidcService,
             callbackScheme: AppConstants.oidcCallbackScheme,
             profileService: profileService,

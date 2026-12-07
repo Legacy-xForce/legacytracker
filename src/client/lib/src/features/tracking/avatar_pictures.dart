@@ -28,8 +28,8 @@ class AvatarPicture {
 /// `Image.network` used to do this per widget, which made the people list
 /// flaky: opening someone's details and going back remounted the image, so it
 /// fetched the picture again; Flutter's image cache drops a failed key, so
-/// every remount retried a load that had already failed; and a stale legacy
-/// `avatar_url` that hung (no timeout on `Image.network`) kept the Legacy Auth
+/// every remount retried a load that had already failed; and a stale picture
+/// URL that hung (no timeout on `Image.network`) kept the Legacy Auth
 /// picture from ever being tried. The slower the network, the more of those
 /// requests piled up, which is why switching people quickly made each photo
 /// take longer.

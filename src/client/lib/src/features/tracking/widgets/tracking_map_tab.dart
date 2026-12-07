@@ -961,7 +961,6 @@ class TrackingMapTabState extends State<TrackingMapTab>
           MarkerPerson(
             id: member.value.profile.id,
             name: member.value.profile.name,
-            avatarUrl: member.value.profile.avatarUrl,
             avatarBytes: member.value.isSelf ? selfAvatarBytes : null,
             isStale: _isStale(member.value.profile),
             isSelected: widget.selectedUserId == member.value.profile.id,
@@ -975,7 +974,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
       final single = group.members.length == 1;
       final signature = [
         for (final person in persons)
-          '${person.id}|${person.name}|${person.avatarUrl}|'
+          '${person.id}|${person.name}|'
               '${identityHashCode(person.avatarBytes)}|'
               '${person.isStale}|${person.isSelf}|${person.isMoving}|'
               '${(person.speedKmh / 5).round() * 5}|${person.batteryLevel}|'

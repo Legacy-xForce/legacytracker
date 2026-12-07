@@ -15,7 +15,7 @@ import {
     toDateInput
 } from '../lib/periods';
 import { useLeaderboardStore } from '../stores/leaderboard';
-import { fakeJwt, jsonResponse, tokenResponse, startSession } from './helpers';
+import { fakeJwt, jsonResponse, startSession } from './helpers';
 
 describe('periods', () => {
     it('runs weeks Monday to Sunday', () => {
@@ -125,10 +125,7 @@ describe('leaderboard view', () => {
         setActivePinia(createPinia());
         fetchMock = vi.fn();
         vi.stubGlobal('fetch', fetchMock);
-        fetchMock.mockResolvedValueOnce(
-            jsonResponse(tokenResponse(fakeJwt({ sub: 'me', username: 'ada', scopes: { tracker: true } })))
-        );
-        await startSession();
+        await startSession(fakeJwt({ sub: 'me', username: 'ada', scopes: { tracker: true } }));
         fetchMock.mockImplementation(async () =>
             jsonResponse({
                 entries: [

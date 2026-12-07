@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia';
 import { computed, onScopeDispose, ref, shallowRef } from 'vue';
-import * as legacy from '../api/auth';
 import { AuthError, AuthRejectedError } from '../api/auth';
 import * as oidc from '../api/oidc';
 import { CALENDAR_RESOURCE, SignInDeniedError, TRACKER_RESOURCE, type AccessGrant } from '../api/oidc';
@@ -11,9 +10,6 @@ import { storage } from '../lib/storage';
 
 // The OP grant: refresh token, ID token (sign-out hint) and whether it covers the calendar.
 export const STORAGE_KEY = 'legacytracker.oidc';
-// A session from the old password login. It keeps refreshing through `/auth/refresh` until that
-// fails; the next sign-in goes through the OP (docs/oidc-migration.md, decision 3).
-export const LEGACY_KEY = 'legacytracker.session';
 // Refresh a little early so a request never goes out with a token about to lapse.
 const REFRESH_MARGIN_MS = 60_000;
 // A session left unused for this long is dropped at the next load, like the server's
@@ -33,11 +29,6 @@ interface StoredGrant {
     calendar: boolean;
     // When the app last ran with this grant. Missing on grants stored before the check.
     lastUsedAt?: number;
-}
-
-interface LegacySession {
-    refreshToken: string;
-    refreshExpiresAt: number;
 }
 
 function readJson(key: string): Record<string, unknown> | null {
@@ -66,13 +57,6 @@ function saveGrant(grant: StoredGrant) {
     storage.set(STORAGE_KEY, JSON.stringify({ ...grant, lastUsedAt: Date.now() }));
 }
 
-function loadLegacy(): LegacySession | null {
-    const stored = readJson(LEGACY_KEY);
-    return typeof stored?.refreshToken === 'string' && typeof stored.refreshExpiresAt === 'number'
-        ? { refreshToken: stored.refreshToken, refreshExpiresAt: stored.refreshExpiresAt }
-        : null;
-}
-
 function isFresh(grant: AccessGrant | null): grant is AccessGrant {
     return !!grant && grant.expiresAt - Date.now() >= REFRESH_MARGIN_MS;
 }
@@ -91,7 +75,6 @@ export const useSessionStore = defineStore('session', () => {
     const grantHasCalendar = ref(false);
     // The OP refused a calendar token: stop asking.
     const calendarRefused = ref(false);
-    const legacyMode = ref(false);
     /** Shown on the sign-in screen: why the last sign-in or session ended. */
     const signInError = ref<string | null>(null);
     let refreshing: Promise<void> | null = null;
@@ -108,7 +91,7 @@ export const useSessionStore = defineStore('session', () => {
     // calendar token can be had *before* asking: a refused refresh spends the refresh token.
     const hasCalendarScope = computed(() => {
         if (!tracker.value || !hasScope(tracker.value.accessToken, 'calendar')) return false;
-        return legacyMode.value || (grantHasCalendar.value && !calendarRefused.value);
+        return grantHasCalendar.value && !calendarRefused.value;
     });
 
     function adoptTracker(next: AccessGrant) {
@@ -121,9 +104,7 @@ export const useSessionStore = defineStore('session', () => {
         calendar.value = null;
         grantHasCalendar.value = false;
         calendarRefused.value = false;
-        legacyMode.value = false;
         storage.remove(STORAGE_KEY);
-        storage.remove(LEGACY_KEY);
     }
 
     /** Ends the session here, leaving `message` for the sign-in screen. */
@@ -144,33 +125,9 @@ export const useSessionStore = defineStore('session', () => {
         });
     }
 
-    async function refreshLegacy(): Promise<void> {
-        const adopt = (next: legacy.AuthTokens) => {
-            if (!hasScope(next.accessToken, 'tracker')) {
-                throw new AuthRejectedError(NO_ACCESS_MESSAGE, 403);
-            }
-            storage.set(
-                LEGACY_KEY,
-                JSON.stringify({ refreshToken: next.refreshToken, refreshExpiresAt: next.refreshExpiresAt })
-            );
-            adoptTracker(next);
-        };
-        const refreshToken = loadLegacy()?.refreshToken;
-        if (!refreshToken) throw new AuthRejectedError('No session.', 401);
-        try {
-            adopt(await legacy.refresh(refreshToken));
-        } catch (error) {
-            if (!(error instanceof AuthRejectedError) || error.status === 403) throw error;
-            // Refresh tokens rotate: another tab may have used this one and stored its successor.
-            const successor = loadLegacy()?.refreshToken;
-            if (!successor || successor === refreshToken) throw error;
-            adopt(await legacy.refresh(successor));
-        }
-    }
-
     /** Refreshes the tracker token, sharing one request among concurrent callers. */
     function refresh(): Promise<void> {
-        refreshing ??= (legacyMode.value ? refreshLegacy() : refreshOidc())
+        refreshing ??= refreshOidc()
             .catch((error) => {
                 // A network failure is transient: keep the session and let the caller retry.
                 if (error instanceof AuthRejectedError) endSession(endMessage(error));
@@ -191,12 +148,8 @@ export const useSessionStore = defineStore('session', () => {
             return false;
         }
         if (!grant) {
-            const old = loadLegacy();
-            if (!old || old.refreshExpiresAt <= Date.now()) {
-                clear();
-                return false;
-            }
-            legacyMode.value = true;
+            clear();
+            return false;
         }
         try {
             await refresh();
@@ -220,8 +173,6 @@ export const useSessionStore = defineStore('session', () => {
         try {
             const result = await oidc.finishSignIn(callbackUrl);
             // Not clear(): removing the grant key would sign out the other tabs.
-            storage.remove(LEGACY_KEY);
-            legacyMode.value = false;
             calendar.value = null;
             calendarRefused.value = false;
             saveGrant({ refreshToken: result.refreshToken, idToken: result.idToken, calendar: result.calendar });
@@ -247,9 +198,7 @@ export const useSessionStore = defineStore('session', () => {
     /** Signs out here and, for an OP session, at Legacy Auth (which ends it for every app). */
     async function logout(): Promise<void> {
         const grant = loadGrant();
-        const old = loadLegacy();
         endSession();
-        if (old) await legacy.logout(old.refreshToken);
         if (grant) {
             try {
                 redirectTo(await oidc.signOutUrl(grant.idToken));
@@ -282,8 +231,6 @@ export const useSessionStore = defineStore('session', () => {
      */
     async function getCalendarToken(): Promise<string | null> {
         if (!hasCalendarScope.value) return null;
-        // Old password-login tokens are addressed to both apps.
-        if (legacyMode.value) return getAccessToken();
         if (isFresh(calendar.value)) return calendar.value.accessToken;
         calendarRefreshing ??= withRefreshLock(async () => {
             const stored = loadGrant();
@@ -310,7 +257,7 @@ export const useSessionStore = defineStore('session', () => {
         // Only the grant's own key: an unrelated localStorage.clear() must not drop the token.
         const onStorage = (event: StorageEvent) => {
             if (event.storageArea !== localStorage) return;
-            if (event.key === STORAGE_KEY && event.newValue === null && !legacyMode.value) {
+            if (event.key === STORAGE_KEY && event.newValue === null) {
                 tracker.value = null;
                 calendar.value = null;
             }

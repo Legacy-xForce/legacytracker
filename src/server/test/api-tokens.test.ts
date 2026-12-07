@@ -86,7 +86,10 @@ test("read tokens may only read, plus open the stream", () => {
   );
   assert.equal(isAllowedForScope("read", "POST", "/api/v1/location"), false);
   assert.equal(isAllowedForScope("read", "DELETE", "/api/v1/history"), false);
-  assert.equal(isAllowedForScope("read", "PATCH", "/api/v1/profile"), false);
+  assert.equal(
+    isAllowedForScope("read", "PATCH", "/api/v1/api-tokens/:id"),
+    false,
+  );
   assert.equal(
     isAllowedForScope("read", "PUT", "/api/v1/sharing/:viewerId"),
     false,

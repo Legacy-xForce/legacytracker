@@ -318,13 +318,7 @@ a pin costs far more than the move. Three rules avoid that:
 
 ### Profile pictures
 
-Legacy Auth serves `https://auth.legacy-group.tech/auth/profile-picture/<uuid>`,
-but the tracker still carries an older `avatar_url` for accounts that set one
-before Legacy Auth took over. Those legacy paths can answer `200` with the
-single page app's HTML, which decodes as a broken image, and some are dead or
-slow. `avatarCandidateUrls` therefore asks Legacy Auth first and keeps the
-stored URL only as a fallback, and both `UserAvatar` and the map markers
-(`MarkerIconFactory._loadAvatar`) walk the list until one decodes.
+Legacy Auth serves `https://auth.legacy-group.tech/auth/profile-picture/<uuid>`, and it is the source of truth for a tracker user's picture. `avatarCandidateUrls` therefore asks Legacy Auth first and only then tries another URL a caller knows (a calendar attendee's picture, say). Some of those paths can answer `200` with the single page app's HTML, which decodes as a broken image, and some are dead or slow, so both `UserAvatar` and the map markers (`MarkerIconFactory._loadAvatar`) walk the list until one decodes.
 
 `UserAvatar` fetches through `AvatarPictures`, a session cache, instead of
 letting `Image.network` do it per widget. That matters because Flutter evicts a

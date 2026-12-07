@@ -4,7 +4,6 @@ import 'tracking_issue.dart';
 class UserProfile {
   final String id;
   String name;
-  String avatarUrl;
   String role;
   bool locationTrackingPaused;
   bool missingPermissions;
@@ -42,7 +41,6 @@ class UserProfile {
   UserProfile({
     required this.id,
     required this.name,
-    this.avatarUrl = '',
     this.role = 'user',
     this.locationTrackingPaused = false,
     this.missingPermissions = false,
@@ -57,11 +55,10 @@ class UserProfile {
     this.hereSince,
   });
 
-  /// The profile endpoints' reply (`GET`/`PATCH /api/v1/profile`).
+  /// The profile endpoint's reply (`GET /api/v1/profile`).
   factory UserProfile.fromJson(Map<String, dynamic> data) => UserProfile(
     id: data['id'] as String,
     name: data['name'] as String,
-    avatarUrl: data['avatar_url'] as String? ?? '',
     locationTrackingPaused: data['location_tracking_paused'] as bool? ?? false,
     missingPermissions: data['missing_permissions'] as bool? ?? false,
     batterySavingEnabled: data['battery_saving_enabled'] as bool? ?? false,

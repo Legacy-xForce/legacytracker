@@ -7,7 +7,7 @@ import ToastHost from '../components/ui/ToastHost.vue';
 import type { Peer } from '../lib/peers';
 import { toasts } from '../lib/toast';
 import { UNREACHABLE_MESSAGE, usePeersStore } from '../stores/peers';
-import { fakeJwt, jsonResponse, tokenResponse, startSession } from './helpers';
+import { jsonResponse, startSession } from './helpers';
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -23,9 +23,6 @@ beforeEach(async () => {
     setActivePinia(createPinia());
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    fetchMock.mockResolvedValueOnce(
-        jsonResponse(tokenResponse(fakeJwt({ sub: 'u', username: 'ada', scopes: { tracker: true } })))
-    );
     await startSession();
     fetchMock.mockReset();
 });

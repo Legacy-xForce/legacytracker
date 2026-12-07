@@ -5,7 +5,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
-import 'auth_service.dart';
+import 'auth_errors.dart';
 
 /// The resource indicators (RFC 8707) of the two apps one sign-in covers. The
 /// access token's `aud` is the plain app name.

@@ -3,7 +3,6 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE TABLE IF NOT EXISTS users (
   id text PRIMARY KEY,
   name text NOT NULL,
-  avatar_url text,
   role text NOT NULL DEFAULT 'user',
   last_seen_at timestamptz,
   -- Latest power state reported with any location/heartbeat, so the WS

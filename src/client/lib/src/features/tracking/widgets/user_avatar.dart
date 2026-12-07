@@ -65,12 +65,9 @@ String? profilePictureUrl(String userId) => _accountId.hasMatch(userId)
 
 /// Picture URLs to try for a person, in order.
 ///
-/// Legacy Auth is the source of truth now, so its picture comes first. The
-/// tracker still carries an older `avatar_url` for accounts that set one
-/// before Legacy Auth took over, but those paths can be dead or slow — trying
-/// them first is what left some people with only their initial, because
-/// `Image.network` had no timeout to fall through on. The stored URL is kept
-/// as a fallback for accounts that never set a picture in Legacy Auth.
+/// Legacy Auth is the source of truth, so its picture comes first. A caller
+/// that knows another URL (calendar attendees, say) passes it as a fallback;
+/// those paths can be dead or slow, so they are only tried after Legacy Auth's.
 List<String> avatarCandidateUrls(String userId, {String avatarUrl = ''}) {
   final auth = profilePictureUrl(userId);
   return <String>[

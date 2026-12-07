@@ -5,12 +5,11 @@ import { redirectTo } from '../lib/redirect';
 import {
     INACTIVITY_LIMIT_MS,
     INACTIVITY_MESSAGE,
-    LEGACY_KEY,
     SESSION_ENDED_MESSAGE,
     STORAGE_KEY,
     useSessionStore
 } from '../stores/session';
-import { b64url, fakeJwt, jsonResponse, tokenResponse } from './helpers';
+import { b64url, fakeJwt, jsonResponse } from './helpers';
 
 vi.mock('../lib/redirect', () => ({ redirectTo: vi.fn() }));
 
@@ -394,78 +393,5 @@ describe('the calendar token', () => {
 
         await expect(session.getCalendarToken()).rejects.toThrow('Unable to reach the sign-in server.');
         expect(session.hasCalendarScope).toBe(true);
-    });
-});
-
-describe('a session from the old password login', () => {
-    function storeLegacy(refreshToken: string, refreshExpiresAt = Date.now() + 60_000) {
-        localStorage.setItem(LEGACY_KEY, JSON.stringify({ refreshToken, refreshExpiresAt }));
-    }
-
-    function legacyRefreshes(response: () => Response) {
-        fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
-            expect(String(input)).toBe(`${ISSUER}/auth/refresh`);
-            return response();
-        });
-    }
-
-    it('keeps refreshing through /auth/refresh', async () => {
-        storeLegacy('old');
-        legacyRefreshes(() => jsonResponse(tokenResponse(trackerToken, 'rotated')));
-        const session = useSessionStore();
-
-        expect(await session.restore()).toBe(true);
-        expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ refresh_token: 'old' });
-        expect(localStorage.getItem(LEGACY_KEY)).toContain('rotated');
-        // Its token is addressed to both apps.
-        expect(await session.getCalendarToken()).toBe(trackerToken);
-    });
-
-    it('ends for good when it fails, so the next sign-in uses the OP', async () => {
-        storeLegacy('old');
-        legacyRefreshes(() => jsonResponse({ error: 'Invalid or revoked refresh token' }, 401));
-        const session = useSessionStore();
-
-        expect(await session.restore()).toBe(false);
-        expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
-        expect(session.signInError).toBe(SESSION_ENDED_MESSAGE);
-    });
-
-    it('explains a disabled account', async () => {
-        storeLegacy('old');
-        legacyRefreshes(() => jsonResponse({ error: 'Account disabled' }, 403));
-        const session = useSessionStore();
-
-        expect(await session.restore()).toBe(false);
-        expect(session.signInError).toBe('This account has been disabled.');
-    });
-
-    it('ends when the account lost the tracker scope', async () => {
-        storeLegacy('old');
-        legacyRefreshes(() => jsonResponse(tokenResponse(fakeJwt({ sub: 'u1', scopes: { calendar: true } }))));
-        const session = useSessionStore();
-
-        expect(await session.restore()).toBe(false);
-        expect(session.signInError).toBe("This account can't use Legacy Tracker.");
-    });
-
-    it('is replaced by an OP sign-in', async () => {
-        storeLegacy('old');
-        const { success, nonce } = await authorize();
-        tokenHandler = () => grantResponse(trackerToken, 'rt-0', { id_token: idToken(nonce) });
-        const session = useSessionStore();
-
-        await session.completeSignIn(success);
-
-        expect(localStorage.getItem(LEGACY_KEY)).toBeNull();
-        expect(storedRefreshToken()).toBe('rt-0');
-    });
-
-    it('does not restore an expired one', async () => {
-        storeLegacy('old', Date.now() - 1);
-        const session = useSessionStore();
-
-        expect(await session.restore()).toBe(false);
-        expect(fetchMock).not.toHaveBeenCalled();
     });
 });

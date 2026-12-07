@@ -9,7 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:legacytracker/src/data/network/auth_service.dart';
+import 'package:legacytracker/src/data/network/auth_errors.dart';
 import 'package:legacytracker/src/data/network/oidc_service.dart';
 import 'package:legacytracker/src/data/network/profile_service.dart';
 import 'package:legacytracker/src/data/storage/token_storage.dart';
@@ -116,13 +116,12 @@ String _callbackFor(Uri url, {String? error, String? state, String? iss}) {
   }).toString();
 }
 
-Future<TokenStorage> _storage() async =>
-    TokenStorage(await SharedPreferences.getInstance());
+Future<TokenStorage> _storage() async => TokenStorage();
 
 /// A keychain that can be told to fail a write, like an iOS keychain while the
 /// phone is locked.
 class _SaveFailingStorage extends TokenStorage {
-  _SaveFailingStorage(super.prefs);
+  _SaveFailingStorage();
 
   bool failNextSave = false;
 
@@ -282,7 +281,6 @@ void main() {
     Future<TokenManager> signedIn(_FakeOp op, {bool calendar = true}) async {
       final tokens = TokenManager(
         oidc: op.service(),
-        legacyAuth: AuthService(baseUrl: _issuer, httpClient: op.client),
         storage: await _storage(),
       );
       await tokens.load();
@@ -389,12 +387,9 @@ void main() {
 
     test('a rotated token is kept even when it cannot be stored', () async {
       final op = _FakeOp();
-      final storage = _SaveFailingStorage(
-        await SharedPreferences.getInstance(),
-      );
+      final storage = _SaveFailingStorage();
       final tokens = TokenManager(
         oidc: op.service(),
-        legacyAuth: AuthService(baseUrl: _issuer, httpClient: op.client),
         storage: storage,
       );
       await tokens.load();
@@ -416,92 +411,6 @@ void main() {
       expect(tokens.hasSession, isTrue);
     });
 
-    test('a legacy session keeps refreshing through /auth/refresh', () async {
-      final legacyAccess = _access();
-      final calls = <String>[];
-      final client = MockClient((request) async {
-        calls.add(request.url.path);
-        return _json({
-          'access_token': legacyAccess,
-          'refresh_token': 'legacy-2',
-          'expires_in': 900,
-          'refresh_expires_in': 86400,
-        });
-      });
-      SharedPreferences.setMockInitialValues({
-        'auth_username': 'ada',
-        'auth_access_token': 'old-access',
-        'auth_refresh_token': 'legacy-1',
-        'auth_expires_at': 0,
-        'auth_refresh_expires_at':
-            DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
-      });
-      final tokens = TokenManager(
-        oidc: _FakeOp().service(),
-        legacyAuth: AuthService(baseUrl: _issuer, httpClient: client),
-        storage: await _storage(),
-      );
-      await tokens.load();
-
-      await tokens.refreshTracker();
-
-      expect(calls, ['/auth/refresh']);
-      expect(tokens.isLegacy, isTrue);
-      expect(tokens.accessToken, legacyAccess);
-      // Its token is addressed to both apps.
-      expect(tokens.calendarAccessToken, legacyAccess);
-      expect((await (await _storage()).loadLegacy())?.tokens.refreshToken, 'legacy-2');
-    });
-
-    test('a legacy session without the tracker scope ends', () async {
-      final client = MockClient(
-        (_) async => _json({
-          'access_token': _jwt({'sub': 'user-1', 'scopes': {'calendar': true}}),
-          'refresh_token': 'legacy-2',
-          'expires_in': 900,
-          'refresh_expires_in': 86400,
-        }),
-      );
-      SharedPreferences.setMockInitialValues({
-        'auth_username': 'ada',
-        'auth_access_token': 'old-access',
-        'auth_refresh_token': 'legacy-1',
-        'auth_expires_at': 0,
-        'auth_refresh_expires_at':
-            DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
-      });
-      final tokens = TokenManager(
-        oidc: _FakeOp().service(),
-        legacyAuth: AuthService(baseUrl: _issuer, httpClient: client),
-        storage: await _storage(),
-      );
-      await tokens.load();
-
-      await expectLater(
-        tokens.refreshTracker(),
-        throwsA(
-          isA<AuthRejectedException>().having(
-            (e) => e.message,
-            'message',
-            noTrackerAccessMessage,
-          ),
-        ),
-      );
-    });
-
-    test('signing in through the OP replaces a legacy session', () async {
-      SharedPreferences.setMockInitialValues({
-        'auth_username': 'ada',
-        'auth_access_token': 'old-access',
-        'auth_refresh_token': 'legacy-1',
-        'auth_expires_at': 0,
-        'auth_refresh_expires_at': 0,
-      });
-      final tokens = await signedIn(_FakeOp());
-
-      expect(tokens.isLegacy, isFalse);
-      expect(await (await _storage()).loadLegacy(), isNull);
-    });
   });
 
   group('AuthProvider', () {
@@ -510,12 +419,11 @@ void main() {
     late FutureOr<String> Function(Uri url) browser;
 
     AuthProvider provider() => AuthProvider(
-      authService: AuthService(baseUrl: _issuer, httpClient: op.client),
       oidcService: op.service(),
       profileService: ProfileService(
         baseUrl: 'https://tracker.example',
         httpClient: MockClient(
-          (_) async => _json({'id': 'user-1', 'name': 'Ada', 'avatar_url': ''}),
+          (_) async => _json({'id': 'user-1', 'name': 'Ada'}),
         ),
       ),
       callbackScheme: 'com.legacy.legacytracker',

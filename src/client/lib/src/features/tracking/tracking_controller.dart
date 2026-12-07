@@ -41,7 +41,6 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
            UserProfile(
              id: 'me',
              name: 'You',
-             avatarUrl: 'https://avatars.githubusercontent.com/u/38632219?v=4',
            ) {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_restoreCenter());
@@ -488,7 +487,6 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
   void setSelfProfile(UserProfile profile) {
     final previousBatterySavingEnabled = selfProfile.batterySavingEnabled;
     selfProfile.name = profile.name;
-    selfProfile.avatarUrl = profile.avatarUrl;
     selfProfile.role = profile.role;
     selfProfile.batterySavingEnabled = profile.batterySavingEnabled;
     if (isTracking &&

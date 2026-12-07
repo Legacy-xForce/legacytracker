@@ -945,7 +945,6 @@ class _PresenceAvatar extends StatelessWidget {
           UserAvatar(
             userId: user.profile.id,
             name: user.profile.name,
-            avatarUrl: user.profile.avatarUrl,
             imageBytes: user.avatarBytes,
             size: size,
             dimmed: user.isStale,
