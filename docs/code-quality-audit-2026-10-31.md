@@ -62,15 +62,20 @@ this repo's flat label names — these are the labels that are actually on the i
 | `area/server` | `server` |
 | `area/native` | `native` |
 | `area/repo` | `repo` |
-| priority high / medium / low | `P1` / `P2` / `P3` |
-| effort S / M / L | `effort-S` / `effort-M` / `effort-L` |
+| priority high / medium / low | native **Priority** issue field: `High` / `Medium` / `Low` |
+| effort S / M / L | native **Effort** issue field: `Low` / `Medium` / `High` (S is little effort, L is a lot) |
 
-Fifteen labels were created (`server`, `native`, `repo`, `ci`, `performance`, `dead-code`,
-`duplicate-code`, `tech-debt`, `contract-drift`, `P1`, `P2`, `P3`, `effort-S`, `effort-M`, `effort-L`);
-the pre-existing `bug`, `documentation`, `flutter`, `web`, `ui`, `a11y` were reused. Two more were added
-by hand where they fit: `ui` on the component/widget consolidations, `a11y` on F-2 (the tokens tablist is
-missing its keyboard wiring). Issue **type** is `Bug` for the seven findings where behaviour is already
-wrong, `Task` for the rest.
+Nine labels were created for the kind and area tags (`server`, `native`, `repo`, `ci`, `performance`,
+`dead-code`, `duplicate-code`, `tech-debt`, `contract-drift`); the pre-existing `bug`, `documentation`,
+`flutter`, `web`, `ui`, `a11y` were reused. Priority and effort are **not** labels: this org defines
+GitHub's native issue fields **Priority** (Urgent/High/Medium/Low) and **Effort** (High/Medium/Low), and
+the bundle issues carry their values there. Two more labels were added by hand where they fit: `ui` on the
+component/widget consolidations, `a11y` on F-2 (the tokens tablist is missing its keyboard wiring). Issue
+**type** is `Bug` for the findings where behaviour is already wrong, `Task` for the rest.
+
+The `P1`/`P2`/`P3` and `effort-S`/`effort-M`/`effort-L` labels still exist and still decorate the 78 closed
+per-finding issues as history; they are intentionally absent from the live bundle issues, where the native
+fields are authoritative.
 
 ## Tally
 
@@ -1840,25 +1845,30 @@ issue carries the full evidence and proposed fix of every member, so the live de
 
 | Bundle | Members (finding IDs) | Priority | Effort | Type |
 |---|---|---|---|---|
-| [#219](https://github.com/Legacy-xForce/legacytracker/issues/219) CI and repo hygiene | A-1 A-2 A-3 A-15 A-16 | P1 | M | Task |
-| [#220](https://github.com/Legacy-xForce/legacytracker/issues/220) API contract as the single source | A-4 A-12 A-13 A-14 B-14 E-10 | P1 | L | Task |
-| [#221](https://github.com/Legacy-xForce/legacytracker/issues/221) Shared constants and domain models | A-6 A-7 A-9 A-10 A-11 | P2 | M | Task |
-| [#222](https://github.com/Legacy-xForce/legacytracker/issues/222) Design tokens; no hard-coded colours | A-8 C-19 F-1 F-8 | P1 | L | **Bug** |
-| [#223](https://github.com/Legacy-xForce/legacytracker/issues/223) One Nominatim client per platform | A-5 C-4 C-9 E-8 | P1 | M | Task |
-| [#224](https://github.com/Legacy-xForce/legacytracker/issues/224) Client network layer / `ApiClient` | C-1 C-5 C-6 C-8 C-11 | P1 | M | Task |
-| [#225](https://github.com/Legacy-xForce/legacytracker/issues/225) Client shared widgets | C-3 C-12 C-13 C-15 C-18 | P1 | M | Task |
-| [#226](https://github.com/Legacy-xForce/legacytracker/issues/226) Realtime and render cost | C-2 C-7 C-14 C-16 C-17 E-1 F-4 | P1 | M | Task |
-| [#227](https://github.com/Legacy-xForce/legacytracker/issues/227) Tracking engine parity and battery | D-1 … D-8 | P1 | L | **Bug** |
-| [#228](https://github.com/Legacy-xForce/legacytracker/issues/228) Server queries and hot path | B-1 B-2 B-3 B-4 B-9 B-11 B-12 | P1 | M | Task |
-| [#229](https://github.com/Legacy-xForce/legacytracker/issues/229) Server structure and legacy auth | B-5 B-6 B-7 B-8 B-10 B-13 | P2 | M | Task |
-| [#230](https://github.com/Legacy-xForce/legacytracker/issues/230) Web shared components and API helpers | E-2 E-3 E-4 E-5 E-7 | P1 | M | Task |
-| [#231](https://github.com/Legacy-xForce/legacytracker/issues/231) Web render and listener hygiene | E-9 F-2 F-3 F-5 F-6 | P2 | M | Task |
-| [#232](https://github.com/Legacy-xForce/legacytracker/issues/232) Dead-code sweep | C-10 C-20 C-21 D-9 E-6 F-7 | P2 | S | Task |
+| [#219](https://github.com/Legacy-xForce/legacytracker/issues/219) CI and repo hygiene | A-1 A-2 A-3 A-15 A-16 | High | Medium | Task |
+| [#220](https://github.com/Legacy-xForce/legacytracker/issues/220) API contract as the single source | A-4 A-12 A-13 A-14 B-14 E-10 | High | High | Task |
+| [#221](https://github.com/Legacy-xForce/legacytracker/issues/221) Shared constants and domain models | A-6 A-7 A-9 A-10 A-11 | Medium | Medium | Task |
+| [#222](https://github.com/Legacy-xForce/legacytracker/issues/222) Design tokens; no hard-coded colours | A-8 C-19 F-1 F-8 | High | High | **Bug** |
+| [#223](https://github.com/Legacy-xForce/legacytracker/issues/223) One Nominatim client per platform | A-5 C-4 C-9 E-8 | High | Medium | Task |
+| [#224](https://github.com/Legacy-xForce/legacytracker/issues/224) Client network layer / `ApiClient` | C-1 C-5 C-6 C-8 C-11 | High | Medium | Task |
+| [#225](https://github.com/Legacy-xForce/legacytracker/issues/225) Client shared widgets | C-3 C-12 C-13 C-15 C-18 | High | Medium | Task |
+| [#226](https://github.com/Legacy-xForce/legacytracker/issues/226) Realtime and render cost | C-2 C-7 C-14 C-16 C-17 E-1 F-4 | High | Medium | Task |
+| [#227](https://github.com/Legacy-xForce/legacytracker/issues/227) Tracking engine parity and battery | D-1 … D-8 | High | High | **Bug** |
+| [#228](https://github.com/Legacy-xForce/legacytracker/issues/228) Server queries and hot path | B-1 B-2 B-3 B-4 B-9 B-11 B-12 | High | Medium | Task |
+| [#229](https://github.com/Legacy-xForce/legacytracker/issues/229) Server structure and legacy auth | B-5 B-6 B-7 B-8 B-10 B-13 | Medium | Medium | Task |
+| [#230](https://github.com/Legacy-xForce/legacytracker/issues/230) Web shared components and API helpers | E-2 E-3 E-4 E-5 E-7 | High | Medium | Task |
+| [#231](https://github.com/Legacy-xForce/legacytracker/issues/231) Web render and listener hygiene | E-9 F-2 F-3 F-5 F-6 | Medium | Medium | Task |
+| [#232](https://github.com/Legacy-xForce/legacytracker/issues/232) Dead-code sweep | C-10 C-20 C-21 D-9 E-6 F-7 | Medium | Low | Task |
 
-Labels on a bundle are the union of its members' labels; priority is the highest among them, effort is the
-largest single item (total work is the sum — see the per-member `priority`/`effort` note inside each body).
+Priority and Effort above are GitHub's **native issue fields** (org-defined `Priority` and `Effort` single
+selects), not labels — set with `setIssueFieldValue`, and readable with
+`gh api graphql -f query='{repository(owner:"Legacy-xForce",name:"legacytracker"){issue(number:219){issueFieldValues(first:10){nodes{... on IssueFieldSingleSelectValue{name field{... on IssueFieldSingleSelect{name}}}}}}}}'`.
+Nothing was rated Urgent, so that option is unused; `Effort` is the amount of work in the whole bundle, not
+per finding (the per-member `priority`/`effort` note inside each body is the breakdown). Labels on a bundle
+are the union of its members' kind/area labels.
 Every bundle references this file, and `gh issue list --search "code-quality-audit-2026-10-31"` still
 returns the full set including the closed per-finding issues.
+
 
 **Findings that were `Bug`-typed on their own** (behaviour is already wrong, not merely untidy): A-3, A-6,
 B-8, C-14, D-2, D-8, F-1. They sit inside bundles #219, #221, #229, #226, #227 and #222 respectively —
