@@ -16,8 +16,7 @@ export function tokenResponse(access: string, refresh = 'refresh-1') {
         access_token: access,
         refresh_token: refresh,
         token_type: 'Bearer',
-        expires_in: 900,
-        refresh_expires_in: 86400
+        expires_in: 900
     };
 }
 

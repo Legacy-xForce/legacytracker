@@ -35,8 +35,6 @@ sign-out) registered on the client. See `docs/oidc-migration.md`.
   `signed_out` stream message (back-channel logout) ends the session.
 - Sign-out clears storage and goes to the OP's `end_session_endpoint`, which
   ends the Legacy session for every app.
-- Sessions from the old password login (`legacytracker.session`) keep
-  refreshing through `/auth/refresh` until that fails.
 
 ## Look
 

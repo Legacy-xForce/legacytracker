@@ -209,8 +209,7 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// What the sign-in screen says after the session was refused.
   static String _endMessage(AuthRejectedException error) {
-    if (error.message == noTrackerAccessMessage ||
-        error.message.contains('no access to tracker')) {
+    if (error.message == noTrackerAccessMessage) {
       return noTrackerAccessMessage;
     }
     return sessionEndedMessage;

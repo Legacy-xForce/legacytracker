@@ -46,8 +46,8 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-/// A fake Legacy Auth: discovery, a token endpoint whose refresh tokens rotate
-/// (only the newest works, like the OP's), and the legacy `/auth/refresh`.
+/// A fake Legacy Auth: discovery and a token endpoint whose refresh tokens
+/// rotate (only the newest works, like the OP's).
 class _FakeOp {
   _FakeOp({this.calendar = true});
 
