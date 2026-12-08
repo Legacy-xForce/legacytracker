@@ -17,9 +17,8 @@ class AppUpdatesCard extends StatefulWidget {
 }
 
 class _AppUpdatesCardState extends State<AppUpdatesCard>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, AppUpdateStatusWatcher<AppUpdatesCard> {
   AppUpdateStatus? _status;
-  StreamSubscription<AppUpdateStatus>? _changes;
   bool _checking = false;
   bool _installing = false;
 
@@ -27,14 +26,15 @@ class _AppUpdatesCardState extends State<AppUpdatesCard>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _changes = AppUpdater.statusChanges.listen(_apply);
     _refresh();
   }
 
   @override
+  void onAppUpdateStatus(AppUpdateStatus status) => _apply(status);
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _changes?.cancel();
     super.dispose();
   }
 

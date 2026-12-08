@@ -6,6 +6,15 @@ export const MAX_USER_AGENT_LENGTH = 512;
 export const DEFAULT_API_TOKEN_REQUEST_LIMIT = 50;
 export const MAX_API_TOKEN_REQUEST_LIMIT = 200;
 
+// The largest bigserial id. A bigger `before` would fail the ::bigint cast
+// with 22003, so it is refused as a bad request instead.
+const MAX_REQUEST_ID = 9223372036854775807n;
+
+/** Whether a `before` cursor is a positive request id Postgres can hold. */
+export function isValidRequestId(value: string): boolean {
+  return /^\d+$/.test(value) && BigInt(value) <= MAX_REQUEST_ID;
+}
+
 export interface ApiTokenRequestEntry {
   tokenId: string;
   userId: string;

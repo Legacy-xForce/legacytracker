@@ -26,6 +26,7 @@ class RemoteBackend implements Backend {
   // backend instance lives far longer than any single token's validity.
   final String Function() getAccessToken;
   final String selfId;
+
   /// The server ended this session (signed out elsewhere, access removed).
   final void Function()? onSignedOut;
   final http.Client _httpClient = http.Client();
@@ -202,7 +203,15 @@ class RemoteBackend implements Backend {
     }
 
     dev.log('[ws] received: $message', name: 'RemoteBackend');
-    final decoded = jsonDecode(message);
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(message);
+    } on FormatException catch (error) {
+      // A malformed frame must not become an uncaught error in the socket's
+      // zone (which would tear down the stream); drop it and carry on.
+      dev.log('[ws] ignoring malformed frame: $error', name: 'RemoteBackend');
+      return;
+    }
     if (decoded is Map<String, dynamic>) {
       if (decoded['type'] == 'signed_out') {
         // The server ended this session: the OP session is gone (signed out
@@ -250,10 +259,7 @@ class RemoteBackend implements Backend {
     final incomingName = payload['username'] as String?;
     final profile =
         existingProfile ??
-        UserProfile(
-          id: remoteUserId,
-          name: incomingName ?? remoteUserId,
-        );
+        UserProfile(id: remoteUserId, name: incomingName ?? remoteUserId);
     if (incomingName != null && incomingName != remoteUserId) {
       profile.name = incomingName;
     }

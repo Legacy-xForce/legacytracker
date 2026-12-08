@@ -3,7 +3,7 @@ import crypto from "crypto";
 import Fastify, { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
-import { mapLimit } from "./services/concurrency";
+import { KeyedQueue, mapLimit } from "./services/concurrency";
 import { createRemoteJWKSet } from "jose";
 import pool from "./config/db";
 import {
@@ -18,6 +18,7 @@ import {
 import {
   ApiTokenRequests,
   DEFAULT_API_TOKEN_REQUEST_LIMIT,
+  isValidRequestId,
   MAX_API_TOKEN_REQUEST_LIMIT,
   requestPath,
   userAgentOf,
@@ -45,11 +46,13 @@ import {
   type Dwell,
   type DwellSeedRow,
 } from "./services/dwell-tracker";
+import { isValidCoordinate } from "./services/geo";
 import {
   initializeFcm,
   sendAppUpdateNotice,
   sendRefreshCommand,
   sendTrackingCommand,
+  type PushResult,
 } from "./services/fcm-service";
 import {
   LiveController,
@@ -202,7 +205,13 @@ const lastKnownName = new Map<string, string>();
 // Each user's current stay ("here since"), seeded from stored history the
 // first time a user is needed and advanced with every point after that.
 const dwellByUser = new Map<string, Dwell | null>();
+// Concurrent uploads from one phone would otherwise read-modify-write the
+// same dwell entry on top of each other.
+const dwellQueue = new KeyedQueue();
 const LEADERBOARD_CHUNK = 25;
+// One page of the ordered point stream; a chunk is read page by page so a long
+// window never holds every user's points at once.
+const LEADERBOARD_PAGE_ROWS = 5_000;
 const API_TOKEN_REQUEST_RETENTION_DAYS = 90;
 const DWELL_SEED_CONCURRENCY = 3;
 const DEFAULT_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -340,21 +349,35 @@ app.addHook("onResponse", async (request, reply) => {
   }
 });
 
+/**
+ * Sends one push to `tokens`, pruning the dead ones FCM reports. A delivery
+ * error is re-thrown after pruning so the caller's onError can report it.
+ */
+async function pushAndPrune(
+  tokens: string[],
+  send: (tokens: string[]) => Promise<PushResult>,
+): Promise<{ devices: number; pruned: number }> {
+  const result = await send(tokens);
+  if (result.invalidTokens.length > 0) {
+    await pool.query("DELETE FROM user_fcm_tokens WHERE token = ANY($1)", [
+      result.invalidTokens,
+    ]);
+  }
+  if (result.error) throw result.error;
+  return { devices: tokens.length, pruned: result.invalidTokens.length };
+}
+
 /** Sends one push to every registered device, pruning dead tokens. */
 async function pushToAllDevices(
-  send: (tokens: string[]) => Promise<string[]>,
+  send: (tokens: string[]) => Promise<PushResult>,
 ): Promise<{ devices: number; pruned: number }> {
   const result = await pool.query<{ token: string }>(
     "SELECT token FROM user_fcm_tokens",
   );
-  const tokens = result.rows.map((r) => r.token);
-  const invalid = await send(tokens);
-  if (invalid.length > 0) {
-    await pool.query("DELETE FROM user_fcm_tokens WHERE token = ANY($1)", [
-      invalid,
-    ]);
-  }
-  return { devices: tokens.length, pruned: invalid.length };
+  return pushAndPrune(
+    result.rows.map((r) => r.token),
+    send,
+  );
 }
 
 async function sendLiveCommand(
@@ -389,17 +412,11 @@ async function sendRefreshToUser(userId: string): Promise<void> {
     "SELECT token FROM user_fcm_tokens WHERE user_id = $1",
     [userId],
   );
-  const tokens = rows.map((r) => r.token);
-  const invalid = await sendRefreshCommand(tokens);
-  if (invalid.length > 0) {
-    await pool.query("DELETE FROM user_fcm_tokens WHERE token = ANY($1)", [
-      invalid,
-    ]);
-  }
-  app.log.info(
-    { userId, devices: tokens.length, pruned: invalid.length },
-    "[refresh] sent refresh command",
+  const sent = await pushAndPrune(
+    rows.map((r) => r.token),
+    sendRefreshCommand,
   );
+  app.log.info({ userId, ...sent }, "[refresh] sent refresh command");
 }
 
 const locationRefresh = new LocationRefreshCoordinator({
@@ -879,10 +896,8 @@ async function ensureBackendSchema(): Promise<void> {
          PRIMARY KEY (owner_id, viewer_id)
        )`,
     );
-    await pool.query(
-      `CREATE INDEX IF NOT EXISTS location_share_blocks_viewer_idx
-       ON location_share_blocks (viewer_id)`,
-    );
+    // No query reads by viewer_id alone (the primary key covers the rest).
+    await pool.query("DROP INDEX IF EXISTS location_share_blocks_viewer_idx");
     await pool.query(
       `CREATE TABLE IF NOT EXISTS api_tokens (
          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -923,9 +938,14 @@ async function ensureBackendSchema(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS api_token_requests_token_id_idx
        ON api_token_requests (token_id, id DESC)`,
     );
+    // Nothing queries by user_id, but retention deletes by age, so trade the
+    // old user index for one on created_at.
     await pool.query(
-      `CREATE INDEX IF NOT EXISTS api_token_requests_user_created_idx
-       ON api_token_requests (user_id, created_at DESC)`,
+      "DROP INDEX IF EXISTS api_token_requests_user_created_idx",
+    );
+    await pool.query(
+      `CREATE INDEX IF NOT EXISTS api_token_requests_created_at_idx
+       ON api_token_requests (created_at)`,
     );
     // Earlier builds created this reference as ON DELETE SET NULL. Existing
     // databases are not rebuilt by CREATE TABLE IF NOT EXISTS, so move them to
@@ -947,16 +967,27 @@ async function ensureBackendSchema(): Promise<void> {
          END IF;
        END $$`,
     );
+    // The unique index makes the older non-unique one redundant (it serves
+    // the same lookups, backwards for DESC).
+    await pool.query(
+      "DROP INDEX IF EXISTS location_history_user_recorded_at_idx",
+    );
     // Collapse any pre-existing duplicate (user_id, recorded_at) rows first —
     // otherwise the unique index can't be built and every ON CONFLICT insert
-    // below would then throw.
-    await pool.query(
-      `DELETE FROM location_history a
-       USING location_history b
-       WHERE a.user_id = b.user_id
-         AND a.recorded_at = b.recorded_at
-         AND a.id > b.id`,
+    // below would then throw. Once the index exists there can be no
+    // duplicates, so the scan only runs on a database that lacks it.
+    const uniqueIndex = await pool.query<{ index: string | null }>(
+      "SELECT to_regclass('location_history_user_recorded_uniq') AS index",
     );
+    if (!uniqueIndex.rows[0]?.index) {
+      await pool.query(
+        `DELETE FROM location_history a
+         USING location_history b
+         WHERE a.user_id = b.user_id
+           AND a.recorded_at = b.recorded_at
+           AND a.id > b.id`,
+      );
+    }
     await pool.query(
       `CREATE UNIQUE INDEX IF NOT EXISTS location_history_user_recorded_uniq
        ON location_history (user_id, recorded_at)`,
@@ -980,7 +1011,11 @@ function parseLocationItem(item: unknown): KnownLocation | null {
 
   const latitude = normalizeNumber(coords.latitude);
   const longitude = normalizeNumber(coords.longitude);
-  if (latitude == null || longitude == null) {
+  if (
+    latitude == null ||
+    longitude == null ||
+    !isValidCoordinate(latitude, longitude)
+  ) {
     return null;
   }
 
@@ -1151,13 +1186,16 @@ async function ingestPoints(
 ): Promise<{ stored: number }> {
   points.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
   // Seed from history before this batch is stored, so the batch itself is
-  // folded in exactly once below.
-  let dwell = await getDwell(userId);
-  for (const point of points) {
-    dwell = advanceDwell(dwell, point);
-  }
-  dwellByUser.set(userId, dwell);
-  const hereSince = dwell?.since ?? null;
+  // folded in exactly once below. The queue keeps two uploads from one user
+  // from interleaving their read-modify-write of the same entry.
+  const hereSince = await dwellQueue.run(userId, async () => {
+    let dwell = await getDwell(userId);
+    for (const point of points) {
+      dwell = advanceDwell(dwell, point);
+    }
+    dwellByUser.set(userId, dwell);
+    return dwell?.since ?? null;
+  });
 
   const stored = points.filter((p) => p.source !== "live");
   if (stored.length > 0) {
@@ -1923,7 +1961,7 @@ app.get("/api/v1/api-tokens/:id/requests", async (request, reply) => {
     : DEFAULT_API_TOKEN_REQUEST_LIMIT;
   const limit = Math.min(Math.max(requested, 1), MAX_API_TOKEN_REQUEST_LIMIT);
   const rawBefore = typeof query.before === "string" ? query.before : null;
-  if (rawBefore !== null && !/^\d+$/.test(rawBefore)) {
+  if (rawBefore !== null && !isValidRequestId(rawBefore)) {
     return reply.code(400).send({ error: "`before` must be a request id" });
   }
   const page = await apiTokenRequests.listForToken(id, {
@@ -2112,27 +2150,21 @@ app.get("/api/v1/history", async (request, reply) => {
     return reply.code(403).send({ error: "not_sharing" });
   }
 
-  const to = query.to ? new Date(query.to) : new Date();
-  const from = query.from
-    ? new Date(query.from)
-    : new Date(to.getTime() - DEFAULT_HISTORY_WINDOW_MS);
-
-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
-    return reply.code(400).send({ error: "Invalid from/to timestamp" });
-  }
-  if (to.getTime() < from.getTime()) {
-    return reply.code(400).send({ error: "`to` must be after `from`" });
-  }
-
   // `points=false`: session summaries only (start/end/stats), for the
   // history calendar.
   const includePoints = query.points !== "false" && query.points !== "0";
   const maxWindowMs = includePoints
     ? MAX_HISTORY_WINDOW_MS
     : MAX_SUMMARY_WINDOW_MS;
-  const clampedFrom = new Date(
-    Math.max(from.getTime(), to.getTime() - maxWindowMs),
-  );
+  const range = parseHistoryRange(query, maxWindowMs, {
+    defaultWindowMs: DEFAULT_HISTORY_WINDOW_MS,
+    clamp: true,
+  });
+  if (!range.ok) {
+    return reply.code(400).send({ error: range.error });
+  }
+  const clampedFrom = range.from;
+  const to = range.to;
 
   // Fetch newest-first (plus one) so a capped window can be reported without
   // a COUNT; capHistoryRows puts the kept rows back in chronological order.
@@ -2201,6 +2233,99 @@ app.get("/api/v1/history", async (request, reply) => {
   });
 });
 
+interface LeaderboardRow {
+  user_id: string;
+  recorded_at: Date;
+  // Full-precision timestamp for the keyset cursor: a JS Date would truncate
+  // microseconds and the same row could come back on the next page.
+  cursor_at: string;
+  latitude: number;
+  longitude: number;
+  speed: number;
+  source: string | null;
+}
+
+/** One page of a chunk's points, after the (user, time) cursor. */
+async function leaderboardPage(
+  userIds: string[],
+  from: Date,
+  to: Date,
+  after: { user: string; at: string } | null,
+): Promise<LeaderboardRow[]> {
+  const result = await pool.query<LeaderboardRow>(
+    `SELECT user_id, recorded_at, recorded_at::text AS cursor_at,
+            ST_Y(location::geometry) AS latitude,
+            ST_X(location::geometry) AS longitude,
+            speed, source
+     FROM location_history
+     WHERE user_id = ANY($1) AND recorded_at >= $2 AND recorded_at <= $3
+       AND source IS DISTINCT FROM 'heartbeat' AND source IS DISTINCT FROM 'ping'
+       AND ($4::text IS NULL OR (user_id, recorded_at) > ($4::text, $5::timestamptz))
+     ORDER BY user_id, recorded_at ASC
+     LIMIT $6`,
+    [
+      userIds,
+      from.toISOString(),
+      to.toISOString(),
+      after?.user ?? null,
+      after?.at ?? null,
+      LEADERBOARD_PAGE_ROWS,
+    ],
+  );
+  return result.rows;
+}
+
+/**
+ * Reads one chunk of users page by page, in (user_id, recorded_at) order, and
+ * summarizes each user as soon as the stream moves to the next. Memory holds
+ * one user's points plus one page, not every row of the chunk, while the
+ * totals are the same as aggregating the whole result at once.
+ */
+async function travelTotalsForUsers(
+  userIds: string[],
+  from: Date,
+  to: Date,
+): Promise<Map<string, TravelTotals>> {
+  const totals = new Map<string, TravelTotals>();
+  let currentUser: string | null = null;
+  let points: HistoryPoint[] = [];
+  const flush = (): void => {
+    if (currentUser !== null) {
+      totals.set(currentUser, summarizeTravel(points));
+    }
+    points = [];
+  };
+
+  let cursor: { user: string; at: string } | null = null;
+  for (;;) {
+    const rows = await leaderboardPage(userIds, from, to, cursor);
+    if (rows.length === 0) {
+      break;
+    }
+    for (const row of rows) {
+      if (row.user_id !== currentUser) {
+        flush();
+        currentUser = row.user_id;
+      }
+      points.push({
+        recordedAt: new Date(row.recorded_at).toISOString(),
+        latitude: Number(row.latitude),
+        longitude: Number(row.longitude),
+        speed: Number(row.speed),
+        heading: null,
+        source: row.source ?? null,
+      });
+    }
+    const last = rows[rows.length - 1];
+    cursor = { user: last.user_id, at: last.cursor_at };
+    if (rows.length < LEADERBOARD_PAGE_ROWS) {
+      break;
+    }
+  }
+  flush();
+  return totals;
+}
+
 // Who travelled furthest between `from` and `to`, with each person's moving
 // time and speeds. Built from the same trips as the history, so GPS drift
 // while parked doesn't count. People who hide their location from the caller
@@ -2224,43 +2349,20 @@ app.get("/api/v1/leaderboard", async (request, reply) => {
   const visible = users.rows.filter(
     (user) => !sharing.isHidden(user.id, identity.userId),
   );
-  // A handful of set-based queries instead of one per user; the chunk size
-  // keeps a long window from holding everyone's points in memory at once.
+  // A handful of set-based queries instead of one per user, each chunk read
+  // page by page so a long window never holds everyone's points in memory.
   for (let start = 0; start < visible.length; start += LEADERBOARD_CHUNK) {
     const chunk = visible.slice(start, start + LEADERBOARD_CHUNK);
-    const result = await pool.query(
-      `SELECT user_id, recorded_at,
-              ST_Y(location::geometry) AS latitude,
-              ST_X(location::geometry) AS longitude,
-              speed, source
-       FROM location_history
-       WHERE user_id = ANY($1) AND recorded_at >= $2 AND recorded_at <= $3
-         AND source IS DISTINCT FROM 'heartbeat' AND source IS DISTINCT FROM 'ping'
-       ORDER BY user_id, recorded_at ASC`,
-      [
-        chunk.map((user) => user.id),
-        range.from.toISOString(),
-        range.to.toISOString(),
-      ],
+    const byUser = await travelTotalsForUsers(
+      chunk.map((user) => user.id),
+      range.from,
+      range.to,
     );
-    const byUser = new Map<string, HistoryPoint[]>();
-    for (const row of result.rows) {
-      let list = byUser.get(row.user_id);
-      if (!list) byUser.set(row.user_id, (list = []));
-      list.push({
-        recordedAt: new Date(row.recorded_at).toISOString(),
-        latitude: Number(row.latitude),
-        longitude: Number(row.longitude),
-        speed: Number(row.speed),
-        heading: null,
-        source: row.source ?? null,
-      });
-    }
     for (const user of chunk) {
       totals.push({
         userId: user.id,
         name: lastKnownName.get(user.id) ?? user.name,
-        totals: summarizeTravel(byUser.get(user.id) ?? []),
+        totals: byUser.get(user.id) ?? summarizeTravel([]),
       });
     }
   }
@@ -2313,8 +2415,24 @@ app.delete("/api/v1/history", async (request, reply) => {
      WHERE user_id = $1 AND recorded_at >= $2 AND recorded_at <= $3`,
     [identity.userId, range.from.toISOString(), range.to.toISOString()],
   );
-  // The cached current stay was derived from the points just removed.
+  // Both caches were derived from the points just removed. Without dropping
+  // lastKnownLocation, buildSnapshot would keep serving the deleted position.
   dwellByUser.delete(identity.userId);
+  lastKnownLocation.delete(identity.userId);
+
+  // An update message can only move a marker, never clear it (clients ignore
+  // null coordinates), so re-send the roster snapshot to clear it properly.
+  for (const viewerId of connectionManager.connectedUserIds()) {
+    try {
+      connectionManager.sendTo(viewerId, {
+        type: "snapshot",
+        users: await buildSnapshot(viewerId),
+      });
+    } catch (error) {
+      // The deletion already succeeded; a failed broadcast must not undo it.
+      app.log.warn({ error, viewerId }, "[history] unable to broadcast delete");
+    }
+  }
 
   app.log.info(
     {
@@ -2438,6 +2556,10 @@ app.register(async () => {
       connectionManager.markAlive(userId, connection.socket);
     });
 
+    connection.socket.on("error", (error: Error) => {
+      app.log.warn({ error, userId }, "[ws] socket error");
+    });
+
     connection.socket.on("message", async (raw: Buffer | string) => {
       const rawStr = raw.toString();
       app.log.info({ userId, data: rawStr }, "[ws] message received");
@@ -2479,6 +2601,11 @@ app.register(async () => {
     });
 
     const snapshot = await buildSnapshot(userId);
+    // The snapshot query takes a while; the client may have gone meanwhile.
+    if (connection.socket.readyState !== connection.socket.OPEN) {
+      app.log.info({ userId }, "[ws] client left before the snapshot");
+      return;
+    }
     app.log.info(
       { userId, userCount: snapshot.length },
       "[ws] sending snapshot",
@@ -2505,7 +2632,9 @@ const port = Number(process.env.PORT || 3000);
 
 const start = async (): Promise<void> => {
   try {
-    initializeFcm();
+    if (!initializeFcm()) {
+      app.log.warn("[fcm] FCM is not configured; push commands are disabled");
+    }
     await ensureBackendSchema();
     await loadSharing();
     await app.listen({ port, host: "0.0.0.0" });

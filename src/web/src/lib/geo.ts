@@ -47,7 +47,7 @@ export function boundsOf(points: LatLng[]): [[number, number], [number, number]]
 }
 
 /** The IUGG mean Earth radius; the server and the phone use the same value. */
-export const EARTH_RADIUS_M = 6_371_008.8;
+const EARTH_RADIUS_M = 6_371_008.8;
 
 /** Great-circle distance in metres (haversine). */
 export function metersBetween(a: LatLng, b: LatLng): number {

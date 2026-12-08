@@ -21,6 +21,7 @@ import PersonDetail from '../components/people/PersonDetail.vue';
 import PersonRow from '../components/people/PersonRow.vue';
 import AppearanceDialog from '../components/ui/AppearanceDialog.vue';
 import Icon from '../components/ui/Icon.vue';
+import IconButton from '../components/ui/IconButton.vue';
 import MenuItem from '../components/ui/MenuItem.vue';
 import MapVariantPicker from '../components/ui/MapVariantPicker.vue';
 import PopoverMenu from '../components/ui/PopoverMenu.vue';
@@ -75,7 +76,6 @@ const wide = useMediaQuery('(min-width: 768px)');
 const viewportHeight = ref(window.innerHeight);
 // Markers re-check staleness every few seconds; the panel's counters tick every second.
 const mapNow = useNow();
-const now = useNow(1_000);
 
 const showCheckpoints = ref(storage.get(CHECKPOINTS_KEY) !== 'false');
 const orientationLocked = ref(storage.get(ORIENTATION_LOCK_KEY) !== 'false');
@@ -88,6 +88,8 @@ const accountMenu = ref(false);
 const appearanceOpen = ref(false);
 const apiTokensOpen = ref(false);
 const sheetExpanded = ref(false);
+// The sheet's rows show "here for 12m": no need to tick them while it's collapsed.
+const now = useNow(1_000, sheetExpanded);
 const selectedId = ref<string | null>(null);
 // The members of the cluster bubble that was tapped; the panel lists just them.
 const groupIds = ref<string[] | null>(null);
@@ -484,7 +486,7 @@ watch(replaying, (isReplaying) => {
                 <MapControlButton icon="fitAll" label="Show everyone" @click="mapView?.fitEveryone()" />
             </MapControlGroup>
             <!-- Only when the map can be turned and no longer faces north. -->
-            <MapControlGroup v-if="!orientationLocked && Math.abs(mapView?.bearing ?? 0) > 0.5">
+            <MapControlGroup v-if="!orientationLocked && mapView?.turned">
                 <MapControlButton icon="explore" label="Reset north" @click="mapView?.resetNorth()" />
             </MapControlGroup>
         </div>
@@ -570,13 +572,12 @@ watch(replaying, (isReplaying) => {
                     </span>
                 </template>
                 <template v-else>
-                    <button
-                        class="hover:bg-on-surface/6 -ml-2 flex size-10 items-center justify-center rounded-full"
-                        :aria-label="view === 'history' ? 'Back' : 'All people'"
+                    <IconButton
+                        icon="arrowBack"
+                        :label="view === 'history' ? 'Back' : 'All people'"
+                        class="-ml-2"
                         @click="view === 'history' ? closeHistory() : back()"
-                    >
-                        <Icon name="arrowBack" />
-                    </button>
+                    />
                     <div v-if="view === 'history'" class="ml-1.5 min-w-0">
                         <h2 class="type-title-md leading-tight font-bold">Trip history</h2>
                         <p class="type-body-sm text-on-surface-variant truncate">{{ history.userName }}</p>
@@ -587,14 +588,13 @@ watch(replaying, (isReplaying) => {
                             class="bg-secondary-container text-on-secondary-container type-label-md ml-2 rounded-full px-2 py-0.5 font-bold"
                             >{{ groupIds?.length }}</span
                         >
-                        <button
-                            class="hover:bg-on-surface/6 ml-auto flex size-10 items-center justify-center rounded-full"
-                            aria-label="Zoom to people"
-                            title="Zoom to people"
+                        <IconButton
+                            icon="zoomIn"
+                            label="Zoom to people"
+                            :icon-size="20"
+                            class="ml-auto"
                             @click="mapView?.zoomToGroup(groupIds ?? [])"
-                        >
-                            <Icon name="zoomIn" :size="20" />
-                        </button>
+                        />
                     </template>
                     <h2 v-else class="type-title-md ml-1.5">All people</h2>
                 </template>

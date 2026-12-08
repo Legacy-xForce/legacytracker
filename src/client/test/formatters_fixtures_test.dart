@@ -41,5 +41,4 @@ void main() {
     'meters',
     (v) => formatDayKilometers(v.toDouble()),
   );
-  check('formatSpeed', 'mps', (v) => formatSpeed(v.toDouble()));
 }

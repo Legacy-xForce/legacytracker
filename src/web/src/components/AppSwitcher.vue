@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
+import { useDismissable } from '../composables/useDismissable';
 
 type AppId = 'calendar' | 'tracker' | 'auth' | 'casino';
 
@@ -42,28 +43,7 @@ const GITHUB_PATH =
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 
-function onPointerDown(event: PointerEvent) {
-    if (open.value && root.value && !root.value.contains(event.target as Node)) open.value = false;
-}
-
-function onKeyDown(event: KeyboardEvent) {
-    if (!open.value) return;
-    if (event.key === 'Escape') {
-        open.value = false;
-        root.value?.querySelector<HTMLElement>('button')?.focus();
-    } else if (event.key === 'Tab') {
-        open.value = false;
-    }
-}
-
-onMounted(() => {
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-});
-onBeforeUnmount(() => {
-    document.removeEventListener('pointerdown', onPointerDown);
-    document.removeEventListener('keydown', onKeyDown);
-});
+useDismissable(root, open, () => root.value?.querySelector<HTMLElement>('button') ?? null);
 </script>
 
 <template>

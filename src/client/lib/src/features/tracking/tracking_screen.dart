@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../features/tracking/tracking_controller.dart';
+import '../location/tracking_engine.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
 import '../auth/auth_provider.dart';
@@ -25,7 +26,8 @@ class TrackingScreen extends StatefulWidget {
   State<TrackingScreen> createState() => _TrackingScreenState();
 }
 
-class _TrackingScreenState extends State<TrackingScreen> {
+class _TrackingScreenState extends State<TrackingScreen>
+    with WidgetsBindingObserver {
   static const _mapTab = 0;
   static const _travelTab = 1;
 
@@ -56,6 +58,32 @@ class _TrackingScreenState extends State<TrackingScreen> {
   DateTime _now = DateTime.now();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  /// The Auto map variant drifts from dusk into night; re-check every minute
+  /// while the app is actually visible.
+  void _startVariantTicker() {
+    _variantTicker?.cancel();
+    _variantTicker = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      setState(() => _now = DateTime.now());
+      _startVariantTicker();
+    } else if (state == AppLifecycleState.paused) {
+      _variantTicker?.cancel();
+      _variantTicker = null;
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_initialized) {
@@ -69,9 +97,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
         baseUrl: controller.baseUrl,
         getAccessToken: () => context.read<AuthProvider>().accessToken,
       );
-      _variantTicker = Timer.periodic(const Duration(minutes: 1), (_) {
-        if (mounted) setState(() => _now = DateTime.now());
-      });
+      _startVariantTicker();
       _initialized = true;
     }
 
@@ -86,6 +112,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _variantTicker?.cancel();
     _mapboxTokenService.dispose();
     _mapSettings.removeListener(_followDefaultLayer);
@@ -171,50 +198,87 @@ class _TrackingScreenState extends State<TrackingScreen> {
             body: IndexedStack(
               index: _selectedIndex,
               children: [
-                Consumer2<TrackingController, MapSettings>(
-                  builder: (context, controller, mapSettings, child) {
-                    return TrackingMapTab(
-                      key: _mapTabKey,
-                      isActive: _selectedIndex == _mapTab,
-                      center: controller.mapCenter,
-                      centerIsKnown: controller.hasKnownLocation,
-                      selectedLayer: _layerOverride ?? mapSettings.defaultLayer,
-                      lightPreset: resolveMapPreset(
-                        mapSettings.mapVariant,
-                        _now,
+                // IndexedStack keeps every tab mounted; without TickerMode the
+                // hidden ones keep their animations running.
+                TickerMode(
+                  enabled: _selectedIndex == _mapTab,
+                  child: Consumer2<TrackingController, MapSettings>(
+                    builder: (context, controller, mapSettings, child) {
+                      return TrackingMapTab(
+                        key: _mapTabKey,
+                        isActive: _selectedIndex == _mapTab,
+                        center: controller.mapCenter,
+                        centerIsKnown: controller.hasKnownLocation,
+                        selectedLayer:
+                            _layerOverride ?? mapSettings.defaultLayer,
+                        lightPreset: resolveMapPreset(
+                          mapSettings.mapVariant,
+                          _now,
+                        ),
+                        peers: controller.peers,
+                        selfProfile: controller.selfProfile,
+                        selfTrackingPaused: !controller.isTracking,
+                        selfMissingPermissions: !controller.permissionGranted,
+                        selfBatterySavingEnabled:
+                            controller.selfProfile.batterySavingEnabled,
+                        viewers: controller.viewers,
+                        selectedUserId: _selectedUserId,
+                        groupMemberIds: _selectedGroupIds,
+                        groupSelectionTick: _groupSelectionTick,
+                        mapboxTokenService: _mapboxTokenService,
+                        onLayerSelected: (layer) =>
+                            setState(() => _layerOverride = layer),
+                        onUserSelected: (user) {
+                          setState(() => _selectedUserId = user.id);
+                        },
+                        onSelectionCleared: _clearSelection,
+                        onGroupSelected: _selectGroup,
+                        onGroupCleared: _clearGroup,
+                      );
+                    },
+                  ),
+                ),
+                TickerMode(
+                  enabled: _selectedIndex == _travelTab,
+                  child: TravelTab(
+                    isActive: _selectedIndex == _travelTab,
+                    selfId: context.read<TrackingController>().selfProfile.id,
+                    baseUrl: context.read<TrackingController>().baseUrl,
+                    getAccessToken: () =>
+                        context.read<AuthProvider>().accessToken,
+                  ),
+                ),
+                TickerMode(
+                  enabled: _selectedIndex == 2,
+                  // Only the fields the profile shows: a location fix (or a
+                  // peer update) no longer rebuilds it.
+                  child:
+                      Selector<
+                        TrackingController,
+                        ({
+                          bool tracking,
+                          TrackingStatus status,
+                          String name,
+                          String role,
+                          int? batteryLevel,
+                          bool? isCharging,
+                          bool batterySavingEnabled,
+                        })
+                      >(
+                        selector: (_, controller) => (
+                          tracking: controller.isTracking,
+                          status: controller.status,
+                          name: controller.selfProfile.name,
+                          role: controller.selfProfile.role,
+                          batteryLevel: controller.selfProfile.batteryLevel,
+                          isCharging: controller.selfProfile.isCharging,
+                          batterySavingEnabled:
+                              controller.selfProfile.batterySavingEnabled,
+                        ),
+                        builder: (context, _, _) => TrackingProfileTab(
+                          controller: context.read<TrackingController>(),
+                        ),
                       ),
-                      peers: controller.peers,
-                      selfProfile: controller.selfProfile,
-                      selfTrackingPaused: !controller.isTracking,
-                      selfMissingPermissions: !controller.permissionGranted,
-                      selfBatterySavingEnabled:
-                          controller.selfProfile.batterySavingEnabled,
-                      viewers: controller.viewers,
-                      selectedUserId: _selectedUserId,
-                      groupMemberIds: _selectedGroupIds,
-                      groupSelectionTick: _groupSelectionTick,
-                      mapboxTokenService: _mapboxTokenService,
-                      onLayerSelected: (layer) =>
-                          setState(() => _layerOverride = layer),
-                      onUserSelected: (user) {
-                        setState(() => _selectedUserId = user.id);
-                      },
-                      onSelectionCleared: _clearSelection,
-                      onGroupSelected: _selectGroup,
-                      onGroupCleared: _clearGroup,
-                    );
-                  },
-                ),
-                TravelTab(
-                  isActive: _selectedIndex == _travelTab,
-                  selfId: context.read<TrackingController>().selfProfile.id,
-                  baseUrl: context.read<TrackingController>().baseUrl,
-                  getAccessToken: () =>
-                      context.read<AuthProvider>().accessToken,
-                ),
-                Consumer<TrackingController>(
-                  builder: (context, controller, child) =>
-                      TrackingProfileTab(controller: controller),
                 ),
               ],
             ),

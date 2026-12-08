@@ -62,6 +62,31 @@ describe('PeersMap', () => {
         wrapper.unmount();
     });
 
+    it('drops group views while hidden instead of dereferencing a departed member', async () => {
+        let pending: FrameRequestCallback | undefined;
+        const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback: FrameRequestCallback) => {
+            pending = callback;
+            return 1;
+        });
+        const wrapper = mount(PeersMap, {
+            attachTo: document.body,
+            props: {
+                peers: [peer('a', 'Ada', 45.1, 9.2), peer('b', 'Bob', 45.1001, 9.2001)],
+                selfId: 'a',
+                selectedId: null,
+                now: Date.now()
+            }
+        });
+
+        await wrapper.setProps({ hidden: true });
+        // Bob leaves and Ada glides: the next frame used to look Bob up in the group.
+        await wrapper.setProps({ peers: [peer('a', 'Ada', 45.1002, 9.2002)] });
+        expect(() => pending?.(performance.now())).not.toThrow();
+
+        raf.mockRestore();
+        wrapper.unmount();
+    });
+
     it('opens the group instead of zooming when the bubble is clicked', async () => {
         const injected: ShallowRef<MapboxMap | null>[] = [];
         const grabber = defineComponent({
@@ -188,9 +213,9 @@ describe('PeersMap', () => {
         // A turned map reports its bearing, and resetting brings north back up.
         map.bearing = 40;
         fire(injected[0].value!, 'rotate');
-        expect(wrapper.vm.bearing).toBe(40);
+        expect(wrapper.vm.turned).toBe(true);
         wrapper.vm.resetNorth();
-        expect(wrapper.vm.bearing).toBe(0);
+        expect(wrapper.vm.turned).toBe(false);
 
         // Locking again turns a rotated map back to north; leaving 3D lays it flat.
         map.bearing = 25;

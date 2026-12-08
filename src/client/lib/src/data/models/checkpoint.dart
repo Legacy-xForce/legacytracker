@@ -13,7 +13,6 @@ class Checkpoint {
     required this.latitude,
     required this.longitude,
     required this.radiusM,
-    required this.createdBy,
     required this.canEdit,
     this.emoji = '',
   });
@@ -27,7 +26,6 @@ class Checkpoint {
   final double latitude;
   final double longitude;
   final int radiusM;
-  final String createdBy;
   final bool canEdit;
 
   LatLng get center => LatLng(latitude, longitude);
@@ -40,7 +38,6 @@ class Checkpoint {
       latitude: (json['latitude'] as num).toDouble(),
       longitude: (json['longitude'] as num).toDouble(),
       radiusM: (json['radius_m'] as num).toInt(),
-      createdBy: json['created_by'] as String,
       canEdit: json['can_edit'] as bool? ?? false,
     );
   }

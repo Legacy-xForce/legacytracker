@@ -52,9 +52,13 @@ class ApiClient {
     }
   }
 
+  /// The JSON in [response], decoded as UTF-8 whatever charset it names.
+  static Object? jsonValue(http.Response response) =>
+      jsonDecode(utf8.decode(response.bodyBytes));
+
   /// The JSON object in [response], decoded as UTF-8 whatever charset it names.
   static Map<String, dynamic> json(http.Response response) =>
-      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      jsonValue(response) as Map<String, dynamic>;
 
   /// The server's `error` text, or null when the body is not JSON.
   static String? serverMessage(http.Response response) {

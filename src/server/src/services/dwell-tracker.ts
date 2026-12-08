@@ -41,7 +41,7 @@ export interface Dwell {
   after: string | null;
 }
 
-export function isTravellingPoint(point: DwellPoint): boolean {
+function isTravellingPoint(point: DwellPoint): boolean {
   return TRIP_SOURCES.has(point.source ?? "") || point.speed >= DWELL_MAX_SPEED;
 }
 

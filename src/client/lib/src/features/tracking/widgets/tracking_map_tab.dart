@@ -117,15 +117,13 @@ class TrackingMapTab extends StatefulWidget {
 class TrackingMapTabState extends State<TrackingMapTab>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final MarkerIconFactory _icons = MarkerIconFactory();
-  final Map<String, MarkerImage> _images = {};
-  static const _maxCachedImages = 160;
+  final MarkerImageCache _imageCache = MarkerImageCache();
 
   /// The last rendered bitmap per marker slot, kept while the next one (a
   /// new speed bucket, battery level, avatar) renders asynchronously -
   /// without it a marker blinks out for a frame at every change.
   final Map<String, MarkerImage> _slotImages = {};
   final Set<String> _seenSlots = {};
-  final Set<String> _pendingImages = {};
 
   /// Bumped whenever the icon factory rebuilds, so a render already in flight
   /// with the older bitmaps cannot write itself back into the cache.
@@ -216,8 +214,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
     if (!mounted) return;
     // An avatar finished loading: every cached icon keyed on "no photo yet"
     // has to be rebuilt with the photo.
-    _images.clear();
-    _pendingImages.clear();
+    _imageCache.clear();
     _iconEpoch++;
     _syncAvatarAnimation();
     // The caches were cleared even offstage, but rebuilding and syncing a
@@ -256,7 +253,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
     // Make no bitmaps behind a covering screen. Don't queue frames behind
     // renders that haven't finished either: the marker keeps its last bitmap
     // (see _slotImages) and the animation slows down instead of the phone.
-    if (TickerMode.valuesOf(context).enabled && _pendingImages.isEmpty) {
+    if (TickerMode.valuesOf(context).enabled && !_imageCache.hasPending) {
       _publishScene();
     }
     _syncAvatarAnimation();
@@ -492,6 +489,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
             null,
           )
           .then((camera) {
+            if (!mounted || _map == null) return;
             final center = camera.center;
             final zoom = camera.zoom;
             if (center == null || zoom == null) return;
@@ -1199,32 +1197,24 @@ class TrackingMapTabState extends State<TrackingMapTab>
   }
 
   MarkerImage? _imageFor(String key, Future<MarkerImage> Function() build) {
-    final cached = _images.remove(key);
-    if (cached != null) {
-      // Least recently used goes first when an animation fills the cache.
-      _images[key] = cached;
-      return cached;
-    }
-    if (_pendingImages.add(key)) {
+    final cached = _imageCache.get(key);
+    if (cached != null) return cached;
+    if (_imageCache.begin(key)) {
       final epoch = _iconEpoch;
       unawaited(
         build()
             .then((image) {
-              _pendingImages.remove(key);
+              _imageCache.end(key);
               // The icon set was rebuilt (an avatar landed) while this render
               // was in flight, so its bitmap still shows the initial: caching
               // it here is how a photo stayed missing after it had loaded.
               if (!mounted || epoch != _iconEpoch) return;
-              _images[key] = image;
-              // An animation makes a bitmap per frame: keep the recent ones.
-              while (_images.length > _maxCachedImages) {
-                _images.remove(_images.keys.first);
-              }
+              _imageCache.put(key, image);
               // Only the annotations need to know a finished icon exists.
               _publishScene();
             })
             .catchError((_) {
-              _pendingImages.remove(key);
+              _imageCache.end(key);
             }),
       );
     }

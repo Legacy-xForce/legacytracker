@@ -168,6 +168,23 @@ class TrackingProfileTab extends StatelessWidget {
     if (confirmed) await auth.logout();
   }
 
+  /// A refused permission or a broken picker must not become an uncaught
+  /// error in the tap handler.
+  Future<void> _pickAvatar(
+    BuildContext context,
+    LocalAvatarStore avatarStore,
+    ImageSource source,
+  ) async {
+    try {
+      await avatarStore.pickImage(source);
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Couldn\'t open the photo picker.')),
+      );
+    }
+  }
+
   Future<void> _showAvatarOptions(
     BuildContext context,
     LocalAvatarStore avatarStore,
@@ -184,7 +201,7 @@ class TrackingProfileTab extends StatelessWidget {
                 title: const Text('Choose from gallery'),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  avatarStore.pickImage(ImageSource.gallery);
+                  _pickAvatar(context, avatarStore, ImageSource.gallery);
                 },
               ),
               ListTile(
@@ -192,7 +209,7 @@ class TrackingProfileTab extends StatelessWidget {
                 title: const Text('Take a photo'),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  avatarStore.pickImage(ImageSource.camera);
+                  _pickAvatar(context, avatarStore, ImageSource.camera);
                 },
               ),
               if (avatarStore.bytes != null)

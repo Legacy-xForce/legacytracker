@@ -66,7 +66,7 @@ const dots = PEOPLE.map(([ring, degrees, userId]) => {
             style="
                 background: linear-gradient(135deg, var(--color-primary-container), var(--color-secondary-container));
                 border: 1.5px solid color-mix(in srgb, var(--color-primary) 45%, transparent);
-                box-shadow: var(--shadow-level-2);
+                box-shadow: var(--shadow-level-3);
             "
         >
             <Icon name="shareLocation" :size="40" />

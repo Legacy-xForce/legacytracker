@@ -210,8 +210,6 @@ class TrackingEngine {
   static Future<void> setAppVisible(bool visible) =>
       _invoke<void>('setAppVisible', {'visible': visible});
 
-  static Future<void> flush() => _invoke<void>('flush');
-
   static Future<TrackingStatus> status() async {
     final map = await _invoke<Map<Object?, Object?>>('status');
     return map == null

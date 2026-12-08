@@ -59,6 +59,7 @@ class UserProfile {
   factory UserProfile.fromJson(Map<String, dynamic> data) => UserProfile(
     id: data['id'] as String,
     name: data['name'] as String,
+    role: data['role'] as String? ?? 'user',
     locationTrackingPaused: data['location_tracking_paused'] as bool? ?? false,
     missingPermissions: data['missing_permissions'] as bool? ?? false,
     batterySavingEnabled: data['battery_saving_enabled'] as bool? ?? false,

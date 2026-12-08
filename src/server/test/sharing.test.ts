@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { WebSocket } from "ws";
 
 import ConnectionManager from "../src/services/connection-manager";
 import {
@@ -59,7 +60,7 @@ test("an update reaches everyone except the viewers it is hidden from", () => {
     manager.add(id, {
       send: (text: string) => sent[id].push(text),
       close() {},
-    });
+    } as unknown as WebSocket);
   }
 
   manager.broadcastEach(
@@ -74,7 +75,10 @@ test("an update reaches everyone except the viewers it is hidden from", () => {
 test("sendTo reports whether the viewer was connected", () => {
   const manager = new ConnectionManager();
   const got: string[] = [];
-  manager.add("b", { send: (t: string) => got.push(t), close() {} });
+  manager.add("b", {
+    send: (t: string) => got.push(t),
+    close() {},
+  } as unknown as WebSocket);
   assert.equal(manager.sendTo("b", { x: 1 }), true);
   assert.equal(manager.sendTo("zz", { x: 1 }), false);
   assert.deepEqual(got, ['{"x":1}']);

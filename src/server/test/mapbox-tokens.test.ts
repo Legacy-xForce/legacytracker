@@ -62,6 +62,7 @@ test("mints a scoped temporary token for the configured account", async () => {
     `https://api.mapbox.com/tokens/v2/${username}?access_token=${encodeURIComponent(secret)}`,
   );
   assert.equal(calls[0].init.method, "POST");
+  assert.ok(calls[0].init.signal instanceof AbortSignal);
   assert.equal(
     (calls[0].init.headers as Record<string, string>)["Content-Type"],
     "application/json",

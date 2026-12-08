@@ -453,6 +453,26 @@ void main() {
       browser = accept;
     });
 
+    test('a storage failure still ends initialization', () async {
+      final auth = AuthProvider(
+        oidcService: op.service(),
+        profileService: ProfileService(
+          baseUrl: 'https://tracker.example',
+          httpClient: MockClient(
+            (_) async => _json({'id': 'user-1', 'name': 'Ada'}),
+          ),
+        ),
+        callbackScheme: 'com.legacy.legacytracker',
+        storage: () async => throw StateError('broken storage'),
+      );
+      // Before the fix isInitializing never cleared and this looped forever.
+      while (auth.isInitializing) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(auth.isInitializing, isFalse);
+      expect(auth.errorMessage, isNotNull);
+    });
+
     test('signs in through the browser and loads the account', () async {
       final auth = await ready();
 

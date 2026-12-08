@@ -81,11 +81,18 @@ class CalendarEventsProvider extends ChangeNotifier
     _timer = null;
     if (available) {
       refresh();
-      if (refreshInterval case final interval?) {
-        _timer = Timer.periodic(interval, (_) => refresh());
-      }
+      _startTimer();
     }
     _notify();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (!available || !_enabled) return;
+    if (refreshInterval case final interval?) {
+      _timer = Timer.periodic(interval, (_) => refresh());
+    }
   }
 
   Future<void> setEnabled(bool value) async {
@@ -97,6 +104,7 @@ class CalendarEventsProvider extends ChangeNotifier
     } catch (_) {
       // Only the remembered choice is lost.
     }
+    _startTimer();
     if (value) unawaited(refresh());
   }
 
@@ -164,7 +172,16 @@ class CalendarEventsProvider extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(refresh());
+    if (state == AppLifecycleState.resumed) {
+      _startTimer();
+      unawaited(refresh());
+    } else if (state == AppLifecycleState.paused) {
+      // No point polling the calendar while nothing is on screen.
+      _timer?.cancel();
+      _timer = null;
+      // Persist any geocoded places before the process can be killed.
+      unawaited(_geocoder.flush());
+    }
   }
 
   void _notify() {

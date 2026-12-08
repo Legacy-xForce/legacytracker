@@ -33,13 +33,10 @@ import fitAll from '@material-symbols/svg-400/rounded/zoom_out_map.svg?raw';
 import view3d from '@material-symbols/svg-400/rounded/view_in_ar.svg?raw';
 import group from '@material-symbols/svg-400/rounded/group-fill.svg?raw';
 import history from '@material-symbols/svg-400/rounded/history.svg?raw';
-import info from '@material-symbols/svg-400/rounded/info.svg?raw';
 import key from '@material-symbols/svg-400/rounded/key-fill.svg?raw';
 import layers from '@material-symbols/svg-400/rounded/layers.svg?raw';
 import lightMode from '@material-symbols/svg-400/rounded/light_mode.svg?raw';
-import location from '@material-symbols/svg-400/rounded/location_on.svg?raw';
 import locationOff from '@material-symbols/svg-400/rounded/location_off.svg?raw';
-import edit from '@material-symbols/svg-400/rounded/edit.svg?raw';
 import lock from '@material-symbols/svg-400/rounded/lock.svg?raw';
 import logout from '@material-symbols/svg-400/rounded/logout.svg?raw';
 import locationSearching from '@material-symbols/svg-400/rounded/location_searching.svg?raw';
@@ -95,7 +92,6 @@ const raw = {
     cloudOff,
     contentCopy,
     darkMode,
-    edit,
     directions,
     directionsCar,
     error,
@@ -106,11 +102,9 @@ const raw = {
     fitAll,
     group,
     history,
-    info,
     key,
     layers,
     lightMode,
-    location,
     locationOff,
     locationSearching,
     lock,

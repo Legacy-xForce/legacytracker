@@ -51,7 +51,8 @@ class MapboxTokenGate extends StatefulWidget {
   State<MapboxTokenGate> createState() => _MapboxTokenGateState();
 }
 
-class _MapboxTokenGateState extends State<MapboxTokenGate> {
+class _MapboxTokenGateState extends State<MapboxTokenGate>
+    with WidgetsBindingObserver {
   static const _refreshInterval = Duration(seconds: 30);
   static const _maxAutomaticRecoveries = 2;
 
@@ -71,12 +72,31 @@ class _MapboxTokenGateState extends State<MapboxTokenGate> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
     _timer = Timer.periodic(_refreshInterval, (_) => _refresh());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // The token may have expired while the app was away.
+      _refresh();
+      _startPolling();
+    } else if (state == AppLifecycleState.paused) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }

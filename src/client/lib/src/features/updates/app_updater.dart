@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import 'update_channel.dart';
 
@@ -11,6 +13,28 @@ import 'update_channel.dart';
 /// side asks the server for the current release, downloads newer APKs and
 /// installs them while the app is in the background. Dart only points it at
 /// the server and shows its state. Every call is a no-op off Android.
+/// Keeps a listener on [AppUpdater.statusChanges] for a [State], feeding it to
+/// [onAppUpdateStatus] and dropping events once the widget is gone.
+mixin AppUpdateStatusWatcher<T extends StatefulWidget> on State<T> {
+  StreamSubscription<AppUpdateStatus>? _appUpdateSubscription;
+
+  void onAppUpdateStatus(AppUpdateStatus status);
+
+  @override
+  void initState() {
+    super.initState();
+    _appUpdateSubscription = AppUpdater.statusChanges.listen((status) {
+      if (mounted) onAppUpdateStatus(status);
+    });
+  }
+
+  @override
+  void dispose() {
+    _appUpdateSubscription?.cancel();
+    super.dispose();
+  }
+}
+
 class AppUpdater {
   AppUpdater._();
 
@@ -45,10 +69,8 @@ class AppUpdater {
   static Future<void> configure(
     String baseUrl, {
     UpdateChannel channel = UpdateChannel.stable,
-  }) => _invoke<void>('configure', {
-    'baseUrl': baseUrl,
-    'channel': channel.name,
-  });
+  }) =>
+      _invoke<void>('configure', {'baseUrl': baseUrl, 'channel': channel.name});
 
   static Future<AppUpdateStatus?> status() => _status('status');
 

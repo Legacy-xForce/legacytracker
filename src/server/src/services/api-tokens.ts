@@ -3,7 +3,7 @@ import net from "net";
 import type { Pool } from "pg";
 
 export const API_TOKEN_PREFIX = "legacy-tracker-";
-export const API_TOKEN_SCOPES = ["read", "write"] as const;
+const API_TOKEN_SCOPES = ["read", "write"] as const;
 export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
 
 export const MAX_API_TOKENS_PER_USER = 25;
@@ -537,6 +537,9 @@ export class ApiTokens {
     const now = Date.now();
     const cached = this.cache.get(hash);
     if (cached && cached.expiresAt > now) {
+      // A hit is the most recent use: move it to the end so eviction is LRU.
+      this.cache.delete(hash);
+      this.cache.set(hash, cached);
       if (cached.identity) void this.touch(cached.identity.tokenId);
       return cached.identity;
     }
@@ -564,7 +567,15 @@ export class ApiTokens {
           allowedIps: row.allowed_ips,
         }
       : null;
-    // Bounded: forged-looking tokens must not grow this map forever.
+    // Bounded: forged-looking tokens must not grow this map forever. Drop
+    // entries that expired anyway before evicting a still-useful one.
+    if (this.cache.size >= MAX_CACHE_ENTRIES) {
+      for (const [key, entry] of this.cache) {
+        if (entry.expiresAt <= now) {
+          this.cache.delete(key);
+        }
+      }
+    }
     if (this.cache.size >= MAX_CACHE_ENTRIES) {
       const oldest = this.cache.keys().next().value;
       if (oldest !== undefined) this.cache.delete(oldest);

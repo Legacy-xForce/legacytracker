@@ -24,6 +24,8 @@ class ApiTokenService {
 
   final ApiClient _api;
 
+  void close() => _api.close();
+
   Future<ApiTokenList> list(String accessToken) async {
     final response = await _api.send(
       () => _api.httpClient.get(

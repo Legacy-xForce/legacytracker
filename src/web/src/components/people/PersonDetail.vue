@@ -5,6 +5,7 @@ import StatusChip from './StatusChip.vue';
 import TrackingIssuesBanner from './TrackingIssuesBanner.vue';
 import PlaceLabel from '../PlaceLabel.vue';
 import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
 import StatCard from '../ui/StatCard.vue';
 import Switch from '../ui/Switch.vue';
 import { fetchSessions, type HistorySession } from '../../api/history';
@@ -139,17 +140,17 @@ async function changeSharing(enabled: boolean) {
                 />
                 <p v-if="updated" class="type-body-sm text-on-surface-variant">{{ updated }}</p>
             </div>
-            <button
+            <IconButton
                 v-if="peer.sharing"
-                class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 shrink-0 items-center justify-center rounded-full disabled:hover:bg-transparent"
-                :class="{ 'text-primary': refreshing }"
+                icon="refresh"
+                :label="`Force location update for ${peer.name}`"
+                variant="muted"
+                :icon-class="{ 'animate-spin': refreshing }"
+                :class="[{ 'text-primary': refreshing }, 'disabled:hover:bg-transparent']"
                 :disabled="refreshing"
                 :aria-busy="refreshing"
-                :aria-label="`Force location update for ${peer.name}`"
                 @click="forceRefresh"
-            >
-                <Icon name="refresh" :class="{ 'animate-spin': refreshing }" />
-            </button>
+            />
         </div>
 
         <a

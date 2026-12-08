@@ -43,8 +43,12 @@ class App extends StatelessWidget {
     redirectUri: AppConstants.oidcRedirectUri,
     postLogoutRedirectUri: AppConstants.oidcPostLogoutRedirectUri,
   );
-  final ProfileService profileService = ProfileService(baseUrl: AppConstants.backendBaseUrl);
-  final DeviceService deviceService = DeviceService(baseUrl: AppConstants.backendBaseUrl);
+  final ProfileService profileService = ProfileService(
+    baseUrl: AppConstants.backendBaseUrl,
+  );
+  final DeviceService deviceService = DeviceService(
+    baseUrl: AppConstants.backendBaseUrl,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -88,11 +92,10 @@ class App extends StatelessWidget {
           ),
           update: (_, auth, checkpoints) {
             final usable = auth.isAuthenticated;
-            return checkpoints!
-              ..bindSession(
-                userId: usable ? auth.profile?.id : null,
-                getAccessToken: () => auth.accessToken,
-              );
+            return checkpoints!..bindSession(
+              userId: usable ? auth.profile?.id : null,
+              getAccessToken: () => auth.accessToken,
+            );
           },
         ),
         ChangeNotifierProxyProvider<AuthProvider, SharingProvider>(
@@ -101,11 +104,10 @@ class App extends StatelessWidget {
           ),
           update: (_, auth, sharing) {
             final usable = auth.isAuthenticated;
-            return sharing!
-              ..bindSession(
-                userId: usable ? auth.profile?.id : null,
-                getAccessToken: () => auth.accessToken,
-              );
+            return sharing!..bindSession(
+              userId: usable ? auth.profile?.id : null,
+              getAccessToken: () => auth.accessToken,
+            );
           },
         ),
         // Events from Legacy Calendar on the map, for accounts with the
@@ -115,18 +117,20 @@ class App extends StatelessWidget {
             final prefs = SharedPreferences.getInstance();
             return CalendarEventsProvider(
               service: CalendarService(baseUrl: AppConstants.calendarBaseUrl),
-              geocoder: EventGeocoder(search: PlaceSearchService(), prefs: prefs),
+              geocoder: EventGeocoder(
+                search: PlaceSearchService(),
+                prefs: prefs,
+              ),
               prefs: prefs,
             );
           },
           update: (_, auth, events) {
             final usable = auth.isAuthenticated;
-            return events!
-              ..bindSession(
-                userId: usable ? auth.profile?.id : null,
-                hasCalendarScope: auth.hasCalendarScope,
-                getAccessToken: () => auth.calendarAccessToken,
-              );
+            return events!..bindSession(
+              userId: usable ? auth.profile?.id : null,
+              hasCalendarScope: auth.hasCalendarScope,
+              getAccessToken: () => auth.calendarAccessToken,
+            );
           },
         ),
       ],
@@ -231,6 +235,8 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
   TrackingController? _trackingController;
   late final AuthProvider _auth;
   StreamSubscription<String>? _fcmRefresh;
+  Timer? _fcmRetry;
+  int _fcmRetries = 0;
 
   @override
   void initState() {
@@ -242,22 +248,36 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
   Future<void> _registerFcmToken() async {
     try {
       final token = await FirebaseMessaging.instance.getToken();
-      if (token == null) return;
-      await _sendFcmToken(token);
+      // The widget may be gone (signed out) while Firebase answered.
+      if (!mounted || token == null) return;
       // Re-register when the token rotates.
-      _fcmRefresh = FirebaseMessaging.instance.onTokenRefresh.listen(
+      _fcmRefresh ??= FirebaseMessaging.instance.onTokenRefresh.listen(
         _sendFcmToken,
       );
+      await _sendFcmToken(token);
     } catch (_) {
       // Firebase not configured — skip silently.
     }
   }
 
-  Future<void> _sendFcmToken(String token) => registerFcmToken(
-    baseUrl: AppConstants.backendBaseUrl,
-    accessToken: _auth.accessToken ?? '',
-    token: token,
-  );
+  Future<void> _sendFcmToken(String token) async {
+    final accessToken = _auth.accessToken;
+    if (accessToken == null || accessToken.isEmpty) {
+      // The session is still refreshing: retry shortly instead of sending an
+      // empty `Bearer ` (which the server would reject anyway).
+      if (!mounted || _fcmRetries >= 5) return;
+      _fcmRetries++;
+      _fcmRetry?.cancel();
+      _fcmRetry = Timer(const Duration(seconds: 5), () => _sendFcmToken(token));
+      return;
+    }
+    _fcmRetries = 0;
+    await registerFcmToken(
+      baseUrl: AppConstants.backendBaseUrl,
+      accessToken: accessToken,
+      token: token,
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -276,7 +296,9 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
         backend: backend,
         baseUrl: baseUrl,
         getAccessToken: () => _auth.accessToken,
-        initialProfile: widget.profile ?? UserProfile(id: widget.selfId, name: widget.selfId),
+        initialProfile:
+            widget.profile ??
+            UserProfile(id: widget.selfId, name: widget.selfId),
         onDeviceReplaced: _deviceReplaced,
       );
     }
@@ -304,6 +326,7 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
 
   @override
   void dispose() {
+    _fcmRetry?.cancel();
     _fcmRefresh?.cancel();
     _trackingController?.dispose();
     super.dispose();

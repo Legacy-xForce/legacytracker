@@ -5,6 +5,7 @@ import { listApiTokenRequests, type ApiToken, type ApiTokenRequest } from '../..
 import { formatClock, formatShortDate } from '../../lib/format';
 import Dialog from '../ui/Dialog.vue';
 import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
 import StateBlock from '../ui/StateBlock.vue';
 import Spinner from '../ui/Spinner.vue';
 
@@ -17,31 +18,39 @@ const hasMore = ref(false);
 const loading = ref(false);
 const loadingMore = ref(false);
 const loadError = ref<string | null>(null);
+// Overlapping refreshes and "load older" must not clobber each other's list.
+let generation = 0;
 
 async function load() {
+    const mine = ++generation;
     loading.value = true;
     loadError.value = null;
     try {
         const page = await listApiTokenRequests(props.token.id);
+        if (mine !== generation) return;
         requests.value = page.requests;
         nextBefore.value = page.nextBefore;
         hasMore.value = page.hasMore;
     } catch (error) {
+        if (mine !== generation) return;
         loadError.value = errorMessage(error);
     } finally {
-        loading.value = false;
+        if (mine === generation) loading.value = false;
     }
 }
 
 async function loadMore() {
     if (!hasMore.value || loadingMore.value || !nextBefore.value) return;
+    const mine = generation;
     loadingMore.value = true;
     try {
         const page = await listApiTokenRequests(props.token.id, { before: nextBefore.value });
+        if (mine !== generation) return;
         requests.value = [...(requests.value ?? []), ...page.requests];
         nextBefore.value = page.nextBefore;
         hasMore.value = page.hasMore;
     } catch (error) {
+        if (mine !== generation) return;
         loadError.value = errorMessage(error);
     } finally {
         loadingMore.value = false;
@@ -74,22 +83,16 @@ onMounted(() => void load());
                 <p class="type-body-sm text-on-surface-variant truncate">{{ token.name }}</p>
                 <p v-if="owner" class="type-body-sm text-on-surface-variant truncate">Owner: {{ owner }}</p>
             </div>
-            <button
-                class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full disabled:opacity-50"
-                :disabled="loading"
-                :aria-label="loading ? 'Refreshing request history' : 'Refresh request history'"
+            <IconButton
+                icon="refresh"
+                :label="loading ? 'Refreshing request history' : 'Refresh request history'"
                 :title="loading ? 'Refreshing…' : 'Refresh'"
+                :icon-size="20"
+                variant="muted"
+                :disabled="loading"
                 @click="load"
-            >
-                <Icon name="refresh" :size="20" />
-            </button>
-            <button
-                class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                aria-label="Close request history"
-                @click="emit('close')"
-            >
-                <Icon name="close" />
-            </button>
+            />
+            <IconButton icon="close" label="Close request history" variant="muted" @click="emit('close')" />
         </header>
 
         <div class="flex flex-col gap-4 px-6 pt-2 pb-6">

@@ -18,7 +18,6 @@
     --default-transition-timing-function: var(--ease-standard);
     --ease-*: initial;
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-    --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
     --ease-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
 
     --shadow-*: initial;
@@ -31,7 +30,6 @@
     --color-marker-ring: color-mix(in srgb, var(--color-surface) 85%, transparent);
 
     --radius-*: initial;
-    --radius-none: 0;
     --radius-xs: 4px;
     --radius-sm: 8px;
     --radius-md: 12px;
@@ -214,27 +212,6 @@ html[data-theme='catppuccin-latte'] {
 }
 
 /* Material 3 type scale, as Flutter applies it. */
-@utility type-display-lg {
-    font-size: 57px;
-    line-height: 64px;
-    letter-spacing: -0.25px;
-}
-@utility type-display-md {
-    font-size: 45px;
-    line-height: 52px;
-}
-@utility type-display-sm {
-    font-size: 36px;
-    line-height: 44px;
-}
-@utility type-headline-lg {
-    font-size: 32px;
-    line-height: 40px;
-}
-@utility type-headline-md {
-    font-size: 28px;
-    line-height: 36px;
-}
 @utility type-headline-sm {
     font-size: 24px;
     line-height: 32px;
@@ -428,9 +405,6 @@ html[data-theme='catppuccin-latte'] {
 }
 @utility duration-long {
     transition-duration: var(--duration-long);
-}
-@utility duration-extra-long {
-    transition-duration: var(--duration-extra-long);
 }
 
 /* Reduced motion: transitions and animations finish at once. Spinners keep

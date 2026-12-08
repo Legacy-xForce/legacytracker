@@ -57,7 +57,7 @@ class MapboxTokenService {
       final now = DateTime.now();
       final accessToken = getAccessToken();
       if (accessToken == null || accessToken.isEmpty) {
-        completer.complete(null);
+        if (!completer.isCompleted) completer.complete(null);
         return null;
       }
       final response = await _client
@@ -72,7 +72,7 @@ class MapboxTokenService {
         final body = jsonDecode(response.body) as Map<String, dynamic>;
         final token = body['token'] as String?;
         if (token == null || token.isEmpty) {
-          completer.complete(null);
+          if (!completer.isCompleted) completer.complete(null);
           return null;
         }
         _token = token;
@@ -89,13 +89,13 @@ class MapboxTokenService {
         _refreshAt = refreshAt.isAfter(now)
             ? refreshAt
             : now.add(const Duration(seconds: 1));
-        completer.complete(_token);
+        if (!completer.isCompleted) completer.complete(_token);
         return _token;
       }
-      completer.complete(null);
+      if (!completer.isCompleted) completer.complete(null);
       return null;
     } catch (_) {
-      completer.complete(null);
+      if (!completer.isCompleted) completer.complete(null);
       return null;
     } finally {
       _fetching = false;
@@ -111,8 +111,11 @@ class MapboxTokenService {
   }
 
   void dispose() {
-    _inFlight?.complete(null);
+    final inFlight = _inFlight;
     _inFlight = null;
+    // The pending _mint() still owns its completer and completes it when the
+    // request settles; completing it here too would throw StateError.
+    if (inFlight != null && !inFlight.isCompleted) inFlight.complete(null);
     _client.close();
   }
 }

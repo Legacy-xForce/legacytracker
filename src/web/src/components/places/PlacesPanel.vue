@@ -2,11 +2,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
 import Slider from '../ui/Slider.vue';
 import Spinner from '../ui/Spinner.vue';
 import TextField from '../ui/TextField.vue';
 import EmojiPickerDialog from './EmojiPickerDialog.vue';
 import { searchPlaces, type PlaceResult } from '../../lib/places';
+import { errorMessage } from '../../lib/errors';
 import {
     CheckpointError,
     MAX_NAME_LENGTH,
@@ -76,6 +78,7 @@ function open(checkpoint: Checkpoint | null) {
         : (props.cursor ?? { latitude: 0, longitude: 0 });
     nameError.value = null;
     saveError.value = null;
+    resetSearch();
     searchQuery.value = '';
     results.value = [];
     publish();
@@ -83,6 +86,7 @@ function open(checkpoint: Checkpoint | null) {
 }
 
 function close() {
+    resetSearch();
     editing.value = null;
     publish();
 }
@@ -115,9 +119,8 @@ async function save() {
         else await store.create(input);
         close();
     } catch (error) {
-        if (!(error instanceof CheckpointError)) throw error;
-        if (error.nameTaken) nameError.value = error.message;
-        else saveError.value = error.message;
+        if (error instanceof CheckpointError && error.nameTaken) nameError.value = error.message;
+        else saveError.value = errorMessage(error);
     } finally {
         saving.value = false;
     }
@@ -131,8 +134,7 @@ async function confirmDelete() {
     try {
         await store.remove(target.id);
     } catch (error) {
-        if (!(error instanceof CheckpointError)) throw error;
-        listError.value = error.message;
+        listError.value = errorMessage(error);
     } finally {
         deleting.value = false;
         pendingDelete.value = null;
@@ -145,9 +147,19 @@ const results = ref<PlaceResult[]>([]);
 const searching = ref(false);
 const searchError = ref<string | null>(null);
 let debounce: ReturnType<typeof setTimeout> | undefined;
+// A lookup that started before the query changed (or the editor closed) must not land.
+let searchGeneration = 0;
+
+function resetSearch() {
+    clearTimeout(debounce);
+    searchGeneration++;
+    searching.value = false;
+    searchError.value = null;
+}
 
 function onSearchInput() {
     clearTimeout(debounce);
+    const mine = ++searchGeneration;
     const value = searchQuery.value.trim();
     if (value.length < 3) {
         results.value = [];
@@ -160,13 +172,14 @@ function onSearchInput() {
         searchError.value = null;
         try {
             const found = await searchPlaces(value);
-            if (searchQuery.value.trim() !== value) return;
+            if (mine !== searchGeneration || searchQuery.value.trim() !== value) return;
             results.value = found;
             searchError.value = found.length === 0 ? 'No places found.' : null;
         } catch {
+            if (mine !== searchGeneration) return;
             searchError.value = 'Search is unavailable.';
         } finally {
-            searching.value = false;
+            if (mine === searchGeneration) searching.value = false;
         }
     }, SEARCH_DEBOUNCE_MS);
 }
@@ -202,13 +215,7 @@ onBeforeUnmount(() => {
     <div class="px-3 pb-4">
         <div v-if="editing" class="space-y-3 px-1" data-place-editor>
             <div class="flex items-center gap-1">
-                <button
-                    class="hover:bg-on-surface/6 -ml-2 flex size-10 items-center justify-center rounded-full"
-                    aria-label="Back to places"
-                    @click="close"
-                >
-                    <Icon name="arrowBack" />
-                </button>
+                <IconButton icon="arrowBack" label="Back to places" class="-ml-2" @click="close" />
                 <h3 class="type-title-md">
                     {{ !editing.checkpoint ? 'New checkpoint' : readOnly ? 'Checkpoint' : 'Edit checkpoint' }}
                 </h3>
@@ -337,16 +344,14 @@ onBeforeUnmount(() => {
                             >
                         </span>
                     </button>
-                    <button
+                    <IconButton
                         v-if="checkpoint.canEdit"
-                        class="hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                        aria-label="Delete"
-                        title="Delete"
+                        icon="trash"
+                        label="Delete"
+                        :icon-size="22"
                         data-delete
                         @click="pendingDelete = checkpoint"
-                    >
-                        <Icon name="trash" :size="22" />
-                    </button>
+                    />
                 </li>
             </ul>
         </template>

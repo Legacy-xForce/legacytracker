@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
 import '../models/location_session.dart';
+import 'api_client.dart';
 
 /// The user whose history was requested has switched off sharing with us.
 class NotSharingException implements Exception {
@@ -14,11 +13,13 @@ class NotSharingException implements Exception {
 
 class HistoryService {
   HistoryService({required String baseUrl, http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client(),
-      _baseUri = Uri.parse(baseUrl);
+    : _client = ApiClient(
+        baseUrl: baseUrl,
+        httpClient: httpClient,
+        timeout: const Duration(seconds: 10),
+      );
 
-  final Uri _baseUri;
-  final http.Client _httpClient;
+  final ApiClient _client;
 
   Future<List<LocationSession>> fetchHistory(
     String accessToken, {
@@ -27,34 +28,29 @@ class HistoryService {
     required DateTime to,
     bool includePoints = true,
   }) async {
-    final response = await _httpClient
-        .get(
-          _apiUri('/api/v1/history', {
+    final response = await _client.send(
+      () => _client.httpClient.get(
+        _client.uri(
+          '/api/v1/history',
+          queryParameters: {
             'user_id': userId,
             'from': from.toUtc().toIso8601String(),
             'to': to.toUtc().toIso8601String(),
             if (!includePoints) 'points': 'false',
-          }),
-          headers: _bearerHeaders(accessToken),
-        )
-        .timeout(
-          const Duration(seconds: 10),
-          onTimeout: () {
-            throw Exception(
-              'Unable to reach the server. Check your connection and try again.',
-            );
           },
-        );
+        ),
+        headers: _client.headers(accessToken),
+      ),
+    );
 
-    if (response.statusCode == 403 &&
-        response.body.contains('"not_sharing"')) {
+    if (response.statusCode == 403 && response.body.contains('"not_sharing"')) {
       throw const NotSharingException();
     }
     if (response.statusCode != 200) {
       throw Exception('Unable to fetch history: ${response.body}');
     }
 
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final data = ApiClient.json(response);
     final sessions = List<Map<String, dynamic>>.from(
       data['sessions'] as List<dynamic>,
     );
@@ -70,35 +66,25 @@ class HistoryService {
     required DateTime from,
     required DateTime to,
   }) async {
-    final response = await _httpClient
-        .delete(
-          _apiUri('/api/v1/history', {
+    final response = await _client.send(
+      () => _client.httpClient.delete(
+        _client.uri(
+          '/api/v1/history',
+          queryParameters: {
             'from': from.toUtc().toIso8601String(),
             'to': to.toUtc().toIso8601String(),
-          }),
-          headers: _bearerHeaders(accessToken),
-        )
-        .timeout(
-          const Duration(seconds: 10),
-          onTimeout: () {
-            throw Exception(
-              'Unable to reach the server. Check your connection and try again.',
-            );
           },
-        );
+        ),
+        headers: _client.headers(accessToken),
+      ),
+    );
 
     if (response.statusCode != 200) {
       throw Exception('Unable to delete history: ${response.body}');
     }
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final data = ApiClient.json(response);
     return (data['deleted'] as num?)?.toInt() ?? 0;
   }
 
-  Uri _apiUri(String path, Map<String, String> queryParams) {
-    return _baseUri.replace(path: path, queryParameters: queryParams);
-  }
-
-  Map<String, String> _bearerHeaders(String accessToken) {
-    return {'authorization': 'Bearer $accessToken'};
-  }
+  void close() => _client.close();
 }

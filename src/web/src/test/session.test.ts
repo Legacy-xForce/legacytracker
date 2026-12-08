@@ -285,6 +285,22 @@ describe('the OP session', () => {
         expect(storedRefreshToken()).toBe('rt-2');
     });
 
+    it('does not resurrect the session when a refresh lands after signing out', async () => {
+        storeGrant('rt-0');
+        let release!: (response: Response) => void;
+        tokenHandler = () => new Promise<Response>((resolve) => (release = resolve));
+        const session = useSessionStore();
+
+        const pending = session.refresh();
+        await vi.waitFor(() => expect(tokenRequests).toHaveLength(1));
+        await session.logout();
+        release(grantResponse(trackerToken, 'rt-1'));
+        await pending;
+
+        expect(session.isAuthenticated).toBe(false);
+        expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
     it('follows another tab signing out', async () => {
         storeGrant('rt-0');
         tokenHandler = rotatingTokenEndpoint('rt-0');

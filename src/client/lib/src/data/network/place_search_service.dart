@@ -21,6 +21,8 @@ class PlaceSearchService {
 
   final http.Client _httpClient;
 
+  void close() => _httpClient.close();
+
   Future<List<PlaceResult>> search(String query) async {
     final trimmed = query.trim();
     if (trimmed.length < 3) return const [];

@@ -16,8 +16,6 @@ export const useEventsStore = defineStore('events', () => {
     const enabled = ref(storage.get(ENABLED_KEY) !== 'false');
     // Set once the calendar says this account has no access; the overlay then disappears entirely.
     const refused = ref(false);
-    const loading = ref(false);
-    const error = ref(false);
     let geocoder: EventGeocoder | null = null;
     let generation = 0;
 
@@ -43,22 +41,27 @@ export const useEventsStore = defineStore('events', () => {
         geocoder ??= new EventGeocoder();
         for (const event of list) {
             if (mine !== generation) return;
-            if (!event.location || geocoder.peek(event.location).known) continue;
-            await geocoder.resolve(event.location);
-            if (mine !== generation) return;
-            events.value = placeKnown(events.value);
+            if (!event.location) continue;
+            if (!geocoder.peek(event.location).known) {
+                await geocoder.resolve(event.location);
+                if (mine !== generation) return;
+            }
+            const { point } = geocoder.peek(event.location);
+            if (!point) continue;
+            // Patch just this event in place: replacing the whole array for every
+            // resolved place made the marker layer resync N times for N events.
+            const target = events.value.find((candidate) => candidate.id === event.id);
+            if (target && !target.point) target.point = point;
         }
     }
 
     async function refresh() {
         if (!available.value || !enabled.value) return;
         const mine = ++generation;
-        loading.value = true;
         try {
             const now = Date.now();
             const found = await fetchEvents(new Date(now - DAY_MS), new Date(now + 60 * DAY_MS));
             if (mine !== generation) return;
-            error.value = false;
             events.value = placeKnown(found.filter((event) => !isOver(event, now)));
             void geocode(events.value, mine);
         } catch (reason) {
@@ -66,11 +69,7 @@ export const useEventsStore = defineStore('events', () => {
             if (reason instanceof CalendarError && reason.noAccess) {
                 refused.value = true;
                 events.value = [];
-            } else {
-                error.value = true;
             }
-        } finally {
-            if (mine === generation) loading.value = false;
         }
     }
 
@@ -78,8 +77,7 @@ export const useEventsStore = defineStore('events', () => {
         generation++;
         events.value = [];
         refused.value = false;
-        error.value = false;
     }
 
-    return { events, enabled, available, loading, error, setEnabled, refresh, reset };
+    return { events, enabled, available, setEnabled, refresh, reset };
 });

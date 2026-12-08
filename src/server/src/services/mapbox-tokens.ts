@@ -152,6 +152,9 @@ export class MapboxTokenService {
           expires: new Date(expiresAt).toISOString(),
           scopes: TOKEN_SCOPES,
         }),
+        // A hung Mapbox request must not hold the caller forever; the abort
+        // lands in the catch below like any other network failure.
+        signal: AbortSignal.timeout(10_000),
       });
     } catch {
       // A network error can include the URL, which carries the secret. Replace

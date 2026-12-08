@@ -74,8 +74,11 @@ let framed = false;
 let frame = 0;
 // Whom the camera keeps in view as they move, until the user pans away.
 const following = ref<string | null>(null);
-/** Degrees the map is turned away from north (0 while locked). */
-const bearing = ref(0);
+// Degrees the map is turned away from north (0 while locked), kept off the reactive
+// graph so a rotate frame doesn't re-render the whole map view. `turned` is the
+// coarse flag the UI watches: it only changes when the map crosses north.
+let bearing = 0;
+const turned = ref(false);
 const TILT = 60;
 let flying = false;
 let zooming = false;
@@ -206,6 +209,7 @@ function animate() {
 
 function tick() {
     frame = 0;
+    if (props.hidden) return;
     const now = performance.now();
     let moving = false;
     for (const entry of entries.values()) {
@@ -214,7 +218,10 @@ function tick() {
         entry.view.setLatLng(entry.motion.shown);
         moving ||= entry.motion.gliding;
     }
-    for (const group of groups.values()) group.view.setLatLng(centroid(group.ids));
+    for (const group of groups.values()) {
+        const at = centroid(group.ids);
+        if (at) group.view.setLatLng(at);
+    }
     keepFollowing();
     if (moving) animate();
 }
@@ -225,8 +232,9 @@ function keepFollowing() {
     holdAt(map, entry.motion.shown, visibleCenter(map, props.insets));
 }
 
-function centroid(ids: string[]): LatLng {
-    return meanLatLng(ids.map((id) => entries.get(id)!.motion.shown));
+function centroid(ids: string[]): LatLng | null {
+    const points = ids.map((id) => entries.get(id)?.motion.shown).filter((point): point is LatLng => !!point);
+    return points.length ? meanLatLng(points) : null;
 }
 
 /** Folds people who would overlap on screen into group bubbles, and splits groups that separated. */
@@ -234,7 +242,8 @@ function regroup() {
     if (!map) return;
     if (props.hidden) {
         for (const entry of entries.values()) entry.view.remove();
-        for (const group of groups.values()) group.view.remove();
+        for (const group of groups.values()) group.view.destroy();
+        groups.clear();
         return;
     }
     const list = [...entries.values()];
@@ -271,12 +280,16 @@ function regroup() {
         if (existing) {
             existing.view.update(bubble);
             existing.view.setLabel(groupLabel(bubble.members));
-            existing.view.setLatLng(centroid(ids));
+            const at = centroid(ids);
+            if (!at) continue;
+            existing.view.setLatLng(at);
             show(existing.view);
             continue;
         }
+        const at = centroid(ids);
+        if (!at) continue;
         const view = new VueMarker(
-            centroid(ids),
+            at,
             ClusterMarker,
             bubble,
             [clusterWidth(ids.length), CLUSTER.height],
@@ -391,7 +404,11 @@ onMounted(() => {
     });
     map.addControl(new mapboxgl.AttributionControl({ compact: true }));
     applyView();
-    map.on('rotate', () => (bearing.value = map?.getBearing() ?? 0));
+    map.on('rotate', () => {
+        bearing = map?.getBearing() ?? 0;
+        // Assigning the same boolean is free: Vue only re-renders on a change.
+        turned.value = Math.abs(bearing) > 0.5;
+    });
     // Published before anything else can fail: the replay, checkpoint and
     // event layers draw into this ref, and a throw below used to leave them
     // - and the replay screen - with no map at all.
@@ -447,7 +464,7 @@ watch(
     }
 );
 
-defineExpose({ focus, fitEveryone, zoomBy, zoomToGroup, resetNorth, following, bearing });
+defineExpose({ focus, fitEveryone, zoomBy, zoomToGroup, resetNorth, following, turned });
 </script>
 
 <template>

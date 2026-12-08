@@ -44,8 +44,9 @@ String userInitial(String name) {
 }
 
 // Luma-weighted desaturation. A matrix, not BlendMode.saturation, which paints a
-// grey block over the surrounding scrolling list on Impeller.
-const _greyscale = <double>[
+// grey block over the surrounding scrolling list on Impeller. Shared with the
+// map marker renderer so both grey a photo the same way.
+const markerGreyscale = <double>[
   0.2126, 0.7152, 0.0722, 0, 0, //
   0.2126, 0.7152, 0.0722, 0, 0,
   0.2126, 0.7152, 0.0722, 0, 0,
@@ -253,7 +254,7 @@ class UserAvatar extends StatelessWidget {
 
     if (dimmed) {
       avatar = ColorFiltered(
-        colorFilter: const ColorFilter.matrix(_greyscale),
+        colorFilter: const ColorFilter.matrix(markerGreyscale),
         child: avatar,
       );
     }

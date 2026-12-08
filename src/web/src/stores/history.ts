@@ -64,7 +64,17 @@ export const useHistoryStore = defineStore('history', () => {
     async function showMonth(next: Date) {
         if (!userId.value) return;
         const mine = ++monthRequest;
-        month.value = startOfMonth(next);
+        const nextMonth = startOfMonth(next);
+        // Moving to another month drops the day picked in the old one; refreshing
+        // the same month (after a delete) must leave the day and its trips alone.
+        if (nextMonth.getTime() !== month.value.getTime()) {
+            dayRequest++;
+            selectedDay.value = null;
+            trips.value = [];
+            tripsLoading.value = false;
+            tripsError.value = null;
+        }
+        month.value = nextMonth;
         days.value = new Map();
         monthLoading.value = true;
         monthError.value = null;

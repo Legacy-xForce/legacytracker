@@ -1,8 +1,13 @@
 <script setup lang="ts">
-import EmojiPicker from 'vue3-emoji-picker';
-import 'vue3-emoji-picker/css';
+import { defineAsyncComponent } from 'vue';
 import Dialog from '../ui/Dialog.vue';
-import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
+
+// The picker (and its stylesheet) is only needed once the dialog opens, so keep it
+// out of the map chunk.
+const EmojiPicker = defineAsyncComponent(() =>
+    Promise.all([import('vue3-emoji-picker'), import('vue3-emoji-picker/css')]).then(([module]) => module.default)
+);
 
 defineProps<{ emoji: string }>();
 const emit = defineEmits<{ select: [emoji: string]; close: [] }>();
@@ -18,13 +23,7 @@ function pick(emoji: string) {
     <Dialog labelledby="emoji-picker-title" @close="emit('close')">
         <header class="flex items-center gap-1 px-3 py-2">
             <h2 id="emoji-picker-title" class="type-title-md flex-1 px-2">Choose an emoji</h2>
-            <button
-                class="hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                aria-label="Close"
-                @click="emit('close')"
-            >
-                <Icon name="close" />
-            </button>
+            <IconButton icon="close" label="Close" @click="emit('close')" />
         </header>
         <div class="flex justify-center px-2">
             <EmojiPicker

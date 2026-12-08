@@ -6,23 +6,17 @@ import {
   type Dwell,
   type DwellPoint,
 } from "../src/services/dwell-tracker";
+import { basePoint, TEST_ORIGIN_MS } from "./support/points";
 
-const T0 = Date.parse("2026-10-01T08:00:00.000Z");
+const T0 = TEST_ORIGIN_MS;
 
-// ~111 m per 0.001° of latitude.
 function point(
   seconds: number,
   northMeters: number,
   speed = 0,
   source: string | null = "live",
 ): DwellPoint {
-  return {
-    recordedAt: new Date(T0 + seconds * 1000).toISOString(),
-    latitude: 45 + northMeters / 111_195,
-    longitude: 7,
-    speed,
-    source,
-  };
+  return basePoint(T0 + seconds * 1000, northMeters, speed, source);
 }
 
 function fold(points: DwellPoint[], start: Dwell | null = null): Dwell | null {

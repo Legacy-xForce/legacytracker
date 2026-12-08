@@ -37,6 +37,7 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   String? _error;
   String? _userId;
   String? Function() _getAccessToken = () => null;
+  int _generation = 0;
   bool _disposed = false;
 
   List<Checkpoint> get checkpoints => _checkpoints;
@@ -70,6 +71,10 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _getAccessToken = getAccessToken;
     if (userId == _userId) return;
     _userId = userId;
+    _generation++;
+    // A request from the previous account may still be in flight; let the
+    // new session start its own instead of waiting on it.
+    _loading = false;
     _checkpoints = const [];
     _error = null;
     if (userId == null) {
@@ -91,18 +96,23 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> refresh() async {
     final token = _getAccessToken();
     if (token == null || _loading) return;
+    final generation = _generation;
     _loading = true;
     _error = null;
     _notify();
     try {
       final list = await _service.list(token);
+      if (generation != _generation) return;
       list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       _checkpoints = list;
     } on ApiException catch (e) {
+      if (generation != _generation) return;
       _error = e.message;
     } finally {
-      _loading = false;
-      _notify();
+      if (generation == _generation) {
+        _loading = false;
+        _notify();
+      }
     }
   }
 

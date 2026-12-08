@@ -23,23 +23,23 @@ class AppUpdateBanner extends StatefulWidget {
 }
 
 class _AppUpdateBannerState extends State<AppUpdateBanner>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, AppUpdateStatusWatcher<AppUpdateBanner> {
   AppUpdateStatus? _status;
-  StreamSubscription<AppUpdateStatus>? _changes;
   bool _installing = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _changes = AppUpdater.statusChanges.listen(_apply);
     _start();
   }
 
   @override
+  void onAppUpdateStatus(AppUpdateStatus status) => _apply(status);
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _changes?.cancel();
     super.dispose();
   }
 

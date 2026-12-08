@@ -223,8 +223,7 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
   static const _baseSpeed = 2.0;
 
   final MarkerIconFactory _icons = MarkerIconFactory();
-  final Map<String, MarkerImage> _images = {};
-  final Set<String> _pendingImages = {};
+  final MarkerImageCache _imageCache = MarkerImageCache();
 
   /// Bumped whenever the icon factory rebuilds, so a render that was already in
   /// flight with the older bitmaps cannot write itself back into the cache.
@@ -243,6 +242,7 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
   double _playbackSpeed = 1.0;
   int _currentIndex = 0;
   LatLng? _displayedPoint;
+  DateTime? _lastCameraWrite;
 
   /// The interpolated heading under the playhead, for the beam.
   double? _displayedHeading;
@@ -286,9 +286,14 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
     _icons.addListener(_handleIconsChanged);
   }
 
+  /// Theme colours, resolved when dependencies change rather than on every
+  /// playback frame.
+  MarkerColors _markerColors = MarkerColors.teal;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _markerColors = MarkerColors.from(Theme.of(context).colorScheme);
     if (_initialized) return;
     _tokenService = MapboxTokenService(
       baseUrl: AppConstants.backendBaseUrl,
@@ -322,7 +327,7 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
     final heading = _displayedHeading ?? current.heading;
     final showBeam = moving && heading != null && heading.isFinite;
 
-    final colors = MarkerColors.from(Theme.of(context).colorScheme);
+    final colors = _markerColors;
     final riderImage = _imageFor(
       'replay:${widget.userId}:${colors.id}:$speedBucket',
       () => _icons.personMarker(
@@ -402,8 +407,7 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
 
   void _handleIconsChanged() {
     if (!mounted) return;
-    _images.clear();
-    _pendingImages.clear();
+    _imageCache.clear();
     _iconEpoch++;
     _syncScene();
   }
@@ -464,14 +468,22 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
     // The route and the marker live in the scene, so playback does not rebuild
     // the screen per frame.
     _syncScene();
-    _map?.setCamera(
-      CameraOptions(
-        center: Point(
-          coordinates: Position(fix.point.longitude, fix.point.latitude),
+    // The marker can move at every frame, but the camera does not need to:
+    // ~20 Hz is smooth to the eye and far cheaper across the platform channel.
+    final now = DateTime.now();
+    final lastCamera = _lastCameraWrite;
+    if (lastCamera == null ||
+        now.difference(lastCamera) >= const Duration(milliseconds: 50)) {
+      _lastCameraWrite = now;
+      _map?.setCamera(
+        CameraOptions(
+          center: Point(
+            coordinates: Position(fix.point.longitude, fix.point.latitude),
+          ),
+          zoom: _currentZoom,
         ),
-        zoom: _currentZoom,
-      ),
-    );
+      );
+    }
     if (moved) _syncReadout();
   }
 
@@ -591,23 +603,23 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
   }
 
   MarkerImage? _imageFor(String key, Future<MarkerImage> Function() build) {
-    final cached = _images[key];
+    final cached = _imageCache.get(key);
     if (cached != null) return cached;
-    if (_pendingImages.add(key)) {
+    if (_imageCache.begin(key)) {
       final epoch = _iconEpoch;
       unawaited(
         build()
             .then((image) {
-              _pendingImages.remove(key);
+              _imageCache.end(key);
               // The icon set was rebuilt (an avatar landed) while this render
               // was in flight, so its bitmap is the pre-avatar one: dropping it
               // here is what stops the initial-letter marker sticking for good.
               if (!mounted || epoch != _iconEpoch) return;
-              _images[key] = image;
+              _imageCache.put(key, image);
               _syncScene();
             })
             .catchError((_) {
-              _pendingImages.remove(key);
+              _imageCache.end(key);
             }),
       );
     }

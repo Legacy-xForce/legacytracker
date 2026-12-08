@@ -45,6 +45,46 @@ class MarkerImage {
   final double anchorOffsetY;
 }
 
+/// Bounded least-recently-used cache of rendered marker bitmaps, shared by the
+/// live map and the replay screen. Also tracks which keys are being rendered,
+/// so concurrent frames ask for a bitmap once.
+class MarkerImageCache {
+  MarkerImageCache({this.maxEntries = 160});
+
+  final int maxEntries;
+  final Map<String, MarkerImage> _images = {};
+  final Set<String> _pending = {};
+
+  /// The cached bitmap for [key], marking it as most recently used.
+  MarkerImage? get(String key) {
+    final cached = _images.remove(key);
+    if (cached == null) return null;
+    _images[key] = cached;
+    return cached;
+  }
+
+  /// Whether this call should start rendering [key] (false when it is already
+  /// cached or pending).
+  bool begin(String key) => _pending.add(key);
+
+  /// The render for [key] finished (landed or failed).
+  void end(String key) => _pending.remove(key);
+
+  bool get hasPending => _pending.isNotEmpty;
+
+  void put(String key, MarkerImage image) {
+    _images[key] = image;
+    while (_images.length > maxEntries) {
+      _images.remove(_images.keys.first);
+    }
+  }
+
+  void clear() {
+    _images.clear();
+    _pending.clear();
+  }
+}
+
 /// One person drawn on the map. Mirrors the web client's `PeerMarker`: an
 /// avatar in a ring, a speed badge while moving and a battery badge below.
 class MarkerPerson {
@@ -985,17 +1025,10 @@ class MarkerIconFactory extends ChangeNotifier {
     final src = _coverSource(image, target.size);
     final paint = Paint()..filterQuality = FilterQuality.medium;
     if (stale) {
-      paint.colorFilter = const ColorFilter.matrix(_greyscale);
+      paint.colorFilter = const ColorFilter.matrix(markerGreyscale);
     }
     canvas.drawImageRect(image, src, target, paint);
   }
-
-  static const _greyscale = <double>[
-    0.2126, 0.7152, 0.0722, 0, 0, //
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0.2126, 0.7152, 0.0722, 0, 0,
-    0, 0, 0, 1, 0,
-  ];
 
   Rect _coverSource(ui.Image image, Size target) {
     final imageRatio = image.width / image.height;

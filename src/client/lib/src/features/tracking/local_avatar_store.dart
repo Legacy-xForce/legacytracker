@@ -10,23 +10,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// is never synced — it's just cached locally (base64 in SharedPreferences)
 /// and shown wherever this device renders the signed-in user's own avatar.
 class LocalAvatarStore extends ChangeNotifier {
+  LocalAvatarStore({ImagePicker? picker}) : _picker = picker ?? ImagePicker();
+
   static const _keyPrefix = 'local_avatar_';
+
+  /// One picker for every photo, instead of a fresh plugin handle per tap.
+  final ImagePicker _picker;
 
   Uint8List? _bytes;
   String? _userId;
+  bool _disposed = false;
 
   Uint8List? get bytes => _bytes;
 
   Future<void> load(String userId) async {
     _userId = userId;
     final prefs = await SharedPreferences.getInstance();
+    if (_disposed) return;
     final encoded = prefs.getString('$_keyPrefix$userId');
     _bytes = encoded != null ? base64Decode(encoded) : null;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> pickImage(ImageSource source) async {
-    final picked = await ImagePicker().pickImage(
+    final picked = await _picker.pickImage(
       source: source,
       maxWidth: 512,
       maxHeight: 512,
@@ -53,7 +60,18 @@ class LocalAvatarStore extends ChangeNotifier {
     } else {
       await prefs.setString(key, base64Encode(bytes));
     }
+    if (_disposed) return;
     _bytes = bytes;
-    notifyListeners();
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { nextTick, onMounted, ref, watch } from 'vue';
+import { useDismissable } from '../../composables/useDismissable';
 import { moveFocus } from '../../lib/focus';
 
 const open = defineModel<boolean>({ required: true });
@@ -20,18 +21,7 @@ function syncTrigger() {
     el?.setAttribute('aria-expanded', String(open.value));
 }
 
-function onPointerDown(event: PointerEvent) {
-    if (root.value && !root.value.contains(event.target as Node)) open.value = false;
-}
-
-function onKey(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-        open.value = false;
-        trigger()?.focus();
-    } else if (event.key === 'Tab') {
-        open.value = false;
-    }
-}
+useDismissable(root, open, trigger);
 
 function onMenuKey(event: KeyboardEvent) {
     moveFocus(event, ITEMS, { next: 'ArrowDown', previous: 'ArrowUp' });
@@ -48,14 +38,10 @@ function onTriggerKey(event: KeyboardEvent) {
 watch(open, async (isOpen) => {
     syncTrigger();
     if (isOpen) {
-        document.addEventListener('pointerdown', onPointerDown, true);
-        document.addEventListener('keydown', onKey);
         // Focus moves into the menu when it opens from its trigger.
         await nextTick();
         if (document.activeElement === trigger()) menu.value?.querySelector<HTMLElement>(ITEMS)?.focus();
     } else {
-        document.removeEventListener('pointerdown', onPointerDown, true);
-        document.removeEventListener('keydown', onKey);
         // Picking an item removes it from the page; hand focus back so it isn't dropped on <body>
         // (and so a dialog the item opens returns here when it closes).
         if (menu.value?.contains(document.activeElement)) trigger()?.focus();
@@ -63,10 +49,6 @@ watch(open, async (isOpen) => {
 });
 
 onMounted(syncTrigger);
-onBeforeUnmount(() => {
-    document.removeEventListener('pointerdown', onPointerDown, true);
-    document.removeEventListener('keydown', onKey);
-});
 </script>
 
 <template>

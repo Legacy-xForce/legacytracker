@@ -54,6 +54,41 @@ test("a single instant is a valid range (a trip of one point)", () => {
   );
 });
 
+test("a read may default its missing ends to the last week", () => {
+  const result = parseHistoryRange({ to: valid.to }, 30 * DAY_MS, {
+    defaultWindowMs: 7 * DAY_MS,
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.to.toISOString(), valid.to);
+    assert.equal(
+      result.from.toISOString(),
+      new Date(Date.parse(valid.to) - 7 * DAY_MS).toISOString(),
+    );
+  }
+  const now = Date.now();
+  const empty = parseHistoryRange({}, 30 * DAY_MS, {
+    defaultWindowMs: 7 * DAY_MS,
+  });
+  assert.equal(empty.ok, true);
+  if (empty.ok) {
+    assert.ok(Math.abs(empty.to.getTime() - now) < 5_000);
+  }
+});
+
+test("a read clamps an over-long window instead of refusing it", () => {
+  const query = { from: "2026-09-01T00:00:00Z", to: "2026-10-15T00:00:00Z" };
+  const result = parseHistoryRange(query, 30 * DAY_MS, { clamp: true });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.to.toISOString(), "2026-10-15T00:00:00.000Z");
+    assert.equal(
+      result.from.toISOString(),
+      new Date(Date.parse(query.to) - 30 * DAY_MS).toISOString(),
+    );
+  }
+});
+
 test("capped rows keep the newest ones in chronological order", () => {
   const result = capHistoryRows([5, 4, 3, 2, 1], 3);
   assert.deepEqual(result.rows, [3, 4, 5]);

@@ -156,6 +156,24 @@ void main() {
     expect(await service.token, isNull);
   });
 
+  test('disposing during a mint completes the waiter once', () async {
+    final client = MockClient((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return http.Response(jsonEncode({'token': 'tk.late'}), 200);
+    });
+    final service = MapboxTokenService(
+      baseUrl: 'https://tracker.test',
+      getAccessToken: () => 'session',
+      httpClient: client,
+    );
+
+    final pending = service.token;
+    service.dispose();
+    // Before the fix dispose completed the in-flight completer and then the
+    // pending mint completed it again, throwing StateError.
+    await expectLater(pending, completes);
+  });
+
   test('falls back to the configured TTL when expires_at is missing', () async {
     final client = MockClient((request) async {
       return http.Response('{"token":"tk.noexpiry"}', 200);

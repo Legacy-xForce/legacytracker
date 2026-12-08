@@ -1,5 +1,7 @@
+import type { WebSocket } from "ws";
+
 interface ClientEntry {
-  socket: any;
+  socket: WebSocket;
   // Whether this viewer currently has the live map tab in the foreground —
   // as opposed to merely holding an open connection (e.g. sitting on the
   // Profile tab). Defaults to true so a freshly-connected viewer counts
@@ -20,7 +22,7 @@ const MAX_SOCKETS_PER_USER = 5;
 class ConnectionManager {
   private readonly clients = new Map<string, ClientEntry[]>();
 
-  add(userId: string, socket: any, sid: string | null = null) {
+  add(userId: string, socket: WebSocket, sid: string | null = null) {
     const entries = this.clients.get(userId) ?? [];
     while (entries.length >= MAX_SOCKETS_PER_USER) {
       try {
@@ -33,11 +35,11 @@ class ConnectionManager {
     this.clients.set(userId, entries);
   }
 
-  remove(userId: string, socket: any) {
+  remove(userId: string, socket: WebSocket) {
     this.drop(userId, (entry) => entry.socket === socket);
   }
 
-  setMapActive(userId: string, socket: any, active: boolean) {
+  setMapActive(userId: string, socket: WebSocket, active: boolean) {
     const entry = this.clients
       .get(userId)
       ?.find((candidate) => candidate.socket === socket);
@@ -47,7 +49,7 @@ class ConnectionManager {
   }
 
   /** The socket answered a heartbeat ping. */
-  markAlive(userId: string, socket: any) {
+  markAlive(userId: string, socket: WebSocket) {
     const entry = this.clients
       .get(userId)
       ?.find((candidate) => candidate.socket === socket);
@@ -149,6 +151,11 @@ class ConnectionManager {
       (entry) => !sessionsOnly || entry.sid !== null,
     );
     return this.close(userId, entries, message);
+  }
+
+  /** Every user with at least one open connection, once. */
+  connectedUserIds(): string[] {
+    return [...this.clients.keys()];
   }
 
   /** Number of open connections (a user on two devices counts twice). */

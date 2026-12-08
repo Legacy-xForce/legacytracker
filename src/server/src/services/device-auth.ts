@@ -183,21 +183,24 @@ export class DeviceAuth {
 
     const token = newToken();
     const deviceId = crypto.randomUUID();
-    await this.pool.query(
-      `INSERT INTO devices (id, user_id, token_hash, platform, session_sid)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [deviceId, userId, hashDeviceToken(token), platform, sessionSid],
-    );
+    // One statement, so the insert and the revocation of older devices can
+    // never be seen apart (or half-applied).
+    //
     // One phone per account: whoever signs in elsewhere gets the credential.
     // Comparing (created_at, id) settles two simultaneous sign-ins in exactly
     // one direction, and covers `replaces` without a special case — the old
     // row is just another device of the user.
     const revoked = await this.pool.query<RevokedRow>(
-      `UPDATE devices SET revoked_at = now(), revoked_reason = 'replaced'
-       WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL
-         AND (created_at, id) < (SELECT created_at, id FROM devices WHERE id = $2)
+      `WITH inserted AS (
+         INSERT INTO devices (id, user_id, token_hash, platform, session_sid)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, created_at
+       )
+       UPDATE devices SET revoked_at = now(), revoked_reason = 'replaced'
+       WHERE user_id = $2 AND id <> $1 AND revoked_at IS NULL
+         AND (created_at, id) < (SELECT created_at, id FROM inserted)
        RETURNING id, token_hash, prev_token_hash, session_sid`,
-      [userId, deviceId],
+      [deviceId, userId, hashDeviceToken(token), platform, sessionSid],
     );
     this.forget(revoked.rows);
     return {

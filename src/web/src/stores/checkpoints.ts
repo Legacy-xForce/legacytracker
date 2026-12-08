@@ -134,15 +134,21 @@ export const useCheckpointsStore = defineStore('checkpoints', () => {
     const checkpoints = ref<Checkpoint[]>([]);
     const error = ref(false);
     const loaded = ref(false);
+    // Answers to superseded loads (e.g. a create's reload racing the first one) must not land.
+    let request = 0;
 
     async function load() {
+        const mine = ++request;
         try {
-            checkpoints.value = parseCheckpoints(await trackerJson('/api/v1/checkpoints'));
+            const next = parseCheckpoints(await trackerJson('/api/v1/checkpoints'));
+            if (mine !== request) return;
+            checkpoints.value = next;
             error.value = false;
         } catch {
+            if (mine !== request) return;
             error.value = true;
         } finally {
-            loaded.value = true;
+            if (mine === request) loaded.value = true;
         }
     }
 
