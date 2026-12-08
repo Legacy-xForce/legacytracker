@@ -12,6 +12,7 @@ import '../../data/network/oidc_service.dart';
 import '../../data/network/profile_service.dart';
 import '../../data/storage/token_storage.dart';
 import '../location/tracking_engine.dart';
+import '../tracking/avatar_pictures.dart';
 import 'token_manager.dart';
 
 /// Opens [url] in the system browser (Custom Tabs, ASWebAuthenticationSession)
@@ -54,6 +55,7 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   final BrowserAuth _browser;
   final Future<TokenStorage> Function() _storageFactory;
   TokenManager? _tokens;
+
   /// When the app was last in the foreground, for [inactivityLimit].
   static const _lastUsedKey = 'lt_last_used_at';
 
@@ -85,36 +87,43 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasCalendarScope => calendarAccessToken != null;
 
   Future<void> _initialize() async {
-    final tokens = _tokens = TokenManager(
-      oidc: oidcService,
-      storage: await _storageFactory(),
-    );
-    await tokens.load();
-    if (tokens.hasSession && await _inactiveTooLong()) {
-      // Nothing was used for a month: don't resume the session (or keep
-      // uploading in the background) as if someone were still there.
-      await _clearSession(message: inactivityMessage);
-    } else if (tokens.hasSession) {
-      username = tokens.username;
-      try {
-        // OP access tokens aren't stored: a launch always starts with a refresh.
-        await tokens.refreshTracker();
-        await _refreshCalendar();
-        await _loadProfile();
-        isAuthenticated = true;
-      } on AuthRejectedException catch (error) {
-        await _clearSession(message: _endMessage(error));
-      } catch (_) {
-        // Offline (or a server hiccup) at launch must not sign the user out —
-        // that would also stop location sharing. Continue on the stored
-        // session; tokens and profile follow once the server is reachable.
-        _useOfflineProfile();
+    try {
+      final tokens = _tokens = TokenManager(
+        oidc: oidcService,
+        storage: await _storageFactory(),
+      );
+      await tokens.load();
+      if (tokens.hasSession && await _inactiveTooLong()) {
+        // Nothing was used for a month: don't resume the session (or keep
+        // uploading in the background) as if someone were still there.
+        await _clearSession(message: inactivityMessage);
+      } else if (tokens.hasSession) {
+        username = tokens.username;
+        try {
+          // OP access tokens aren't stored: a launch always starts with a refresh.
+          await tokens.refreshTracker();
+          await _refreshCalendar();
+          await _loadProfile();
+          isAuthenticated = true;
+        } on AuthRejectedException catch (error) {
+          await _clearSession(message: _endMessage(error));
+        } catch (_) {
+          // Offline (or a server hiccup) at launch must not sign the user out —
+          // that would also stop location sharing. Continue on the stored
+          // session; tokens and profile follow once the server is reachable.
+          _useOfflineProfile();
+        }
+        _scheduleRefresh();
       }
-      _scheduleRefresh();
+      await _markUsed();
+    } catch (error) {
+      // Storage or preferences failed: still leave the splash screen, showing
+      // the sign-in screen with the reason instead of spinning forever.
+      errorMessage = _describe(error);
+    } finally {
+      isInitializing = false;
+      notifyListeners();
     }
-    await _markUsed();
-    isInitializing = false;
-    notifyListeners();
   }
 
   /// Whether the app has not been opened for [inactivityLimit]. A session
@@ -124,8 +133,9 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     final last = prefs.getInt(_lastUsedKey);
     if (last == null) return false;
-    return DateTime.now()
-            .difference(DateTime.fromMillisecondsSinceEpoch(last)) >
+    return DateTime.now().difference(
+          DateTime.fromMillisecondsSinceEpoch(last),
+        ) >
         inactivityLimit;
   }
 
@@ -209,8 +219,7 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   /// What the sign-in screen says after the session was refused.
   static String _endMessage(AuthRejectedException error) {
-    if (error.message == noTrackerAccessMessage ||
-        error.message.contains('no access to tracker')) {
+    if (error.message == noTrackerAccessMessage) {
       return noTrackerAccessMessage;
     }
     return sessionEndedMessage;
@@ -234,7 +243,10 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
     if (hadGrant) {
       try {
-        await _browser(await oidcService.endSessionUrl(idToken), callbackScheme);
+        await _browser(
+          await oidcService.endSessionUrl(idToken),
+          callbackScheme,
+        );
       } catch (_) {
         // Closed or offline: this phone is signed out either way.
       }
@@ -282,6 +294,8 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     _refreshTimer?.cancel();
     await _stopSharing();
     await _tokens?.clear();
+    // Profile pictures are per session; another account must not see them.
+    AvatarPictures.instance.clear();
     username = null;
     profile = null;
     _profileLoaded = false;
@@ -311,7 +325,7 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      final credentials = DeviceCredentialStore.load(prefs);
+      final credentials = await DeviceCredentialStore.load(prefs);
       await DeviceCredentialStore.clear(prefs);
       if (credentials != null) {
         // The engine's token is newer than ours once the server rotated it.
@@ -333,11 +347,15 @@ class AuthProvider extends ChangeNotifier with WidgetsBindingObserver {
     _refreshTimer?.cancel();
     final tokens = _tokens;
     if (!_foreground || tokens == null || !tokens.hasSession) return;
-    final expiries = [tokens.trackerExpiresAt, tokens.calendarExpiresAt].nonNulls;
+    final expiries = [
+      tokens.trackerExpiresAt,
+      tokens.calendarExpiresAt,
+    ].nonNulls;
     // No token yet (offline at launch): try again shortly.
     final due = expiries.isEmpty
         ? DateTime.now().add(const Duration(seconds: 30))
-        : expiries.reduce((a, b) => a.isBefore(b) ? a : b)
+        : expiries
+              .reduce((a, b) => a.isBefore(b) ? a : b)
               .subtract(const Duration(minutes: 1));
     var delay = due.difference(DateTime.now());
     if (delay < const Duration(seconds: 5)) delay = const Duration(seconds: 5);

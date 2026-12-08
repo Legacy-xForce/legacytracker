@@ -1,25 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref } from 'vue';
 import { useModal } from '../../lib/focus';
 import Icon from './Icon.vue';
+import IconButton from './IconButton.vue';
 import { useAppearanceStore } from '../../stores/appearance';
 import { THEMES } from '../../theme/themes';
 
 const open = defineModel<boolean>({ required: true });
 const appearance = useAppearanceStore();
 const dialog = ref<HTMLElement | null>(null);
-useModal(dialog, open);
 
 function close() {
     open.value = false;
 }
 
-function onKey(event: KeyboardEvent) {
-    if (event.key === 'Escape' && open.value) close();
-}
-
-onMounted(() => document.addEventListener('keydown', onKey));
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
+useModal(dialog, open, close);
 </script>
 
 <template>
@@ -45,14 +40,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                             OLED or Catppuccin. Saved on this device only.
                         </p>
                     </div>
-                    <button
-                        type="button"
-                        aria-label="Close appearance settings"
-                        class="text-on-surface-variant hover:bg-on-surface/6 -mt-1 -mr-2 flex size-10 shrink-0 items-center justify-center rounded-full"
+                    <IconButton
+                        icon="close"
+                        label="Close appearance settings"
+                        :icon-size="20"
+                        variant="muted"
+                        class="-mt-1 -mr-2"
                         @click="close"
-                    >
-                        <Icon name="close" :size="20" />
-                    </button>
+                    />
                 </div>
 
                 <div class="mt-5 flex flex-wrap gap-2" role="radiogroup" aria-label="Theme">

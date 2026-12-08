@@ -3,11 +3,11 @@ import { ref } from 'vue';
 import { useModal } from '../../lib/focus';
 
 /** A full-screen sheet on phones, a centred panel from `sm` up: scrim, focus trap and Escape. */
-defineProps<{ labelledby: string; z?: number }>();
+const props = defineProps<{ labelledby: string; z?: number; escapeAction?: () => void }>();
 const emit = defineEmits<{ close: [] }>();
 
 const panel = ref<HTMLElement | null>(null);
-useModal(panel);
+useModal(panel, undefined, () => (props.escapeAction ? props.escapeAction() : emit('close')));
 </script>
 
 <template>

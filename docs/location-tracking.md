@@ -304,8 +304,8 @@ drawer. Admins get no exception.
 ## Rollout
 
 1. Deploy the server first. It stays compatible with the OIDC app builds
-   (build 13 and later); older ROPC builds are forced to update via
-   `ANDROID_MIN_SUPPORTED_CODE`.
+   (build 13 and later); builds below `ANDROID_MIN_SUPPORTED_CODE` are forced
+   to update.
 2. Ship the app. On first launch it uploads anything left in the old
    SharedPreferences outbox and removes the old keys; the old notification
    channel is deleted.

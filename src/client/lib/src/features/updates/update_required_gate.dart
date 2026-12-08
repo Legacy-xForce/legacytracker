@@ -18,23 +18,19 @@ class UpdateRequiredGate extends StatefulWidget {
   State<UpdateRequiredGate> createState() => _UpdateRequiredGateState();
 }
 
-class _UpdateRequiredGateState extends State<UpdateRequiredGate> {
+class _UpdateRequiredGateState extends State<UpdateRequiredGate>
+    with AppUpdateStatusWatcher<UpdateRequiredGate> {
   bool _required = false;
-  StreamSubscription<AppUpdateStatus>? _changes;
 
   @override
   void initState() {
     super.initState();
-    _changes = AppUpdater.statusChanges.listen(_apply);
     // What the last check found, at once; the banners ask the server again.
     unawaited(AppUpdater.status().then(_apply));
   }
 
   @override
-  void dispose() {
-    _changes?.cancel();
-    super.dispose();
-  }
+  void onAppUpdateStatus(AppUpdateStatus status) => _apply(status);
 
   void _apply(AppUpdateStatus? status) {
     if (status == null || !mounted) return;

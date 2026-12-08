@@ -102,7 +102,9 @@ function sync() {
         // A marker click is also a map click; without stopping it, the popup opens and closes at once.
         marker.getElement().addEventListener('click', (domEvent) => {
             domEvent.stopPropagation();
-            openDetailsFor(event);
+            // The listener outlives this render: always show the event as it is now.
+            const current = markers.get(event.id)?.event;
+            if (current) openDetailsFor(current);
         });
         markers.set(event.id, { marker, event });
     }

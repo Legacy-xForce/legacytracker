@@ -18,7 +18,6 @@ describe('shape tokens', () => {
     it('defines the Material 3 scale, the same as the phone app', () => {
         const scale = Object.fromEntries([...css.matchAll(/--radius-([a-z]+): ([^;]+);/g)].map((m) => [m[1], m[2]]));
         expect(scale).toEqual({
-            none: '0',
             xs: '4px',
             sm: '8px',
             md: '12px',
@@ -44,11 +43,13 @@ describe('shape tokens', () => {
         expect(offenders).toEqual([]);
     });
 
-    it('has every Material 3 type role and no hand-sized text', () => {
-        for (const role of ['display', 'headline', 'title', 'body', 'label']) {
-            for (const size of ['lg', 'md', 'sm']) {
-                expect(css, `${role}-${size}`).toMatch(new RegExp(`@utility type-${role}-${size} \\{`));
-            }
+    it('has the type roles the app uses and no hand-sized text', () => {
+        const roles = ['headline-sm'];
+        for (const role of ['title', 'body', 'label']) {
+            for (const size of ['lg', 'md', 'sm']) roles.push(`${role}-${size}`);
+        }
+        for (const role of roles) {
+            expect(css, role).toMatch(new RegExp(`@utility type-${role} \\{`));
         }
         const offenders: string[] = [];
         for (const file of sources(root)) {

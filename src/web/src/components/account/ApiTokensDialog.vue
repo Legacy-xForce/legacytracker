@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { errorMessage } from '../../lib/errors';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import {
     createApiToken,
     deleteApiToken,
@@ -13,14 +13,15 @@ import {
     type AuditedApiToken,
     type IssuedApiToken
 } from '../../api/apiTokens';
-import { formatShortDate, formatUpdatedAgo } from '../../lib/format';
 import { showToast } from '../../lib/toast';
 import ApiTokenRequestsDialog from './ApiTokenRequestsDialog.vue';
+import TokenSummary from './TokenSummary.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import Dialog from '../ui/Dialog.vue';
 import Spinner from '../ui/Spinner.vue';
 import StateBlock from '../ui/StateBlock.vue';
 import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
 import TextField from '../ui/TextField.vue';
 
 const emit = defineEmits<{ close: [] }>();
@@ -206,14 +207,8 @@ async function saveAllowlist() {
     }
 }
 
-function usage(token: ApiToken): string {
-    const created = `Created ${formatShortDate(token.createdAt)}`;
-    if (token.lastUsedAt === null) return `${created} · Never used`;
-    return `${created} · Used ${formatUpdatedAgo(Date.now() - token.lastUsedAt)}`;
-}
-
-function onKey(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || pending.value) return;
+function back() {
+    if (pending.value) return;
     // Escape backs out one level at a time: the activity popup, the open panel,
     // the everyone list, then the dialog.
     if (requestsFor.value) requestsFor.value = null;
@@ -222,15 +217,11 @@ function onKey(event: KeyboardEvent) {
     else emit('close');
 }
 
-onMounted(() => {
-    document.addEventListener('keydown', onKey);
-    void load();
-});
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
+onMounted(() => void load());
 </script>
 
 <template>
-    <Dialog labelledby="api-tokens-title" @close="emit('close')">
+    <Dialog labelledby="api-tokens-title" :escape-action="back" @close="emit('close')">
         <header class="flex items-center gap-3 px-6 pt-5 pb-2">
             <span
                 class="bg-primary-container text-on-primary-container flex size-10 items-center justify-center rounded-full"
@@ -238,13 +229,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                 <Icon name="api" :size="22" />
             </span>
             <h2 id="api-tokens-title" class="type-title-lg flex-1 font-bold">API tokens</h2>
-            <button
-                class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                aria-label="Close"
-                @click="emit('close')"
-            >
-                <Icon name="close" />
-            </button>
+            <IconButton icon="close" label="Close" variant="muted" @click="emit('close')" />
         </header>
 
         <div
@@ -295,14 +280,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                         <code class="type-body-sm min-w-0 flex-1 font-mono break-all select-all" data-token>{{
                             issued.token
                         }}</code>
-                        <button
-                            class="text-primary hover:bg-on-surface/6 flex size-10 shrink-0 items-center justify-center rounded-full"
-                            :aria-label="copied ? 'Copied' : 'Copy token'"
-                            :title="copied ? 'Copied' : 'Copy token'"
+                        <IconButton
+                            :icon="copied ? 'check' : 'contentCopy'"
+                            :label="copied ? 'Copied' : 'Copy token'"
+                            :icon-size="20"
+                            variant="primary"
                             @click="copy"
-                        >
-                            <Icon :name="copied ? 'check' : 'contentCopy'" :size="20" />
-                        </button>
+                        />
                     </div>
                     <div class="mt-2 flex justify-end">
                         <button
@@ -362,55 +346,31 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                             class="bg-surface-container-high rounded-lg"
                             data-token-row
                         >
-                            <div class="flex items-center gap-3 py-3 pr-2 pl-4">
-                                <div class="min-w-0 flex-1">
-                                    <p class="flex items-center gap-2">
-                                        <span class="type-title-sm truncate">{{ token.name }}</span>
-                                        <span
-                                            class="type-label-sm shrink-0 rounded-sm px-1.5 py-0.5 uppercase"
-                                            :class="
-                                                token.scope === 'write'
-                                                    ? 'bg-error-container text-on-error-container'
-                                                    : 'bg-secondary-container text-on-secondary-container'
-                                            "
-                                            >{{ token.scope }}</span
-                                        >
-                                    </p>
-                                    <p class="type-body-sm text-on-surface-variant mt-0.5 truncate font-mono">
-                                        {{ token.hint }}
-                                    </p>
-                                    <p class="type-body-sm text-on-surface-variant mt-0.5">
-                                        {{ usage(token) }}
-                                    </p>
-                                    <p
-                                        v-if="token.allowedIps.length"
-                                        class="type-body-sm text-on-surface-variant mt-0.5 truncate font-mono"
-                                        :title="token.allowedIps.join(', ')"
-                                        data-allowed-ips
+                            <TokenSummary :token="token" class="py-3 pr-2 pl-4">
+                                <template #action>
+                                    <button
+                                        class="text-primary type-label-lg hover:bg-on-surface/5 shrink-0 rounded-full px-3 py-2"
+                                        :aria-label="`Request history for ${token.name}`"
+                                        :title="`Request history for ${token.name}`"
+                                        data-token-requests
+                                        @click="requestsFor = token"
                                     >
-                                        From {{ token.allowedIps.join(', ') }}
-                                    </p>
-                                </div>
-                                <button
-                                    class="text-primary type-label-lg hover:bg-on-surface/5 shrink-0 rounded-full px-3 py-2"
-                                    :aria-label="`Request history for ${token.name}`"
-                                    :title="`Request history for ${token.name}`"
-                                    data-token-requests
-                                    @click="requestsFor = token"
-                                >
-                                    Activity
-                                </button>
-                                <button
-                                    class="text-primary type-label-lg hover:bg-on-surface/5 rounded-full px-3 py-2"
-                                    :aria-label="
-                                        editingId === token.id ? `Close ${token.name} settings` : `Edit ${token.name}`
-                                    "
-                                    :aria-expanded="editingId === token.id"
-                                    @click="toggleEdit(token)"
-                                >
-                                    {{ editingId === token.id ? 'Done' : 'Edit' }}
-                                </button>
-                            </div>
+                                        Activity
+                                    </button>
+                                    <button
+                                        class="text-primary type-label-lg hover:bg-on-surface/5 rounded-full px-3 py-2"
+                                        :aria-label="
+                                            editingId === token.id
+                                                ? `Close ${token.name} settings`
+                                                : `Edit ${token.name}`
+                                        "
+                                        :aria-expanded="editingId === token.id"
+                                        @click="toggleEdit(token)"
+                                    >
+                                        {{ editingId === token.id ? 'Done' : 'Edit' }}
+                                    </button>
+                                </template>
+                            </TokenSummary>
 
                             <div
                                 v-if="editingId === token.id"
@@ -431,14 +391,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                                         class="bg-surface-container-high type-body-sm flex items-center gap-1 rounded-sm py-1 pr-1 pl-2 font-mono"
                                     >
                                         {{ entry }}
-                                        <button
-                                            class="text-on-surface-variant hover:bg-on-surface/10 flex size-7 items-center justify-center rounded-full"
-                                            :aria-label="`Remove ${entry}`"
-                                            :title="`Remove ${entry}`"
+                                        <IconButton
+                                            icon="close"
+                                            :label="`Remove ${entry}`"
+                                            :icon-size="14"
+                                            size="sm"
+                                            variant="subtle"
                                             @click="removeEntry(entry)"
-                                        >
-                                            <Icon name="close" :size="14" />
-                                        </button>
+                                        />
                                     </li>
                                 </ul>
                                 <div class="mt-2 flex items-center gap-2">
@@ -451,15 +411,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                                         class="min-w-0 flex-1"
                                         @keyup.enter="addEntry(draftEntry)"
                                     />
-                                    <button
-                                        class="text-primary hover:bg-on-surface/6 flex size-10 shrink-0 items-center justify-center rounded-full"
-                                        aria-label="Add address"
-                                        title="Add address"
+                                    <IconButton
+                                        icon="add"
+                                        label="Add address"
+                                        :icon-size="20"
+                                        variant="primary"
                                         data-add-entry
                                         @click="addEntry(draftEntry)"
-                                    >
-                                        <Icon name="add" :size="20" />
-                                    </button>
+                                    />
                                 </div>
                                 <button
                                     v-if="yourIp && !draft.includes(yourIp)"
@@ -488,22 +447,22 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                                         Allow from any address
                                     </button>
                                     <span class="min-w-0 flex-1"></span>
-                                    <button
-                                        class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                                        :aria-label="`Rotate ${token.name}`"
+                                    <IconButton
+                                        icon="refresh"
+                                        :label="`Rotate ${token.name}`"
                                         title="Rotate"
+                                        :icon-size="20"
+                                        variant="muted"
                                         @click="pending = { action: 'rotate', token }"
-                                    >
-                                        <Icon name="refresh" :size="20" />
-                                    </button>
-                                    <button
-                                        class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                                        :aria-label="`Delete ${token.name}`"
+                                    />
+                                    <IconButton
+                                        icon="trash"
+                                        :label="`Delete ${token.name}`"
                                         title="Delete"
+                                        :icon-size="20"
+                                        variant="muted"
                                         @click="pending = { action: 'delete', token }"
-                                    >
-                                        <Icon name="trash" :size="20" />
-                                    </button>
+                                    />
                                 </div>
                             </div>
                         </li>
@@ -545,43 +504,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
                                 class="bg-surface-container-high rounded-lg px-4 py-3"
                                 data-audit-token-row
                             >
-                                <div class="flex items-center gap-3">
-                                    <div class="min-w-0 flex-1">
-                                        <p class="flex flex-wrap items-center gap-2">
-                                            <span class="type-title-sm truncate">{{ token.name }}</span>
-                                            <span
-                                                class="type-label-sm shrink-0 rounded-sm px-1.5 py-0.5 uppercase"
-                                                :class="
-                                                    token.scope === 'write'
-                                                        ? 'bg-error-container text-on-error-container'
-                                                        : 'bg-secondary-container text-on-secondary-container'
-                                                "
-                                                >{{ token.scope }}</span
-                                            >
-                                        </p>
-                                        <p class="type-body-sm text-on-surface-variant mt-0.5 truncate font-mono">
-                                            {{ token.hint }}
-                                        </p>
-                                        <p class="type-body-sm text-on-surface-variant mt-0.5">
-                                            {{ usage(token) }}
-                                        </p>
-                                        <p
-                                            v-if="token.allowedIps.length"
-                                            class="type-body-sm text-on-surface-variant mt-0.5 truncate font-mono"
-                                            :title="token.allowedIps.join(', ')"
+                                <TokenSummary :token="token">
+                                    <template #action>
+                                        <button
+                                            class="text-primary type-label-lg hover:bg-on-surface/5 shrink-0 rounded-full px-3 py-2"
+                                            :aria-label="`Request history for ${token.name} by ${group.userName}`"
+                                            data-audit-token-requests
+                                            @click="requestsFor = token"
                                         >
-                                            From {{ token.allowedIps.join(', ') }}
-                                        </p>
-                                    </div>
-                                    <button
-                                        class="text-primary type-label-lg hover:bg-on-surface/5 shrink-0 rounded-full px-3 py-2"
-                                        :aria-label="`Request history for ${token.name} by ${group.userName}`"
-                                        data-audit-token-requests
-                                        @click="requestsFor = token"
-                                    >
-                                        Activity
-                                    </button>
-                                </div>
+                                            Activity
+                                        </button>
+                                    </template>
+                                </TokenSummary>
                             </li>
                         </ul>
                     </div>

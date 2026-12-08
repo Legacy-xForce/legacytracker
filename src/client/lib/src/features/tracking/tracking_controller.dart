@@ -36,22 +36,17 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     this.onDeviceReplaced,
   }) : deviceService = deviceService ?? DeviceService(baseUrl: baseUrl),
        batteryService = batteryService ?? BatteryService(),
-       selfProfile =
-           initialProfile ??
-           UserProfile(
-             id: 'me',
-             name: 'You',
-           ) {
+       selfProfile = initialProfile ?? UserProfile(id: 'me', name: 'You') {
     WidgetsBinding.instance.addObserver(this);
     unawaited(_restoreCenter());
     unawaited(_readOwnAppVersion());
     _peerSubscription = backend.peerStream.listen((data) {
       peers = data;
-      notifyListeners();
+      _notify();
     });
     _viewerSubscription = backend.viewerStream.listen((data) {
       viewers = data;
-      notifyListeners();
+      _notify();
     });
   }
 
@@ -111,14 +106,14 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     selfProfile.appVersion = status.currentVersionName;
-    notifyListeners();
+    _notify();
   }
 
   Future<void> _restoreCenter() async {
     final center = await _lastCenter.load();
     if (center == null || _disposed) return;
     _cachedCenter = center;
-    if (lastLocation == null) notifyListeners();
+    if (lastLocation == null) _notify();
   }
 
   /// Keep the newest fix for the next cold start. Written only when the
@@ -200,9 +195,14 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> startTracking() async {
     if (isTracking) return;
 
+    // The realtime stream is what shows everyone else on the map, so it must
+    // not wait on our own location permission. Best-effort: recording and the
+    // UI both work without it.
+    backend.initialize().catchError((_) {});
+
     permissionGranted = await TrackingPermissions.request();
     if (!permissionGranted) {
-      notifyListeners();
+      _notify();
       return;
     }
 
@@ -211,14 +211,12 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     if (configured) {
       await TrackingEngine.start();
       await TrackingEngine.setAppVisible(_isAppForeground);
+      _startBatteryMonitoring();
+      // Sharing is only really on once the engine accepted the config.
+      isTracking = true;
     }
-    _startBatteryMonitoring();
-    isTracking = true;
-    notifyListeners();
+    _notify();
     unawaited(refreshStatus());
-
-    // Backend connection is best-effort; recording works without it.
-    backend.initialize().catchError((_) {});
   }
 
   /// Pauses sharing: the engine disarms every trigger. Already-recorded
@@ -228,14 +226,16 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     await TrackingEngine.stop();
     _stopBatteryMonitoring();
     isTracking = false;
-    notifyListeners();
+    _notify();
     unawaited(refreshStatus());
   }
 
   Future<void> refreshStatus() async {
+    if (_disposed) return;
     status = await TrackingEngine.status();
+    if (_disposed) return;
     _syncSelfDwell();
-    notifyListeners();
+    _notify();
   }
 
   /// Our own "Here for" comes from the engine's parking anchor — the time it
@@ -298,7 +298,9 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
             .timeout(const Duration(seconds: 30));
         // 400: nothing usable in there; anything else non-2xx: retry later.
         if (response.statusCode >= 300 && response.statusCode != 400) return;
-        unawaited(TrackingEngine.log('upload', 'Uploaded the pre-upgrade queue'));
+        unawaited(
+          TrackingEngine.log('upload', 'Uploaded the pre-upgrade queue'),
+        );
       } catch (_) {
         return;
       }
@@ -330,7 +332,7 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     bool forceRegister = false,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final cached = DeviceCredentialStore.load(prefs);
+    final cached = await DeviceCredentialStore.load(prefs);
     final ({String header, String? deviceId})? cachedCredential = cached == null
         ? null
         : (header: cached.authHeader, deviceId: cached.deviceId);
@@ -396,7 +398,7 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
   /// credential.
   Future<void> _checkDeviceStillCurrent() async {
     final prefs = await SharedPreferences.getInstance();
-    final cached = DeviceCredentialStore.load(prefs);
+    final cached = await DeviceCredentialStore.load(prefs);
     if (cached == null || cached.userId != selfProfile.id) return;
     await _wasReplaced(cached.deviceId);
   }
@@ -409,7 +411,7 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
         lastLocation = point;
         _rememberCenter(point);
         selfProfile.lastLocation = point;
-        notifyListeners();
+        _notify();
         // The engine anchors the parking spot on its first fix without a
         // state change of its own; pick the anchor up as soon as it exists.
         if (isTracking &&
@@ -478,10 +480,11 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _refreshBattery() async {
     final snapshot = await batteryService.read();
+    if (_disposed) return;
     if (snapshot.level == null && snapshot.isCharging == null) return;
     selfProfile.batteryLevel = snapshot.level;
     selfProfile.isCharging = snapshot.isCharging;
-    notifyListeners();
+    _notify();
   }
 
   void setSelfProfile(UserProfile profile) {
@@ -493,7 +496,11 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
         previousBatterySavingEnabled != profile.batterySavingEnabled) {
       unawaited(_configureEngine());
     }
-    notifyListeners();
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   @override

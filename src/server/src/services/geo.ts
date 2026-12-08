@@ -1,6 +1,16 @@
-export interface LatLng {
+interface LatLng {
   latitude: number;
   longitude: number;
+}
+
+/** Whether a pair is a real point on Earth, not just two finite numbers. */
+export function isValidCoordinate(
+  latitude: number,
+  longitude: number,
+): boolean {
+  return (
+    latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+  );
 }
 
 // The IUGG mean Earth radius, the same value the web app and the phone use.

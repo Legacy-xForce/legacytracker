@@ -107,6 +107,7 @@ class _CheckpointEditorScreenState extends State<CheckpointEditorScreen> {
     _debounce?.cancel();
     _scene.dispose();
     _tokenService?.dispose();
+    _placeSearch.close();
     _nameController.dispose();
     _searchController.dispose();
     super.dispose();

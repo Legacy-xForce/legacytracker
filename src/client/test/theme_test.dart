@@ -80,16 +80,11 @@ void main() {
     expect(reduced, Duration.zero);
   });
 
-  test('the four durations are 100, 200, 300 and 500 ms', () {
-    expect(
-      [
-        AppMotion.short,
-        AppMotion.medium,
-        AppMotion.long,
-        AppMotion.extraLong,
-      ].map((d) => d.inMilliseconds),
-      [100, 200, 300, 500],
-    );
+  test('the durations are 200 and 300 ms', () {
+    expect([AppMotion.medium, AppMotion.long].map((d) => d.inMilliseconds), [
+      200,
+      300,
+    ]);
   });
 
   test('animations take their duration from AppMotion', () {

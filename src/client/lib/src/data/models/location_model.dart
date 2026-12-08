@@ -15,8 +15,6 @@ class LocationPoint {
 
   bool get isMoving => speed >= 1.0;
 
-  bool get hasHeading => heading != null && heading!.isFinite;
-
   factory LocationPoint.fromHistoryJson(Map<String, dynamic> json) {
     return LocationPoint(
       latitude: (json['latitude'] as num).toDouble(),

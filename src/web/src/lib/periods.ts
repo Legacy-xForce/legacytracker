@@ -1,5 +1,5 @@
 import { addDays, addMonths, startOfDay, startOfMonth } from './dates';
-import { MONTH_NAMES } from './format';
+import { formatDayMonth, MONTH_NAMES } from './format';
 
 export type PeriodKind = 'week' | 'month' | 'custom';
 
@@ -53,22 +53,17 @@ export function isCurrentOrLater(period: Period, now = new Date()): boolean {
     return period.to.getTime() > now.getTime();
 }
 
-function short(date: Date, withYear: boolean): string {
-    const label = `${date.getDate()} ${MONTH_NAMES[date.getMonth()].slice(0, 3)}`;
-    return withYear ? `${label} ${date.getFullYear()}` : label;
-}
-
 /** "October 2026", "12 – 18 Oct", "28 Dec 2025 – 3 Jan 2026". */
 export function formatPeriod(period: Period, now = new Date()): string {
     if (period.kind === 'month') return `${MONTH_NAMES[period.from.getMonth()]} ${period.from.getFullYear()}`;
     const last = day(period.to, -1);
     const sameYear = period.from.getFullYear() === last.getFullYear();
     const withYear = !sameYear || last.getFullYear() !== now.getFullYear();
-    if (period.from.getTime() === last.getTime()) return short(last, withYear);
+    if (period.from.getTime() === last.getTime()) return formatDayMonth(last, withYear);
     if (sameYear && period.from.getMonth() === last.getMonth()) {
-        return `${period.from.getDate()} – ${short(last, withYear)}`;
+        return `${period.from.getDate()} – ${formatDayMonth(last, withYear)}`;
     }
-    return `${short(period.from, !sameYear)} – ${short(last, withYear)}`;
+    return `${formatDayMonth(period.from, !sameYear)} – ${formatDayMonth(last, withYear)}`;
 }
 
 /** `yyyy-mm-dd` for a date input. */

@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { WebSocket } from "ws";
 
 import ConnectionManager from "../src/services/connection-manager";
 
-function fakeSocket() {
+type FakeSocket = WebSocket & {
+  sent: string[];
+  readonly closed: boolean;
+  readonly terminated: boolean;
+  readonly pings: number;
+};
+
+function fakeSocket(): FakeSocket {
   const sent: string[] = [];
   let closed = false;
   let terminated = false;
@@ -23,7 +31,7 @@ function fakeSocket() {
     close: () => void (closed = true),
     terminate: () => void (terminated = true),
     ping: () => void (pings += 1),
-  };
+  } as unknown as FakeSocket;
 }
 
 test("a second connection for the same user does not replace the first", () => {
@@ -96,7 +104,7 @@ test("a connection whose send throws is dropped, the others still get the messag
       throw new Error("closed");
     },
     close() {},
-  };
+  } as unknown as WebSocket;
   const healthy = fakeSocket();
   manager.add("a", broken);
   manager.add("a", healthy);

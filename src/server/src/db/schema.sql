@@ -108,8 +108,9 @@ CREATE TABLE IF NOT EXISTS api_token_requests (
 CREATE INDEX IF NOT EXISTS api_token_requests_token_id_idx
   ON api_token_requests (token_id, id DESC);
 
-CREATE INDEX IF NOT EXISTS api_token_requests_user_created_idx
-  ON api_token_requests (user_id, created_at DESC);
+-- Retention deletes by age; nothing queries by user_id.
+CREATE INDEX IF NOT EXISTS api_token_requests_created_at_idx
+  ON api_token_requests (created_at);
 
 CREATE TABLE IF NOT EXISTS location_history (
   id bigserial PRIMARY KEY,
@@ -126,9 +127,6 @@ CREATE TABLE IF NOT EXISTS location_history (
   source text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-
-CREATE INDEX IF NOT EXISTS location_history_user_recorded_at_idx
-  ON location_history (user_id, recorded_at DESC);
 
 -- Idempotent re-flush after a partial upload failure.
 CREATE UNIQUE INDEX IF NOT EXISTS location_history_user_recorded_uniq
@@ -165,6 +163,3 @@ CREATE TABLE IF NOT EXISTS location_share_blocks (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (owner_id, viewer_id)
 );
-
-CREATE INDEX IF NOT EXISTS location_share_blocks_viewer_idx
-  ON location_share_blocks (viewer_id);

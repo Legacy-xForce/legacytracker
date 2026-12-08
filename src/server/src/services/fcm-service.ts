@@ -16,6 +16,12 @@ const INVALID_TOKEN_CODES = new Set([
   "messaging/invalid-registration-token",
 ]);
 
+/** What a push did: dead tokens to prune, and the first delivery error, if any. */
+export interface PushResult {
+  invalidTokens: string[];
+  error: unknown | null;
+}
+
 export function initializeFcm(): boolean {
   const json = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!json) {
@@ -35,7 +41,7 @@ export function initializeFcm(): boolean {
 
 /**
  * Sends a data-only tracking command to every device. Returns the tokens FCM
- * reported as permanently invalid so the caller can prune them.
+ * reported as permanently invalid (for pruning) and any delivery error.
  *
  * `live` goes out at high priority: on Android that grants the brief
  * background-start allowance the engine needs to take a fresh GPS fix. iOS
@@ -46,29 +52,19 @@ export async function sendTrackingCommand(
   tokens: string[],
   command: TrackingCommand,
   ttlSeconds: number,
-): Promise<string[]> {
+): Promise<PushResult> {
   const live = command === "live";
-  return sendToTokens(tokens, {
-    data: {
-      type: "tracking_command",
-      lt_cmd: command,
-      lt_ttl: String(ttlSeconds),
-    },
-    android: {
-      priority: live ? "high" : "normal",
-      ttl: COMMAND_TTL_SECONDS * 1000,
-    },
-    apns: {
-      headers: {
-        "apns-push-type": "background",
-        "apns-priority": "5",
-        "apns-expiration": String(
-          Math.floor(Date.now() / 1000) + COMMAND_TTL_SECONDS,
-        ),
+  return sendToTokens(
+    tokens,
+    backgroundPush(
+      {
+        type: "tracking_command",
+        lt_cmd: command,
+        lt_ttl: String(ttlSeconds),
       },
-      payload: { aps: { contentAvailable: true } },
-    },
-  });
+      live ? "high" : "normal",
+    ),
+  );
 }
 
 /**
@@ -77,24 +73,13 @@ export async function sendTrackingCommand(
  * the brief background-start allowance, and a short TTL, since a viewer is
  * waiting on the answer and gives up after about half a minute.
  */
-export async function sendRefreshCommand(tokens: string[]): Promise<string[]> {
-  return sendToTokens(tokens, {
-    data: { type: "tracking_command", lt_cmd: "refresh" },
-    android: {
-      priority: "high",
-      ttl: COMMAND_TTL_SECONDS * 1000,
-    },
-    apns: {
-      headers: {
-        "apns-push-type": "background",
-        "apns-priority": "5",
-        "apns-expiration": String(
-          Math.floor(Date.now() / 1000) + COMMAND_TTL_SECONDS,
-        ),
-      },
-      payload: { aps: { contentAvailable: true } },
-    },
-  });
+export async function sendRefreshCommand(
+  tokens: string[],
+): Promise<PushResult> {
+  return sendToTokens(
+    tokens,
+    backgroundPush({ type: "tracking_command", lt_cmd: "refresh" }),
+  );
 }
 
 /**
@@ -106,7 +91,7 @@ export async function sendRefreshCommand(tokens: string[]): Promise<string[]> {
 export async function sendAppUpdateNotice(
   tokens: string[],
   versionCode: number,
-): Promise<string[]> {
+): Promise<PushResult> {
   return sendToTokens(tokens, {
     data: {
       type: "app_update",
@@ -120,15 +105,40 @@ export async function sendAppUpdateNotice(
   });
 }
 
+/**
+ * The APNs/Android shape every background command shares: a data-only,
+ * content-available push with a short expiry. iOS background pushes must use
+ * apns-priority 5; priority 10 is rejected for them.
+ */
+function backgroundPush(
+  data: Record<string, string>,
+  priority: "high" | "normal" = "high",
+): Omit<admin.messaging.MulticastMessage, "tokens"> {
+  return {
+    data,
+    android: { priority, ttl: COMMAND_TTL_SECONDS * 1000 },
+    apns: {
+      headers: {
+        "apns-push-type": "background",
+        "apns-priority": "5",
+        "apns-expiration": String(
+          Math.floor(Date.now() / 1000) + COMMAND_TTL_SECONDS,
+        ),
+      },
+      payload: { aps: { contentAvailable: true } },
+    },
+  };
+}
+
 async function sendToTokens(
   tokens: string[],
   message: Omit<admin.messaging.MulticastMessage, "tokens">,
-): Promise<string[]> {
+): Promise<PushResult> {
+  const result: PushResult = { invalidTokens: [], error: null };
   if (!messaging || tokens.length === 0) {
-    return [];
+    return result;
   }
 
-  const invalid: string[] = [];
   for (let i = 0; i < tokens.length; i += 500) {
     const chunk = tokens.slice(i, i + 500);
     try {
@@ -136,15 +146,17 @@ async function sendToTokens(
         ...message,
         tokens: chunk,
       });
-      response.responses.forEach((result, index) => {
-        const code = result.error?.code;
-        if (!result.success && code && INVALID_TOKEN_CODES.has(code)) {
-          invalid.push(chunk[index]);
+      response.responses.forEach((sent, index) => {
+        const code = sent.error?.code;
+        if (!sent.success && code && INVALID_TOKEN_CODES.has(code)) {
+          result.invalidTokens.push(chunk[index]);
         }
       });
-    } catch {
-      // Silently ignore FCM errors so location tracking continues unaffected.
+    } catch (error) {
+      // Keep sending the remaining chunks, but hand the failure back so the
+      // caller can log it: location tracking itself must continue unaffected.
+      result.error ??= error;
     }
   }
-  return invalid;
+  return result;
 }

@@ -110,6 +110,8 @@ class OidcService {
 
   String get issuer => _issuer;
 
+  void close() => _httpClient.close();
+
   Future<Map<String, dynamic>> _discovery() async {
     if (_metadata case final metadata?) return metadata;
     final response = await _send(

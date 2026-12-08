@@ -79,6 +79,9 @@ export const useSessionStore = defineStore('session', () => {
     const signInError = ref<string | null>(null);
     let refreshing: Promise<void> | null = null;
     let calendarRefreshing: Promise<string | null> | null = null;
+    // Bumped whenever the session is replaced or cleared, so a refresh that was in
+    // flight across a sign-out or a new sign-in can't resurrect the old grant.
+    let epoch = 0;
 
     const accessToken = computed(() => tracker.value?.accessToken ?? null);
     const isAuthenticated = computed(() => tracker.value !== null);
@@ -100,6 +103,7 @@ export const useSessionStore = defineStore('session', () => {
     }
 
     function clear() {
+        epoch++;
         tracker.value = null;
         calendar.value = null;
         grantHasCalendar.value = false;
@@ -118,7 +122,10 @@ export const useSessionStore = defineStore('session', () => {
             // Read inside the lock: another tab may have rotated the token or signed out.
             const stored = loadGrant();
             if (!stored) throw new AuthRejectedError('No session.', 401);
+            const mine = epoch;
             const next = await oidc.refreshGrant(stored.refreshToken, TRACKER_RESOURCE);
+            // Signed out (or back in) while the request was out: its answer is stale.
+            if (mine !== epoch) return;
             saveGrant({ ...stored, refreshToken: next.refreshToken });
             grantHasCalendar.value = stored.calendar;
             adoptTracker(next);
@@ -127,10 +134,11 @@ export const useSessionStore = defineStore('session', () => {
 
     /** Refreshes the tracker token, sharing one request among concurrent callers. */
     function refresh(): Promise<void> {
+        const mine = epoch;
         refreshing ??= refreshOidc()
             .catch((error) => {
                 // A network failure is transient: keep the session and let the caller retry.
-                if (error instanceof AuthRejectedError) endSession(endMessage(error));
+                if (mine === epoch && error instanceof AuthRejectedError) endSession(endMessage(error));
                 throw error;
             })
             .finally(() => {
@@ -170,8 +178,11 @@ export const useSessionStore = defineStore('session', () => {
      * the browser is being sent back to the OP.
      */
     async function completeSignIn(callbackUrl: URL): Promise<string | null> {
+        // Any refresh still running belongs to the session this replaces.
+        const mine = ++epoch;
         try {
             const result = await oidc.finishSignIn(callbackUrl);
+            if (mine !== epoch) return '/login';
             // Not clear(): removing the grant key would sign out the other tabs.
             calendar.value = null;
             calendarRefused.value = false;
@@ -235,12 +246,15 @@ export const useSessionStore = defineStore('session', () => {
         calendarRefreshing ??= withRefreshLock(async () => {
             const stored = loadGrant();
             if (!stored) return null;
+            const mine = epoch;
             try {
                 const next = await oidc.refreshGrant(stored.refreshToken, CALENDAR_RESOURCE);
+                if (mine !== epoch) return null;
                 saveGrant({ ...stored, refreshToken: next.refreshToken });
                 calendar.value = { accessToken: next.accessToken, expiresAt: next.expiresAt };
                 return next.accessToken;
             } catch (error) {
+                if (mine !== epoch) return null;
                 if (!(error instanceof AuthRejectedError)) throw error;
                 calendar.value = null;
                 calendarRefused.value = true;
@@ -258,6 +272,7 @@ export const useSessionStore = defineStore('session', () => {
         const onStorage = (event: StorageEvent) => {
             if (event.storageArea !== localStorage) return;
             if (event.key === STORAGE_KEY && event.newValue === null) {
+                epoch++;
                 tracker.value = null;
                 calendar.value = null;
             }

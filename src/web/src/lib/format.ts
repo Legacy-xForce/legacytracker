@@ -83,11 +83,16 @@ export function formatTripDuration(seconds: number): string {
     return minutes % 60 > 0 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
 }
 
+/** "3 Oct", with the year appended when `withYear`. */
+export function formatDayMonth(date: Date, withYear: boolean): string {
+    const day = `${date.getDate()} ${MONTH_NAMES[date.getMonth()].slice(0, 3)}`;
+    return withYear ? `${day} ${date.getFullYear()}` : day;
+}
+
 /** "3 Oct", or "3 Oct 2025" outside the current year. */
 export function formatShortDate(time: number | Date, now: Date = new Date()): string {
     const date = new Date(time);
-    const day = `${date.getDate()} ${MONTH_NAMES[date.getMonth()].slice(0, 3)}`;
-    return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
+    return formatDayMonth(date, date.getFullYear() !== now.getFullYear());
 }
 
 /** Metres per second as whole km/h. */

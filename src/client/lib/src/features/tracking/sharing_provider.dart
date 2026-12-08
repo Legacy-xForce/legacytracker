@@ -16,6 +16,7 @@ class SharingProvider extends ChangeNotifier with WidgetsBindingObserver {
   Set<String> _hiddenFrom = const {};
   String? _userId;
   String? Function() _getAccessToken = () => null;
+  int _generation = 0;
   bool _disposed = false;
 
   /// Whether our location is currently shown to [userId].
@@ -28,6 +29,8 @@ class SharingProvider extends ChangeNotifier with WidgetsBindingObserver {
     _getAccessToken = getAccessToken;
     if (userId == _userId) return;
     _userId = userId;
+    // Drop any answer still in flight for the previous account.
+    _generation++;
     _hiddenFrom = const {};
     if (userId == null) {
       _notify();
@@ -39,8 +42,11 @@ class SharingProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> refresh() async {
     final token = _getAccessToken();
     if (token == null) return;
+    final generation = _generation;
     try {
-      _hiddenFrom = await _service.fetchHiddenFrom(token);
+      final hidden = await _service.fetchHiddenFrom(token);
+      if (generation != _generation) return;
+      _hiddenFrom = hidden;
       _notify();
     } on ApiException {
       // Keep what we have; the next refresh will try again.

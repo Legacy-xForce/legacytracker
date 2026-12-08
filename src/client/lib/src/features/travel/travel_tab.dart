@@ -60,6 +60,14 @@ class _TravelTabState extends State<TravelTab> {
     if (widget.isActive && !oldWidget.isActive) _load();
   }
 
+  @override
+  void dispose() {
+    // Only close the client this tab created; a passed-in one is the
+    // caller's to dispose.
+    if (widget.service == null) _service.close();
+    super.dispose();
+  }
+
   Future<void> _load([Period? next]) async {
     final token = widget.getAccessToken();
     final mine = ++_request;

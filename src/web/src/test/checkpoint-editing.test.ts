@@ -76,6 +76,22 @@ describe('checkpoint store', () => {
         expect(store.checkpoints.map((c) => c.id)).toEqual(['2']);
     });
 
+    it('ignores an older load that finishes after a newer one', async () => {
+        const pending: ((response: Response) => void)[] = [];
+        fetchMock.mockImplementation(() => new Promise<Response>((resolve) => pending.push(resolve)));
+        const store = useCheckpointsStore();
+
+        const first = store.load();
+        const second = store.load();
+        await vi.waitFor(() => expect(pending).toHaveLength(2));
+        pending[1](jsonResponse({ checkpoints: [raw('2', 'Work', false)] }));
+        await second;
+        pending[0](jsonResponse({ checkpoints: [raw('1', 'Home', true)] }));
+        await first;
+
+        expect(store.checkpoints.map((checkpoint) => checkpoint.id)).toEqual(['2']);
+    });
+
     it('tells a taken name apart from other refusals', async () => {
         fetchMock.mockResolvedValue(jsonResponse({ error: 'x' }, 409));
         const store = useCheckpointsStore();

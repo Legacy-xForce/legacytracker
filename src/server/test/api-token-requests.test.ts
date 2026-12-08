@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import {
   ApiTokenRequests,
   DEFAULT_API_TOKEN_REQUEST_LIMIT,
+  isValidRequestId,
   MAX_USER_AGENT_LENGTH,
   requestPath,
   userAgentOf,
@@ -38,6 +39,16 @@ test("the user agent is kept, bounded and optional", () => {
   assert.equal(userAgentOf(["first", "second"]), "first");
   const long = "x".repeat(MAX_USER_AGENT_LENGTH + 20);
   assert.equal(userAgentOf(long)?.length, MAX_USER_AGENT_LENGTH);
+});
+
+test("a page cursor must fit in a bigint", () => {
+  assert.equal(isValidRequestId("1"), true);
+  assert.equal(isValidRequestId("9223372036854775807"), true);
+  assert.equal(isValidRequestId("9223372036854775808"), false);
+  assert.equal(isValidRequestId("9".repeat(100)), false);
+  assert.equal(isValidRequestId(""), false);
+  assert.equal(isValidRequestId("-1"), false);
+  assert.equal(isValidRequestId("1.5"), false);
 });
 
 test("recording a request inserts every field", async () => {

@@ -3,6 +3,8 @@ import { palette } from '../../lib/palette';
 import { computed, ref, watch } from 'vue';
 import UserAvatar from '../UserAvatar.vue';
 import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
+import ProgressBar from '../ui/ProgressBar.vue';
 import Spinner from '../ui/Spinner.vue';
 import { moveFocus } from '../../lib/focus';
 import { formatDistance, formatSpeed, formatTripDuration } from '../../lib/format';
@@ -90,32 +92,24 @@ function onTabKey(event: KeyboardEvent) {
             :aria-labelledby="`travel-tab-${board.period.kind}`"
             class="bg-surface-container mt-3 overflow-hidden rounded-md"
         >
-            <div class="h-[3px]">
-                <div v-if="board.loading" class="bg-primary/25 relative h-full overflow-hidden">
-                    <div
-                        class="bg-primary absolute inset-y-0 w-1/3 animate-[calendar-progress_1.1s_ease-in-out_infinite]"
-                    />
-                </div>
-            </div>
+            <ProgressBar :loading="board.loading" label="Loading travel" />
             <div class="flex items-center px-2 pt-1 pb-1.5">
-                <button
-                    class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                    :aria-label="`Previous ${board.period.kind === 'custom' ? 'range' : board.period.kind}`"
+                <IconButton
+                    icon="chevronLeft"
+                    :label="`Previous ${board.period.kind === 'custom' ? 'range' : board.period.kind}`"
+                    variant="muted"
                     data-previous
                     @click="board.shift(-1)"
-                >
-                    <Icon name="chevronLeft" />
-                </button>
+                />
                 <h3 class="type-title-md flex-1 text-center font-bold" data-period>{{ label }}</h3>
-                <button
-                    class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full disabled:opacity-30"
-                    :aria-label="`Next ${board.period.kind === 'custom' ? 'range' : board.period.kind}`"
+                <IconButton
+                    icon="chevronRight"
+                    :label="`Next ${board.period.kind === 'custom' ? 'range' : board.period.kind}`"
+                    variant="muted"
                     :disabled="!board.canGoForward"
                     data-next
                     @click="board.shift(1)"
-                >
-                    <Icon name="chevronRight" />
-                </button>
+                />
             </div>
             <div v-if="board.period.kind === 'custom'" class="grid grid-cols-2 gap-2 px-3 pb-3">
                 <label class="bg-surface-container-high rounded-lg px-3 py-2">

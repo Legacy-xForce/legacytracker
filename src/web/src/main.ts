@@ -2,7 +2,7 @@ import { createApp } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
 import { CALLBACK_PATH } from './api/oidc';
-import { assertMapboxConfigured } from './lib/mapbox';
+import { assertMapboxConfigured } from './lib/mapboxConfig';
 import { router } from './router';
 import { useSessionStore } from './stores/session';
 import { applyTheme, getStoredTheme } from './theme/themes';

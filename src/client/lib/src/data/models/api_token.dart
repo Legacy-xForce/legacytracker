@@ -20,7 +20,6 @@ class ApiToken {
     required this.hint,
     required this.createdAt,
     this.lastUsedAt,
-    this.rotatedAt,
     this.allowedIps = const [],
     this.userId,
     this.userName,
@@ -36,7 +35,6 @@ class ApiToken {
       hint: json['token_hint'] as String? ?? '',
       createdAt: DateTime.parse(json['created_at'] as String),
       lastUsedAt: _date(json['last_used_at']),
-      rotatedAt: _date(json['rotated_at']),
       allowedIps: _addresses(json['allowed_ips']),
       userId: json['user_id'] as String?,
       userName: json['user_name'] as String?,
@@ -58,7 +56,6 @@ class ApiToken {
   final String hint;
   final DateTime createdAt;
   final DateTime? lastUsedAt;
-  final DateTime? rotatedAt;
 
   /// Addresses or CIDR prefixes allowed to use it; empty means anywhere.
   final List<String> allowedIps;

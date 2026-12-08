@@ -46,8 +46,8 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
-/// A fake Legacy Auth: discovery, a token endpoint whose refresh tokens rotate
-/// (only the newest works, like the OP's), and the legacy `/auth/refresh`.
+/// A fake Legacy Auth: discovery and a token endpoint whose refresh tokens
+/// rotate (only the newest works, like the OP's).
 class _FakeOp {
   _FakeOp({this.calendar = true});
 
@@ -451,6 +451,26 @@ void main() {
       op = _FakeOp();
       opened = [];
       browser = accept;
+    });
+
+    test('a storage failure still ends initialization', () async {
+      final auth = AuthProvider(
+        oidcService: op.service(),
+        profileService: ProfileService(
+          baseUrl: 'https://tracker.example',
+          httpClient: MockClient(
+            (_) async => _json({'id': 'user-1', 'name': 'Ada'}),
+          ),
+        ),
+        callbackScheme: 'com.legacy.legacytracker',
+        storage: () async => throw StateError('broken storage'),
+      );
+      // Before the fix isInitializing never cleared and this looped forever.
+      while (auth.isInitializing) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(auth.isInitializing, isFalse);
+      expect(auth.errorMessage, isNotNull);
     });
 
     test('signs in through the browser and loads the account', () async {

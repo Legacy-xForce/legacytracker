@@ -7,7 +7,7 @@ const SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 const MAX_ENTRIES = 500;
 const SAVE_DELAY_MS = 2000;
 
-export type Point = [number, number];
+type Point = [number, number];
 
 function normalizeLocation(location: string): string {
     return location.trim().toLowerCase().replace(/\s+/g, ' ');

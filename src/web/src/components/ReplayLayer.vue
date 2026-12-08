@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { palette } from '../lib/palette';
 import { Marker } from 'mapbox-gl';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PeerMarker from './map/PeerMarker.vue';
-import Icon from './ui/Icon.vue';
+import IconButton from './ui/IconButton.vue';
 import Slider from './ui/Slider.vue';
 import UserAvatar from './UserAvatar.vue';
 import type { HistorySession } from '../api/history';
@@ -11,6 +11,7 @@ import { framePadding, holdAt, visibleCenter, type Insets } from '../lib/camera'
 import { PEER_MARKER_SIZE } from '../lib/clusters';
 import { boundsOf, type LatLng } from '../lib/geo';
 import { formatClock, formatLongDay, formatSpeed, msToKmh } from '../lib/format';
+import { modalActive } from '../lib/focus';
 import { redrawAfterStyleLoad } from '../lib/mapbox';
 import { useInsets, useMap } from '../lib/mapContext';
 import { MOVING_SPEED } from '../lib/peers';
@@ -44,6 +45,10 @@ let follow = true;
 let zooming = false;
 // A style change rebuilds the layers without restarting the trip.
 let paintedTrack: ReplayTrack | null = null;
+// The card's height, measured off the animation path: reading offsetHeight for every
+// replay frame forced a layout each time.
+let cardHeight = 0;
+let cardObserver: ResizeObserver | null = null;
 
 function riderProps() {
     const point = current.value;
@@ -65,7 +70,7 @@ function riderProps() {
 
 /** The map's uncovered area, minus the controls card. */
 function viewInsets(): Insets {
-    return { ...insets.value, bottom: insets.value.bottom + (card.value?.offsetHeight ?? 0) + 24 };
+    return { ...insets.value, bottom: insets.value.bottom + cardHeight + 24 };
 }
 
 function endpoint(at: [number, number], color: string): Marker {
@@ -244,7 +249,8 @@ function seek(index: number) {
 }
 
 function onKey(event: KeyboardEvent) {
-    if (event.key === 'Escape') emit('close');
+    // A dialog on top owns Escape: close it, not the replay underneath.
+    if (event.key === 'Escape' && !modalActive()) emit('close');
 }
 
 watch([map, () => props.track], draw, { immediate: true });
@@ -257,8 +263,16 @@ watch(
     { immediate: true }
 );
 window.addEventListener('keydown', onKey);
+onMounted(() => {
+    if (!card.value) return;
+    cardHeight = card.value.offsetHeight;
+    if (typeof ResizeObserver === 'undefined') return;
+    cardObserver = new ResizeObserver(([entry]) => (cardHeight = (entry.target as HTMLElement).offsetHeight));
+    cardObserver.observe(card.value);
+});
 onBeforeUnmount(() => {
     stop();
+    cardObserver?.disconnect();
     window.removeEventListener('keydown', onKey);
     map.value?.off('style.load', draw);
     clear();
@@ -283,14 +297,13 @@ onBeforeUnmount(() => {
                         {{ formatClock(session.endAt) }}
                     </p>
                 </div>
-                <button
-                    class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full"
-                    aria-label="Close replay"
+                <IconButton
+                    icon="close"
+                    label="Close replay"
                     title="Close (Esc)"
+                    variant="muted"
                     @click="emit('close')"
-                >
-                    <Icon name="close" />
-                </button>
+                />
             </div>
             <div class="type-title-md mt-3 flex items-center justify-between font-bold tabular-nums">
                 <span data-testid="replay-time">{{ formatClock(current.recordedAt) }}</span>
@@ -328,13 +341,15 @@ onBeforeUnmount(() => {
                         {{ option }}x
                     </button>
                 </div>
-                <button
-                    class="bg-primary text-on-primary flex size-14 shrink-0 items-center justify-center rounded-full transition hover:brightness-110"
-                    :aria-label="playing ? 'Pause' : 'Play'"
+                <IconButton
+                    :icon="playing ? 'pause' : 'playArrow'"
+                    :label="playing ? 'Pause' : 'Play'"
+                    :icon-size="30"
+                    size="lg"
+                    variant="filled"
+                    class="transition"
                     @click="playing ? stop() : play()"
-                >
-                    <Icon :name="playing ? 'pause' : 'playArrow'" :size="30" />
-                </button>
+                />
             </div>
         </div>
     </div>

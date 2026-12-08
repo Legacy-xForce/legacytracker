@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import Icon from '../ui/Icon.vue';
+import ProgressBar from '../ui/ProgressBar.vue';
+import IconButton from '../ui/IconButton.vue';
 import { formatDayKilometers, formatMonth } from '../../lib/format';
 import type { DaySummary } from '../../stores/history';
 
@@ -62,32 +63,24 @@ function ariaLabel(cell: Cell): string {
 
 <template>
     <div class="bg-surface-container overflow-hidden rounded-md">
-        <div class="h-[3px]">
-            <div v-if="loading" class="bg-primary/25 relative h-full overflow-hidden">
-                <div
-                    class="bg-primary absolute inset-y-0 w-1/3 animate-[calendar-progress_1.1s_ease-in-out_infinite]"
-                />
-            </div>
-        </div>
+        <ProgressBar :loading="loading" label="Loading this month's trips" />
         <div class="px-2 pt-1.5 pb-3">
             <div class="flex items-center">
-                <button
-                    class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full disabled:opacity-30"
-                    aria-label="Previous month"
+                <IconButton
+                    icon="chevronLeft"
+                    label="Previous month"
+                    variant="muted"
                     :disabled="!canGoBack"
                     @click="emit('month', -1)"
-                >
-                    <Icon name="chevronLeft" />
-                </button>
+                />
                 <h3 class="type-title-md flex-1 text-center font-bold">{{ formatMonth(month) }}</h3>
-                <button
-                    class="text-on-surface-variant hover:bg-on-surface/6 flex size-10 items-center justify-center rounded-full disabled:opacity-30"
-                    aria-label="Next month"
+                <IconButton
+                    icon="chevronRight"
+                    label="Next month"
+                    variant="muted"
                     :disabled="!canGoForward"
                     @click="emit('month', 1)"
-                >
-                    <Icon name="chevronRight" />
-                </button>
+                />
             </div>
             <div class="type-label-sm text-on-surface-variant mt-1 grid grid-cols-7 text-center font-semibold">
                 <span v-for="(letter, i) in WEEKDAYS" :key="i">{{ letter }}</span>
@@ -129,14 +122,3 @@ function ariaLabel(cell: Cell): string {
         </div>
     </div>
 </template>
-
-<style>
-@keyframes calendar-progress {
-    from {
-        left: -33%;
-    }
-    to {
-        left: 100%;
-    }
-}
-</style>

@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
 import '../models/calendar_event.dart';
+import 'api_client.dart';
 
 class CalendarException implements Exception {
   CalendarException(this.message, {this.noAccess = false});
@@ -20,11 +19,9 @@ class CalendarException implements Exception {
 /// Reads events from Legacy Calendar with the tracker's own access token.
 class CalendarService {
   CalendarService({required String baseUrl, http.Client? httpClient})
-    : _baseUri = Uri.parse(baseUrl),
-      _httpClient = httpClient ?? http.Client();
+    : _client = ApiClient(baseUrl: baseUrl, httpClient: httpClient);
 
-  final Uri _baseUri;
-  final http.Client _httpClient;
+  final ApiClient _client;
 
   /// Events overlapping [from]..[to]. `/events/upcoming` isn't used: it says
   /// nothing about events that have already started but not ended.
@@ -35,19 +32,19 @@ class CalendarService {
   }) async {
     final http.Response response;
     try {
-      response = await _httpClient
-          .get(
-            _baseUri.replace(
-              path: '/events',
-              queryParameters: {
-                'start': from.toUtc().toIso8601String(),
-                'end': to.toUtc().toIso8601String(),
-              },
-            ),
-            headers: {'authorization': 'Bearer $accessToken'},
-          )
-          .timeout(const Duration(seconds: 15));
-    } on Exception {
+      response = await _client.send(
+        () => _client.httpClient.get(
+          _client.uri(
+            '/events',
+            queryParameters: {
+              'start': from.toUtc().toIso8601String(),
+              'end': to.toUtc().toIso8601String(),
+            },
+          ),
+          headers: _client.headers(accessToken),
+        ),
+      );
+    } on ApiException {
       throw CalendarException('Unable to reach the calendar.');
     }
     if (response.statusCode == 401 || response.statusCode == 403) {
@@ -57,7 +54,7 @@ class CalendarService {
       throw CalendarException('Calendar error (${response.statusCode}).');
     }
     try {
-      final items = jsonDecode(response.body) as List<dynamic>;
+      final items = ApiClient.jsonValue(response) as List<dynamic>;
       return [
         for (final item in items)
           if (item is Map<String, dynamic>) ?CalendarEvent.tryParse(item),
@@ -66,4 +63,6 @@ class CalendarService {
       throw CalendarException('Unexpected calendar response.');
     }
   }
+
+  void close() => _client.close();
 }

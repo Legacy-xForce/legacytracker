@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { ref } from 'vue';
 import { useModal } from '../../lib/focus';
 import Spinner from './Spinner.vue';
 
@@ -7,14 +7,9 @@ const props = defineProps<{ title: string; message: string; confirmLabel: string
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
 
 const panel = ref<HTMLElement | null>(null);
-useModal(panel);
-
-function onKey(event: KeyboardEvent) {
-    if (event.key === 'Escape' && !props.busy) emit('cancel');
-}
-
-onMounted(() => document.addEventListener('keydown', onKey));
-onBeforeUnmount(() => document.removeEventListener('keydown', onKey));
+useModal(panel, undefined, () => {
+    if (!props.busy) emit('cancel');
+});
 </script>
 
 <template>

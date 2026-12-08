@@ -46,6 +46,12 @@ class _ApiTokenRequestsScreenState extends State<ApiTokenRequestsScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    if (widget.service == null) _service.close();
+    super.dispose();
+  }
+
   Future<String> _accessToken() =>
       widget.accessToken?.call() ??
       context.read<AuthProvider>().freshAccessToken();

@@ -1,43 +1,32 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
 
 import '../models/user_model.dart';
+import 'api_client.dart';
 
 class ProfileService {
   ProfileService({required String baseUrl, http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client(),
-      _baseUri = Uri.parse(baseUrl);
+    : _client = ApiClient(
+        baseUrl: baseUrl,
+        httpClient: httpClient,
+        timeout: const Duration(seconds: 10),
+      );
 
-  final Uri _baseUri;
-  final http.Client _httpClient;
+  final ApiClient _client;
 
   Future<UserProfile> fetchProfile(String accessToken) async {
-    final response = await _httpClient
-        .get(_apiUri('/api/v1/profile'), headers: _bearerHeaders(accessToken))
-        .timeout(
-          const Duration(seconds: 10),
-          onTimeout: () {
-            throw Exception(
-              'Unable to reach the server. Check your connection and try again.',
-            );
-          },
-        );
+    final response = await _client.send(
+      () => _client.httpClient.get(
+        _client.uri('/api/v1/profile'),
+        headers: _client.headers(accessToken),
+      ),
+    );
 
     if (response.statusCode != 200) {
       throw Exception('Unable to fetch profile: ${response.body}');
     }
 
-    return UserProfile.fromJson(
-      jsonDecode(response.body) as Map<String, dynamic>,
-    );
+    return UserProfile.fromJson(ApiClient.json(response));
   }
 
-  Uri _apiUri(String path) {
-    return _baseUri.replace(path: path);
-  }
-
-  Map<String, String> _bearerHeaders(String accessToken) {
-    return {'authorization': 'Bearer $accessToken'};
-  }
+  void close() => _client.close();
 }

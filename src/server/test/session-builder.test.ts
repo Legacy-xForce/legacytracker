@@ -5,10 +5,10 @@ import {
   buildSessions,
   type HistoryPoint,
 } from "../src/services/session-builder";
+import { basePoint, TEST_ORIGIN_MS } from "./support/points";
 
-const T0 = Date.parse("2026-10-01T08:00:00.000Z");
+const T0 = TEST_ORIGIN_MS;
 
-// ~111 m per 0.001° of latitude.
 function point(
   minutes: number,
   northMeters: number,
@@ -16,12 +16,8 @@ function point(
   source: string | null = "move",
 ): HistoryPoint {
   return {
-    recordedAt: new Date(T0 + minutes * 60_000).toISOString(),
-    latitude: 45 + northMeters / 111_195,
-    longitude: 7,
-    speed,
+    ...basePoint(T0 + minutes * 60_000, northMeters, speed, source),
     heading: 0,
-    source,
   };
 }
 

@@ -17,7 +17,6 @@ Checkpoint cp(String id, double lat, double lon, int radius) => Checkpoint(
   latitude: lat,
   longitude: lon,
   radiusM: radius,
-  createdBy: 'u1',
   canEdit: true,
 );
 

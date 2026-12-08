@@ -91,7 +91,8 @@ class TrackingUsersDrawer extends StatefulWidget {
   State<TrackingUsersDrawer> createState() => TrackingUsersDrawerState();
 }
 
-class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
+class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
+    with SingleTickerProviderStateMixin {
   static const double _expandedSize = TrackingUsersDrawer.expandedSize;
 
   /// Drag handle plus the "People" header: what stays visible collapsed.
@@ -99,15 +100,27 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
 
   final DraggableScrollableController _sheetController =
       DraggableScrollableController();
-  Timer? _sheetTimer;
+
+  /// The sheet's current size, for the fade: a notifier so a drag frame only
+  /// rebuilds the Opacity around the content, not the whole sheet.
+  final ValueNotifier<double> _sheetSize = ValueNotifier(0.1);
+
+  late final AnimationController _sheetAnimation;
+  double _animateFrom = 0;
+  double _animateTarget = 0;
 
   // Recomputed from the available height on every layout.
   double _collapsedSize = 0.1;
-  double _sheetSize = 0.1;
 
   @override
   void initState() {
     super.initState();
+    // Create the controller eagerly: building it lazily from dispose() would
+    // look up TickerMode on a deactivated element and assert.
+    _sheetAnimation = AnimationController(
+      vsync: this,
+      duration: AppMotion.medium,
+    )..addListener(_stepSheetAnimation);
     _sheetController.addListener(_handleSheetChanged);
     // The controller does not notify for its initial size, so the map would
     // keep an inset of 0 (and paint its logo under the sheet) until the first
@@ -142,7 +155,8 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
 
   @override
   void dispose() {
-    _sheetTimer?.cancel();
+    _sheetAnimation.dispose();
+    _sheetSize.dispose();
     _sheetController.removeListener(_handleSheetChanged);
     _sheetController.dispose();
     super.dispose();
@@ -151,12 +165,14 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
   void _handleSheetChanged() {
     final size = _sheetController.size;
     widget.onExtentChanged?.call(size);
-    if ((size - _sheetSize).abs() > 0.001 && mounted) {
-      setState(() => _sheetSize = size);
-    }
+    final wasCollapsed = _isCollapsed;
+    _sheetSize.value = size;
+    // Only the collapsed/expanded boundary changes what the header says and
+    // whether the content takes taps; the fade follows the notifier.
+    if (_isCollapsed != wasCollapsed && mounted) setState(() {});
   }
 
-  bool get _isCollapsed => _sheetSize <= _collapsedSize + 0.01;
+  bool get _isCollapsed => _sheetSize.value <= _collapsedSize + 0.01;
 
   /// Collapse back to the peek header, for the Android back gesture: a back
   /// press that leaves the detail means the sheet should stop covering the
@@ -176,27 +192,23 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
   /// Drives the sheet ourselves instead of `DraggableScrollableController
   /// .animateTo`: that future can stay pending when the sheet rebuilds under
   /// it (which is exactly what a selection does), and the sheet silently never
-  /// opened. Stepping `jumpTo` is what the animation does internally anyway.
+  /// opened. A vsync'd controller steps `jumpTo` on display frames.
   void _animateTo(double size) {
     if (!_sheetController.isAttached) return;
-    _sheetTimer?.cancel();
     final from = _sheetController.size;
     if (from == size) return;
-    const steps = 16;
-    var step = 0;
-    _sheetTimer = Timer.periodic(const Duration(milliseconds: 15), (timer) {
-      if (!_sheetController.isAttached) {
-        timer.cancel();
-        return;
-      }
-      step++;
-      final t = Curves.easeOutCubic.transform(step / steps);
-      _sheetController.jumpTo(from + (size - from) * t);
-      if (step >= steps) {
-        timer.cancel();
-        _sheetTimer = null;
-      }
-    });
+    _animateFrom = from;
+    _animateTarget = size;
+    _sheetAnimation.forward(from: 0);
+  }
+
+  void _stepSheetAnimation() {
+    if (!_sheetController.isAttached) {
+      _sheetAnimation.stop();
+      return;
+    }
+    final t = Curves.easeOutCubic.transform(_sheetAnimation.value);
+    _sheetController.jumpTo(_animateFrom + (_animateTarget - _animateFrom) * t);
   }
 
   void _toggle() => _animateTo(_isCollapsed ? _expandedSize : _collapsedSize);
@@ -311,7 +323,7 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
           0.05,
           0.3,
         );
-        if (!_sheetController.isAttached) _sheetSize = _collapsedSize;
+        if (!_sheetController.isAttached) _sheetSize.value = _collapsedSize;
         // The first layout can run with a stand-in height, and the sheet then
         // settles to its real peek without a controller notification: say
         // where it ended up, so anything riding on it lands on the sheet.
@@ -332,10 +344,6 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
             maxChildSize: _expandedSize,
             expand: false,
             builder: (context, scrollController) {
-              final contentOpacity =
-                  ((_sheetSize - _collapsedSize) /
-                          ((_expandedSize - _collapsedSize) * 0.15))
-                      .clamp(0.0, 1.0);
               return Material(
                 color: theme.colorScheme.surfaceContainerLow,
                 elevation: 2,
@@ -381,40 +389,51 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer> {
                       ),
                     ),
                     Expanded(
-                      child: IgnorePointer(
-                        ignoring: _isCollapsed,
-                        child: Opacity(
-                          opacity: contentOpacity,
-                          child: detailUser != null
-                              ? _UserDetailPane(
-                                  key: ValueKey(detailUser.profile.id),
-                                  user: detailUser,
-                                  viewerLocation:
-                                      widget.selfProfile.lastLocation,
-                                  scrollController: scrollController,
-                                  bottomInset: bottomInset,
-                                )
-                              : ListView.separated(
-                                  controller: scrollController,
-                                  padding: EdgeInsets.fromLTRB(
-                                    12,
-                                    0,
-                                    12,
-                                    16 + bottomInset,
-                                  ),
-                                  itemCount: users.length,
-                                  separatorBuilder: (_, _) =>
-                                      const SizedBox(height: 4),
-                                  itemBuilder: (context, index) => _UserRow(
-                                    user: users[index],
-                                    isSelected:
-                                        widget.selectedUserId ==
-                                        users[index].profile.id,
-                                    onSelect: () =>
-                                        _openDetail(users[index].profile),
-                                  ),
+                      // Only this wrapper follows the drag; the list itself is
+                      // the builder's child and is not rebuilt per frame.
+                      child: ValueListenableBuilder<double>(
+                        valueListenable: _sheetSize,
+                        builder: (context, sheetSize, child) {
+                          final contentOpacity =
+                              ((sheetSize - _collapsedSize) /
+                                      ((_expandedSize - _collapsedSize) * 0.15))
+                                  .clamp(0.0, 1.0);
+                          return IgnorePointer(
+                            ignoring: sheetSize <= _collapsedSize + 0.01,
+                            child: Opacity(
+                              opacity: contentOpacity,
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: detailUser != null
+                            ? _UserDetailPane(
+                                key: ValueKey(detailUser.profile.id),
+                                user: detailUser,
+                                viewerLocation: widget.selfProfile.lastLocation,
+                                scrollController: scrollController,
+                                bottomInset: bottomInset,
+                              )
+                            : ListView.separated(
+                                controller: scrollController,
+                                padding: EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  16 + bottomInset,
                                 ),
-                        ),
+                                itemCount: users.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 4),
+                                itemBuilder: (context, index) => _UserRow(
+                                  user: users[index],
+                                  isSelected:
+                                      widget.selectedUserId ==
+                                      users[index].profile.id,
+                                  onSelect: () =>
+                                      _openDetail(users[index].profile),
+                                ),
+                              ),
                       ),
                     ),
                   ],
@@ -802,24 +821,36 @@ class _Ticking extends StatefulWidget {
 }
 
 class _TickingState extends State<_Ticking> {
-  late final Timer _timer;
+  // One 1 Hz ticker for every live counter on screen, instead of one timer per
+  // row and detail pane.
+  static final ValueNotifier<int> _tick = ValueNotifier(0);
+  static Timer? _timer;
+  static int _listeners = 0;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+    _listeners++;
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      _tick.value++;
     });
   }
 
   @override
   void dispose() {
-    _timer.cancel();
+    _listeners--;
+    if (_listeners <= 0) {
+      _timer?.cancel();
+      _timer = null;
+    }
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context);
+  Widget build(BuildContext context) => ValueListenableBuilder<int>(
+    valueListenable: _tick,
+    builder: (context, _, _) => widget.builder(context),
+  );
 }
 
 class _UserRow extends StatelessWidget {
@@ -1106,6 +1137,7 @@ class _UserDetailPaneState extends State<_UserDetailPane>
         ?..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
+      service.close();
       _spin.stop();
       if (mounted) setState(() => _refreshing = false);
     }
@@ -1121,13 +1153,16 @@ class _UserDetailPaneState extends State<_UserDetailPane>
     final now = DateTime.now();
     final from = DateTime(now.year, now.month, now.day);
     final to = from.add(const Duration(days: 1));
-    return HistoryService(baseUrl: baseUrl).fetchHistory(
-      accessToken,
-      userId: widget.user.profile.id,
-      from: from,
-      to: to,
-      includePoints: false,
-    );
+    final service = HistoryService(baseUrl: baseUrl);
+    return service
+        .fetchHistory(
+          accessToken,
+          userId: widget.user.profile.id,
+          from: from,
+          to: to,
+          includePoints: false,
+        )
+        .whenComplete(service.close);
   }
 
   Future<void> _navigate(LocationPoint to) async {

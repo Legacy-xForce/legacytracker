@@ -1,6 +1,6 @@
-import 'dart:convert';
-
 import 'package:http/http.dart' as http;
+
+import 'api_client.dart';
 
 /// A forced refresh that failed, with a message safe to show to the user.
 class LocationRefreshException implements Exception {
@@ -20,15 +20,15 @@ class LocationRefreshException implements Exception {
 /// Asks the server to wake another user's phone for a fresh position.
 class LocationRefreshService {
   LocationRefreshService({required String baseUrl, http.Client? httpClient})
-    : _baseUri = Uri.parse(baseUrl),
-      _httpClient = httpClient ?? http.Client();
+    : _client = ApiClient(
+        baseUrl: baseUrl,
+        httpClient: httpClient,
+        // The server answers once the phone has reported in, or after ~25 s,
+        // so the client waits a little longer than that before giving up.
+        timeout: const Duration(seconds: 35),
+      );
 
-  final Uri _baseUri;
-  final http.Client _httpClient;
-
-  /// The server answers once the phone has reported in, or after ~25 s, so
-  /// the client waits a little longer than that before giving up itself.
-  static const _timeout = Duration(seconds: 35);
+  final ApiClient _client;
 
   /// Completes once [userId]'s phone has uploaded a fresh position (it also
   /// reaches us over the realtime stream). Throws [LocationRefreshException]
@@ -40,22 +40,22 @@ class LocationRefreshService {
   }) async {
     final http.Response response;
     try {
-      response = await _httpClient
-          .post(
-            _baseUri.replace(
-              path:
-                  '/api/v1/users/${Uri.encodeComponent(userId)}/location-refresh',
-            ),
-            headers: {'authorization': 'Bearer $accessToken'},
-          )
-          .timeout(_timeout);
-    } on Exception {
+      response = await _client.send(
+        () => _client.httpClient.post(
+          _client.uri(
+            '/api/v1/users/${Uri.encodeComponent(userId)}/location-refresh',
+          ),
+          headers: _client.headers(accessToken),
+        ),
+      );
+    } on ApiException {
       throw LocationRefreshException(
         'Unable to reach the server. Check your connection and try again.',
       );
     }
     if (response.statusCode == 200) return;
-    if (response.statusCode == 403 && _errorCode(response) == 'not_sharing') {
+    if (response.statusCode == 403 &&
+        ApiClient.serverMessage(response) == 'not_sharing') {
       throw LocationRefreshException(
         "$name isn't sharing their location with you.",
       );
@@ -63,12 +63,5 @@ class LocationRefreshService {
     throw LocationRefreshException(LocationRefreshException.unreachableMessage);
   }
 
-  String? _errorCode(http.Response response) {
-    try {
-      final body = jsonDecode(response.body);
-      return body is Map<String, dynamic> ? body['error'] as String? : null;
-    } on FormatException {
-      return null;
-    }
-  }
+  void close() => _client.close();
 }
