@@ -105,10 +105,7 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
   /// rebuilds the Opacity around the content, not the whole sheet.
   final ValueNotifier<double> _sheetSize = ValueNotifier(0.1);
 
-  late final AnimationController _sheetAnimation = AnimationController(
-    vsync: this,
-    duration: AppMotion.medium,
-  )..addListener(_stepSheetAnimation);
+  late final AnimationController _sheetAnimation;
   double _animateFrom = 0;
   double _animateTarget = 0;
 
@@ -118,6 +115,12 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
   @override
   void initState() {
     super.initState();
+    // Create the controller eagerly: building it lazily from dispose() would
+    // look up TickerMode on a deactivated element and assert.
+    _sheetAnimation = AnimationController(
+      vsync: this,
+      duration: AppMotion.medium,
+    )..addListener(_stepSheetAnimation);
     _sheetController.addListener(_handleSheetChanged);
     // The controller does not notify for its initial size, so the map would
     // keep an inset of 0 (and paint its logo under the sheet) until the first
