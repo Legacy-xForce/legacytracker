@@ -51,7 +51,6 @@ class MarkerPerson {
   const MarkerPerson({
     required this.id,
     required this.name,
-    this.avatarUrl = '',
     this.avatarBytes,
     this.isStale = false,
     this.isSelected = false,
@@ -64,7 +63,6 @@ class MarkerPerson {
 
   final String id;
   final String name;
-  final String avatarUrl;
   final Uint8List? avatarBytes;
   final bool isStale;
   final bool isSelected;
@@ -694,7 +692,7 @@ class MarkerIconFactory extends ChangeNotifier {
     if (bytes != null && bytes.isNotEmpty) {
       return 'local:${person.id}:${identityHashCode(bytes)}';
     }
-    final urls = avatarCandidateUrls(person.id, avatarUrl: person.avatarUrl);
+    final urls = avatarCandidateUrls(person.id);
     return urls.isEmpty ? null : urls.join('|');
   }
 
@@ -702,8 +700,8 @@ class MarkerIconFactory extends ChangeNotifier {
     final bytes = person.avatarBytes;
     if (bytes != null && bytes.isNotEmpty) return _decode(bytes);
     // The same session cache the people list reads, so a picture is fetched
-    // once; it walks the legacy candidates and skips ones that aren't images.
-    final urls = avatarCandidateUrls(person.id, avatarUrl: person.avatarUrl);
+    // once; it walks the candidates and skips ones that aren't images.
+    final urls = avatarCandidateUrls(person.id);
     if (urls.isEmpty) return null;
     final picture = await _pictures.load(urls.join('|'), urls);
     final fetched = picture.bytes;
