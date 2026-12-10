@@ -34,55 +34,110 @@ const SPEED_COLOR_STOPS: readonly (readonly [number, readonly [number, number, n
     [1, [76, 175, 80]]
 ];
 
-/** Nearby speeds share a colour, so consecutive segments merge into one polyline. */
-const SPEED_COLOR_STEPS = 16;
-
-interface ReplaySegment {
-    /** `[latitude, longitude]` pairs for this run of the route. */
-    points: [number, number][];
-    color: string;
-}
-
-/**
- * Colour for a recorded speed (m/s): red when slow, green when fast. Quantised so
- * a route made of tiny speed changes still draws as a handful of polylines.
- */
+/** Colour for a recorded speed (m/s): red when slow, green when fast, blended between stops. */
 export function speedColor(speedMps: number): string {
     const kmh = Number.isFinite(speedMps) ? msToKmh(Math.max(0, speedMps)) : 0;
-    const step = Math.round(Math.min(1, kmh / SPEED_COLOR_MAX_KMH) * SPEED_COLOR_STEPS) / SPEED_COLOR_STEPS;
+    const ratio = Math.min(1, kmh / SPEED_COLOR_MAX_KMH);
     let index = 0;
-    while (index < SPEED_COLOR_STOPS.length - 2 && step > SPEED_COLOR_STOPS[index + 1][0]) index++;
+    while (index < SPEED_COLOR_STOPS.length - 2 && ratio > SPEED_COLOR_STOPS[index + 1][0]) index++;
     const [start, from] = SPEED_COLOR_STOPS[index];
     const [end, to] = SPEED_COLOR_STOPS[index + 1];
-    const t = end === start ? 0 : (step - start) / (end - start);
+    const t = end === start ? 0 : (ratio - start) / (end - start);
     const channels = from.map((value, channel) => Math.round(value + (to[channel] - value) * t));
     return `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
-}
-
-/** The route split into runs with the same speed colour, ready for Mapbox line layers. */
-export function speedSegments(points: ReplayPoint[]): ReplaySegment[] {
-    const segments: ReplaySegment[] = [];
-    for (let i = 1; i < points.length; i++) {
-        const a = points[i - 1];
-        const b = points[i];
-        const color = speedColor((a.speed + b.speed) / 2);
-        const last = segments[segments.length - 1];
-        if (last?.color === color) last.points.push([b.latitude, b.longitude]);
-        else
-            segments.push({
-                points: [
-                    [a.latitude, a.longitude],
-                    [b.latitude, b.longitude]
-                ],
-                color
-            });
-    }
-    return segments;
 }
 
 /** Great-circle distance in metres. */
 export function haversine(aLat: number, aLon: number, bLat: number, bLon: number): number {
     return metersBetween({ lat: aLat, lng: aLon }, { lat: bLat, lng: bLon });
+}
+
+/**
+ * How far a fix may be from both neighbours and still count as jitter. Sparse,
+ * deliberate corners (a motorway exit recorded hundreds of metres apart) keep
+ * their shape; dense noise on a straight is averaged away.
+ */
+const SMOOTH_RADIUS_METERS = 30;
+const SMOOTH_PASSES = 2;
+
+/**
+ * GPS noise draws as a saw-tooth when the route is joined point to point.
+ * Each interior fix is replaced by a 1-2-1 average of itself and its
+ * neighbours, which rounds the jitter while keeping the endpoints, the point
+ * count and each fix's speed/heading (so playback indices still line up).
+ */
+export function smoothTrack(points: ReplayPoint[]): ReplayPoint[] {
+    if (points.length < 3) return points;
+    let current = points;
+    for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
+        const next: ReplayPoint[] = [current[0]];
+        for (let i = 1; i < current.length - 1; i++) {
+            const before = current[i - 1];
+            const here = current[i];
+            const after = current[i + 1];
+            const dense =
+                haversine(before.latitude, before.longitude, here.latitude, here.longitude) <= SMOOTH_RADIUS_METERS &&
+                haversine(here.latitude, here.longitude, after.latitude, after.longitude) <= SMOOTH_RADIUS_METERS;
+            if (!dense) {
+                next.push(here);
+                continue;
+            }
+            next.push({
+                ...here,
+                latitude: before.latitude * 0.25 + here.latitude * 0.5 + after.latitude * 0.25,
+                longitude: before.longitude * 0.25 + here.longitude * 0.5 + after.longitude * 0.25
+            });
+        }
+        next.push(current[current.length - 1]);
+        current = next;
+    }
+    return current;
+}
+
+/** One stop of a Mapbox `line-gradient`: progress along the line (0..1) and its colour. */
+export type SpeedStop = readonly [progress: number, color: string];
+
+/** At most this many gradient stops; a style expression is far cheaper than a feature per fix. */
+const MAX_GRADIENT_STOPS = 256;
+
+/** 1-2-1 smoothing of the speed signal, so the colour ramp has no one-fix spikes. */
+function smoothedSpeeds(points: ReplayPoint[]): number[] {
+    let speeds = points.map((point) => point.speed);
+    if (speeds.length < 3) return speeds;
+    for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
+        const next = speeds.slice();
+        for (let i = 1; i < speeds.length - 1; i++) next[i] = (speeds[i - 1] + 2 * speeds[i] + speeds[i + 1]) / 4;
+        speeds = next;
+    }
+    return speeds;
+}
+
+/**
+ * The route's speed colour as a continuous gradient over line progress, ready
+ * for a Mapbox `line-gradient` expression. The stops are distance-based, so a
+ * long straight keeps its colour instead of being stretched by fix density.
+ */
+export function speedGradient(points: ReplayPoint[]): SpeedStop[] {
+    if (points.length < 2) return [];
+    const meters = [0];
+    for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        meters.push(meters[i - 1] + haversine(a.latitude, a.longitude, b.latitude, b.longitude));
+    }
+    const total = meters[meters.length - 1];
+    const speeds = smoothedSpeeds(points);
+    const stops: SpeedStop[] = [];
+    const push = (progress: number, color: string) => {
+        const last = stops[stops.length - 1];
+        if (last && progress <= last[0]) stops[stops.length - 1] = [last[0], color];
+        else stops.push([progress, color]);
+    };
+    if (total <= 0) return [[0, speedColor(speeds[0])]];
+    const stride = Math.max(1, Math.ceil((points.length - 1) / (MAX_GRADIENT_STOPS - 1)));
+    for (let i = 0; i < points.length; i += stride) push(meters[i] / total, speedColor(speeds[i]));
+    push(1, speedColor(speeds[speeds.length - 1]));
+    return stops;
 }
 
 interface ReplayPosition {

@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
 import { deleteHistory, fetchSessions, NotSharingError, type HistorySession } from '../api/history';
 import { addDays, addMonths, startOfDay, startOfMonth } from '../lib/dates';
-import { ReplayTrack } from '../lib/replay';
+import { ReplayTrack, smoothTrack } from '../lib/replay';
 
 /** How far back the calendar goes, like the app. */
 const MONTHS_BACK = 12;
@@ -179,7 +179,7 @@ export const useHistoryStore = defineStore('history', () => {
             tripsError.value = 'There are no points to replay.';
             return;
         }
-        playing.value = { session, track: new ReplayTrack(session.points) };
+        playing.value = { session, track: new ReplayTrack(smoothTrack(session.points)) };
     }
 
     function stopReplay() {

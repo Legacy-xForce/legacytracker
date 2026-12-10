@@ -22,6 +22,72 @@ import 'marker_icons.dart';
 import 'tracking_map_layer.dart';
 import '../../../core/palette.dart';
 
+/// How far a fix may be from both neighbours and still count as jitter.
+/// Sparse, deliberate corners (a motorway exit recorded hundreds of metres
+/// apart) keep their shape; dense noise on a straight is averaged away.
+const double _smoothRadiusMeters = 30;
+const int _smoothPasses = 2;
+
+/// GPS noise draws as a saw-tooth when the route is joined point to point.
+/// Each interior fix is replaced by a 1-2-1 average of itself and its
+/// neighbours, which rounds the jitter while keeping the endpoints and the
+/// point count - so playback indices still line up with the recorded fixes.
+List<LatLng> smoothRoute(List<LatLng> points) {
+  if (points.length < 3) return points;
+  const distance = Distance();
+  var current = points;
+  for (var pass = 0; pass < _smoothPasses; pass++) {
+    final next = <LatLng>[current.first];
+    for (var i = 1; i < current.length - 1; i++) {
+      final before = current[i - 1];
+      final here = current[i];
+      final after = current[i + 1];
+      final dense =
+          distance.as(LengthUnit.Meter, before, here) <= _smoothRadiusMeters &&
+          distance.as(LengthUnit.Meter, here, after) <= _smoothRadiusMeters;
+      if (!dense) {
+        next.add(here);
+        continue;
+      }
+      next.add(
+        LatLng(
+          before.latitude * 0.25 + here.latitude * 0.5 + after.latitude * 0.25,
+          before.longitude * 0.25 +
+              here.longitude * 0.5 +
+              after.longitude * 0.25,
+        ),
+      );
+    }
+    next.add(current.last);
+    current = next;
+  }
+  return current;
+}
+
+/// 1-2-1 smoothing of the speed signal, so the colour ramp has no one-fix
+/// spikes and neighbouring runs differ gradually instead of jumping.
+List<double> smoothSpeeds(List<double> speeds) {
+  if (speeds.length < 3) return speeds;
+  var current = speeds;
+  for (var pass = 0; pass < _smoothPasses; pass++) {
+    final next = List<double>.of(current);
+    for (var i = 1; i < current.length - 1; i++) {
+      next[i] = (current[i - 1] + 2 * current[i] + current[i + 1]) / 4;
+    }
+    current = next;
+  }
+  return current;
+}
+
+/// Colours this close draw as one run: a continuous ramp would otherwise
+/// create an annotation per fix for changes the eye cannot see.
+const double _colorMergeTolerance = 0.02;
+
+bool _similarColor(Color a, Color b) =>
+    (a.r - b.r).abs() <= _colorMergeTolerance &&
+    (a.g - b.g).abs() <= _colorMergeTolerance &&
+    (a.b - b.b).abs() <= _colorMergeTolerance;
+
 /// The route as Mapbox draws it: one dark casing under one coloured line per
 /// run of similar speed, exactly like the web replay layer. The casing is
 /// opaque black at 0.35 rather than a translucent black colour, so if the
@@ -63,7 +129,7 @@ List<MapPolyline> buildSpeedRoute({
     final color = speedColor((speedAt(i - 1) + speedAt(i)) / 2);
     if (runColor == null) {
       runColor = color;
-    } else if (color != runColor) {
+    } else if (!_similarColor(color, runColor)) {
       closeRun();
       run = <LatLng>[run.last];
       runColor = color;
@@ -231,6 +297,7 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
 
   late final List<LocationPoint> _route;
   late final List<LatLng> _latLngs;
+  late final List<double> _speedsMps;
   late final ReplayTrack _track;
 
   late final AnimationController _playController;
@@ -268,9 +335,12 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
   void initState() {
     super.initState();
     _route = widget.session.points;
-    _latLngs = [
+    // The drawn line and the rider share the smoothed geometry, so the marker
+    // stays on the route instead of cutting outside every rounded corner.
+    _latLngs = smoothRoute([
       for (final point in _route) LatLng(point.latitude, point.longitude),
-    ];
+    ]);
+    _speedsMps = smoothSpeeds([for (final point in _route) point.speed]);
     _track = ReplayTrack(
       _latLngs,
       headings: [for (final point in _route) point.heading],
@@ -412,10 +482,8 @@ class _SessionReplayScreenState extends State<SessionReplayScreen>
     _syncScene();
   }
 
-  List<MapPolyline> _buildRouteLines() => buildSpeedRoute(
-    points: _latLngs,
-    speedsMps: [for (final point in _route) point.speed],
-  );
+  List<MapPolyline> _buildRouteLines() =>
+      buildSpeedRoute(points: _latLngs, speedsMps: _speedsMps);
 
   void _togglePlay() {
     if (_route.length < 2) return;

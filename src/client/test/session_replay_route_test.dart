@@ -113,12 +113,58 @@ void main() {
     });
   });
 
+  group('smoothRoute', () {
+    test('keeps the endpoints and the point count', () {
+      final points = track(6);
+      final smoothed = smoothRoute(points);
+
+      expect(smoothed, hasLength(points.length));
+      expect(smoothed.first, points.first);
+      expect(smoothed.last, points.last);
+    });
+
+    test('pulls a jittery fix back toward its neighbours', () {
+      final points = [
+        const LatLng(0, 0),
+        const LatLng(0, 0.0001),
+        const LatLng(0.0002, 0.0002),
+        const LatLng(0, 0.0003),
+        const LatLng(0, 0.0004),
+      ];
+      final smoothed = smoothRoute(points);
+
+      expect(smoothed[2].latitude, lessThan(points[2].latitude));
+      expect(smoothed[2].latitude, greaterThan(0));
+    });
+
+    test('leaves sparse deliberate corners alone', () {
+      final points = [
+        const LatLng(0, 0),
+        const LatLng(0, 0.01),
+        const LatLng(0.01, 0.02),
+      ];
+
+      expect(smoothRoute(points), points);
+    });
+  });
+
+  group('smoothSpeeds', () {
+    test('damps a one-fix spike', () {
+      final smoothed = smoothSpeeds([0, 20, 0])[1];
+      expect(smoothed, greaterThan(0));
+      expect(smoothed, lessThan(20));
+    });
+
+    test('a track too short to have a middle passes through', () {
+      expect(smoothSpeeds([3, 9]), [3, 9]);
+      expect(smoothSpeeds(const []), isEmpty);
+    });
+  });
+
   group('ReplayTrack', () {
     // 40 fixes, ~11 m apart: at the 40 s target every segment stays inside
     // the [16, 3000] ms clamps, so the sum is exactly the target.
-    final straight = [
-      for (var i = 0; i < 40; i++) LatLng(0, i * 0.0001),
-    ];
+    final straight = [for (var i = 0; i < 40; i++) LatLng(0, i * 0.0001)];
 
     test('covers the whole trip in about the target time', () {
       final replay = ReplayTrack(straight);

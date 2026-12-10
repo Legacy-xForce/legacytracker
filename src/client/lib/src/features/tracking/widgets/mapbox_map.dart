@@ -488,6 +488,15 @@ class _MapboxMapWidgetState extends State<MapboxMapWidget> {
     _lineManagers
       ..[MapPolylineLayer.casing] = casingManager
       ..[MapPolylineLayer.route] = routeManager;
+    // Runs of different speeds meet end to end; a butt cap cuts a notch out
+    // of the outside of every bend, which is what made the route look broken.
+    for (final manager in [casingManager, routeManager]) {
+      try {
+        await manager.setLineCap(LineCap.ROUND);
+      } catch (_) {
+        // An older native SDK without the cap setter still draws the route.
+      }
+    }
     _checkpointManager = checkpointManager;
     _pointManagers
       ..[MapMarkerLayer.label] = labelManager

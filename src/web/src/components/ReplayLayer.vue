@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { palette } from '../lib/palette';
-import { Marker } from 'mapbox-gl';
+import { Marker, type ExpressionSpecification } from 'mapbox-gl';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PeerMarker from './map/PeerMarker.vue';
 import IconButton from './ui/IconButton.vue';
@@ -15,7 +15,7 @@ import { modalActive } from '../lib/focus';
 import { redrawAfterStyleLoad } from '../lib/mapbox';
 import { useInsets, useMap } from '../lib/mapContext';
 import { MOVING_SPEED } from '../lib/peers';
-import { BASE_SPEED, PLAYBACK_SPEEDS, speedSegments, type ReplayTrack } from '../lib/replay';
+import { BASE_SPEED, PLAYBACK_SPEEDS, speedGradient, type ReplayTrack, type SpeedStop } from '../lib/replay';
 import { VueMarker } from '../lib/vueMarker';
 
 const props = defineProps<{ userId: string; userName: string; session: HistorySession; track: ReplayTrack }>();
@@ -34,6 +34,16 @@ const ROUTE_SOURCE = 'lt-replay-route';
 const EDGE_SOURCE = 'lt-replay-edge';
 const EDGE_LAYER = 'lt-replay-edge-line';
 const SPEED_LAYER = 'lt-replay-speed';
+
+/** The speed ramp as a Mapbox line-gradient, interpolated continuously along the route. */
+function gradientExpression(stops: SpeedStop[]): ExpressionSpecification {
+    return [
+        'interpolate',
+        ['linear'],
+        ['line-progress'],
+        ...stops.flatMap(([progress, color]) => [progress, color])
+    ] as ExpressionSpecification;
+}
 
 let rider: VueMarker<ReturnType<typeof riderProps>> | null = null;
 let endpoints: Marker[] = [];
@@ -124,18 +134,16 @@ function paint() {
             geometry: { type: 'LineString', coordinates: route }
         }
     });
+    const gradient = speedGradient(points);
     target.addSource(ROUTE_SOURCE, {
         type: 'geojson',
+        // line-gradient needs per-vertex progress, which Mapbox only computes
+        // when the source asks for line metrics.
+        lineMetrics: true,
         data: {
-            type: 'FeatureCollection',
-            features: speedSegments(points).map((segment) => ({
-                type: 'Feature',
-                properties: { color: segment.color },
-                geometry: {
-                    type: 'LineString',
-                    coordinates: segment.points.map(([lat, lng]) => [lng, lat])
-                }
-            }))
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'LineString', coordinates: route }
         }
     });
     // A dark edge keeps the route readable on any tiles, as on the phone.
@@ -148,13 +156,19 @@ function paint() {
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: { 'line-color': palette.black, 'line-opacity': 0.35, 'line-width': 8, 'line-emissive-strength': 1 }
     });
-    // One line per run of similar speed: red when slow, green when fast.
+    // One line whose colour blends along the route: red when slow, green when
+    // fast, with no banding between speed steps.
     target.addLayer({
         id: SPEED_LAYER,
         type: 'line',
         source: ROUTE_SOURCE,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': ['get', 'color'], 'line-width': 5, 'line-emissive-strength': 1 }
+        paint: {
+            'line-color': gradient.length ? gradient[0][1] : palette.black,
+            'line-gradient': gradientExpression(gradient),
+            'line-width': 5,
+            'line-emissive-strength': 1
+        }
     });
 
     endpoints = [endpoint(route[0], 'var(--color-online)'), endpoint(route[route.length - 1], 'var(--color-arrival)')];
