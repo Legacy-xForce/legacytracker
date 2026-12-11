@@ -2,6 +2,10 @@ import { haversineMeters } from "./geo";
 const SESSION_GAP_MINUTES = 15;
 const STOP_RADIUS_METERS = 75;
 const STOP_MIN_MINUTES = 10;
+// Arrival and the next trip's start are both recorded at the parking spot, so
+// a real stop's ends sit within GPS jitter of each other. A wider gap means
+// the person travelled unrecorded (phone off), which is not a stop.
+const STOP_MATCH_RADIUS_METERS = 150;
 const MIN_SESSION_POINTS = 2;
 const MIN_SESSION_DISTANCE_METERS = 50;
 // GPS speed readings below walking pace are dominated by positional drift
@@ -43,6 +47,16 @@ export interface LocationSession {
   topSpeed: number;
   pointCount: number;
   points: HistoryPoint[];
+}
+
+/** A stay between two trips: where the person was, from arrival to departure. */
+export interface LocationStop {
+  startAt: string;
+  endAt: string;
+  durationSeconds: number;
+  latitude: number;
+  longitude: number;
+  pointCount: number;
 }
 
 function minutesBetween(a: HistoryPoint, b: HistoryPoint): number {
@@ -248,4 +262,104 @@ export function buildSessions(allPoints: HistoryPoint[]): LocationSession[] {
   flush();
 
   return sessions;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** A stay's place: the median fix, so parked GPS jitter doesn't pull it around. */
+function placeOf(points: HistoryPoint[]): {
+  latitude: number;
+  longitude: number;
+} {
+  return {
+    latitude: median(points.map((p) => p.latitude)),
+    longitude: median(points.map((p) => p.longitude)),
+  };
+}
+
+function stopBetween(
+  from: HistoryPoint,
+  to: HistoryPoint,
+  during: HistoryPoint[],
+): LocationStop {
+  return {
+    startAt: from.recordedAt,
+    endAt: to.recordedAt,
+    durationSeconds: Math.max(
+      0,
+      (new Date(to.recordedAt).getTime() -
+        new Date(from.recordedAt).getTime()) /
+        1000,
+    ),
+    ...placeOf(during),
+    pointCount: during.length,
+  };
+}
+
+/**
+ * The stops between consecutive sessions, in order. A stop is the time from
+ * one trip's arrival to the next trip's departure, when it lasted at least
+ * STOP_MIN_MINUTES and both trips were at the same spot (see
+ * STOP_MATCH_RADIUS_METERS). Stays before the first trip and after the last
+ * one in the window are not stops here: their other end is outside it.
+ */
+export function buildStops(
+  allPoints: HistoryPoint[],
+  sessions: LocationSession[],
+): LocationStop[] {
+  const points = allPoints.filter((p) => !NON_TRIP_SOURCES.has(p.source ?? ""));
+  const stops: LocationStop[] = [];
+
+  for (let i = 0; i + 1 < sessions.length; i += 1) {
+    const previous = sessions[i];
+    const next = sessions[i + 1];
+    const arrival = previous.points[previous.points.length - 1];
+    const departureTrip = next.points[0];
+    if (!arrival || !departureTrip) continue;
+
+    // A sustained-stop split shares its anchor point between the two
+    // sessions, so the stay hides inside the next trip's first points
+    // instead of in a gap between them: it ends at the first point that
+    // left the stop's radius.
+    if (
+      previous.endAt === next.startAt &&
+      arrival.latitude === departureTrip.latitude &&
+      arrival.longitude === departureTrip.longitude
+    ) {
+      const leaving = next.points
+        .slice(1)
+        .find((p) => haversineMeters(arrival, p) > STOP_RADIUS_METERS);
+      if (!leaving) continue;
+      if (minutesBetween(arrival, leaving) < STOP_MIN_MINUTES) continue;
+      const during = next.points.slice(0, next.points.indexOf(leaving));
+      stops.push(stopBetween(arrival, leaving, during));
+      continue;
+    }
+
+    if (minutesBetween(arrival, departureTrip) < STOP_MIN_MINUTES) continue;
+    if (haversineMeters(arrival, departureTrip) > STOP_MATCH_RADIUS_METERS) {
+      continue;
+    }
+    const from = new Date(arrival.recordedAt).getTime();
+    const to = new Date(departureTrip.recordedAt).getTime();
+    const during = points.filter((p) => {
+      const at = new Date(p.recordedAt).getTime();
+      return at >= from && at <= to;
+    });
+    stops.push(
+      stopBetween(
+        arrival,
+        departureTrip,
+        during.length > 0 ? during : [arrival, departureTrip],
+      ),
+    );
+  }
+
+  return stops;
 }

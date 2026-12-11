@@ -10,7 +10,7 @@ import ReplayLayer from '../components/ReplayLayer.vue';
 import AppSwitcher from '../components/AppSwitcher.vue';
 import UserAvatar from '../components/UserAvatar.vue';
 import ApiTokensDialog from '../components/account/ApiTokensDialog.vue';
-import TripHistory from '../components/history/TripHistory.vue';
+import LocationHistory from '../components/history/LocationHistory.vue';
 import TravelLeaderboard from '../components/travel/TravelLeaderboard.vue';
 import MapControlButton from '../components/map/MapControlButton.vue';
 import MapControlGroup from '../components/map/MapControlGroup.vue';
@@ -579,7 +579,7 @@ watch(replaying, (isReplaying) => {
                         @click="view === 'history' ? closeHistory() : back()"
                     />
                     <div v-if="view === 'history'" class="ml-1.5 min-w-0">
-                        <h2 class="type-title-md leading-tight font-bold">Trip history</h2>
+                        <h2 class="type-title-md leading-tight font-bold">Location history</h2>
                         <p class="type-body-sm text-on-surface-variant truncate">{{ history.userName }}</p>
                     </div>
                     <template v-else-if="view === 'group'">
@@ -610,7 +610,7 @@ watch(replaying, (isReplaying) => {
                         : `panel-tab-${tabActive('travel') ? 'travel' : tabActive('places') ? 'places' : 'people'}`
                 "
             >
-                <TripHistory v-if="view === 'history'" />
+                <LocationHistory v-if="view === 'history'" />
                 <TravelLeaderboard v-else-if="view === 'travel'" :self-id="selfId" />
                 <PlacesPanel
                     v-else-if="view === 'places'"

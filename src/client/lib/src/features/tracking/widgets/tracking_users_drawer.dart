@@ -1070,7 +1070,7 @@ class _StatusChip extends StatelessWidget {
 
 /// Inline detail view shown in place of the user list once a row is tapped.
 /// Speed/battery/"here for" come from live data; trip stats are derived from
-/// today's location-history sessions. Trip history opens the calendar.
+/// today's location-history sessions. Location history opens the calendar.
 class _UserDetailPane extends StatefulWidget {
   const _UserDetailPane({
     super.key,
@@ -1440,7 +1440,7 @@ class _UserDetailPaneState extends State<_UserDetailPane>
           FilledButton.tonalIcon(
             onPressed: _openHistory,
             icon: const Icon(Icons.calendar_month_rounded),
-            label: const Text('Trip history'),
+            label: const Text('Location history'),
           ),
         ],
       ],

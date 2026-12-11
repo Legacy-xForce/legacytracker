@@ -8,7 +8,7 @@ import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
 import StatCard from '../ui/StatCard.vue';
 import Switch from '../ui/Switch.vue';
-import { fetchSessions, type HistorySession } from '../../api/history';
+import { fetchHistory, type HistorySession } from '../../api/history';
 import { metersBetween } from '../../lib/geo';
 import { formatDistance, formatSpeed, formatUpdatedAgo, msToKmh } from '../../lib/format';
 import { batteryIcon } from '../../lib/icons';
@@ -60,7 +60,7 @@ async function loadToday() {
     if (!props.peer.sharing) return;
     const start = startOfDay(new Date());
     try {
-        const sessions = await fetchSessions(props.peer.id, start, addDays(start, 1), false);
+        const { sessions } = await fetchHistory(props.peer.id, start, addDays(start, 1), false);
         if (mine === request) today.value = sessions;
     } catch {
         if (mine === request) todayFailed.value = true;
@@ -222,7 +222,7 @@ async function changeSharing(enabled: boolean) {
                 @click="emit('history')"
             >
                 <Icon name="calendarMonth" :size="20" />
-                Trip history
+                Location history
             </button>
         </template>
     </div>

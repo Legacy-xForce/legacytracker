@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { HistorySession } from '../api/history';
+import type { HistorySession, HistoryStop } from '../api/history';
 import { formatLongDay, formatMonth, formatTripDuration } from '../lib/format';
 import { addMonths, startOfMonth } from '../lib/dates';
-import { summarizeByDay } from '../stores/history';
+import { summarizeByDay, timelineEntries } from '../stores/history';
 
 function trip(start: Date, minutes: number, meters: number): HistorySession {
     return {
@@ -32,6 +32,42 @@ describe('summarizeByDay', () => {
         );
         expect([...days.keys()].sort((a, b) => a - b)).toEqual([3, 14]);
         expect(days.get(14)).toEqual({ trips: 2, distanceMeters: 6500, durationSeconds: 1800 });
+    });
+});
+
+function stop(at: Date, minutes: number): HistoryStop {
+    return {
+        startAt: at.getTime(),
+        endAt: at.getTime() + minutes * 60_000,
+        durationSeconds: minutes * 60,
+        latitude: 45.07,
+        longitude: 7.68,
+        pointCount: 2
+    };
+}
+
+describe('timelineEntries', () => {
+    it('weaves each stop between the trip it follows and the next one', () => {
+        const morning = trip(new Date(2026, 9, 14, 8, 0), 30, 5000);
+        const evening = trip(new Date(2026, 9, 14, 18, 0), 20, 4000);
+        const midday = stop(new Date(2026, 9, 14, 8, 30), 570);
+        const entries = timelineEntries([morning, evening], [midday]);
+        expect(entries.map((entry) => entry.kind)).toEqual(['trip', 'stop', 'trip']);
+    });
+
+    it('places a stop that shares the boundary instant with both trips', () => {
+        // A sustained-stop split: the next trip starts at the stay's first fix.
+        const first = trip(new Date(2026, 9, 14, 8, 0), 30, 5000);
+        const second = trip(new Date(2026, 9, 14, 8, 30), 20, 4000);
+        const stay = stop(new Date(2026, 9, 14, 8, 30), 12);
+        expect(timelineEntries([first, second], [stay]).map((entry) => entry.kind)).toEqual(['trip', 'stop', 'trip']);
+    });
+
+    it('skips stops that belong to no pair of trips', () => {
+        const only = trip(new Date(2026, 9, 14, 8, 0), 30, 5000);
+        const before = stop(new Date(2026, 9, 14, 6, 0), 60);
+        const after = stop(new Date(2026, 9, 14, 8, 30), 60);
+        expect(timelineEntries([only], [before, after]).map((entry) => entry.kind)).toEqual(['trip']);
     });
 });
 

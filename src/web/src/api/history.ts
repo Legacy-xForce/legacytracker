@@ -21,6 +21,21 @@ export interface HistorySession {
     points: ReplayPoint[];
 }
 
+/** A stay between two trips: where they were, from arrival to departure. */
+export interface HistoryStop {
+    startAt: number;
+    endAt: number;
+    durationSeconds: number;
+    latitude: number;
+    longitude: number;
+    pointCount: number;
+}
+
+export interface HistoryData {
+    sessions: HistorySession[];
+    stops: HistoryStop[];
+}
+
 const num = numOrZero;
 
 /** NaN when absent, so a bad row can be told apart from a time at 0. */
@@ -66,6 +81,34 @@ export function parseSessions(body: unknown): HistorySession[] {
     return parsed;
 }
 
+function parseStop(raw: Record<string, unknown>): HistoryStop | null {
+    const startAt = time(raw.start_at);
+    const endAt = time(raw.end_at);
+    if (
+        typeof raw.latitude !== 'number' ||
+        typeof raw.longitude !== 'number' ||
+        Number.isNaN(startAt) ||
+        Number.isNaN(endAt)
+    ) {
+        return null;
+    }
+    return {
+        startAt,
+        endAt,
+        durationSeconds: num(raw.duration_seconds),
+        latitude: raw.latitude,
+        longitude: raw.longitude,
+        pointCount: num(raw.point_count)
+    };
+}
+
+/** The stays between a history response's trips; older servers send none. */
+export function parseStops(body: unknown): HistoryStop[] {
+    const stops = (body as { stops?: unknown } | null)?.stops;
+    if (!Array.isArray(stops)) return [];
+    return (stops as Record<string, unknown>[]).map(parseStop).filter((stop): stop is HistoryStop => stop !== null);
+}
+
 /**
  * Erases the signed-in user's own stored points from `from` to `to` (both inclusive) and says how
  * many went. A trip is its start..end window; a day is the whole day. Nobody else's history can be
@@ -80,15 +123,10 @@ export async function deleteHistory(from: Date, to: Date): Promise<number> {
 }
 
 /**
- * A person's travel sessions between two instants. Without `withPoints` only the summaries come
- * back, which allows a much longer window.
+ * A person's travel sessions and the stops between them, between two instants. Without
+ * `withPoints` only the summaries come back, which allows a much longer window.
  */
-export async function fetchSessions(
-    userId: string,
-    from: Date,
-    to: Date,
-    withPoints: boolean
-): Promise<HistorySession[]> {
+export async function fetchHistory(userId: string, from: Date, to: Date, withPoints: boolean): Promise<HistoryData> {
     const query = new URLSearchParams({ user_id: userId, from: from.toISOString(), to: to.toISOString() });
     if (!withPoints) query.set('points', 'false');
     const response = await trackerFetch(`/api/v1/history?${query}`);
@@ -97,5 +135,6 @@ export async function fetchSessions(
         throw new ApiError('Access denied.', 403);
     }
     await ensureOk(response);
-    return parseSessions(await response.json());
+    const body = await response.json();
+    return { sessions: parseSessions(body), stops: parseStops(body) };
 }

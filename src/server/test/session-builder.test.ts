@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   buildSessions,
+  buildStops,
   type HistoryPoint,
 } from "../src/services/session-builder";
 import { basePoint, TEST_ORIGIN_MS } from "./support/points";
@@ -153,6 +154,93 @@ test("trimming the ending never makes a slow walk disappear", () => {
 
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].pointCount, 4);
+});
+
+test("a parked hour between two trips is a stop with both times", () => {
+  const points = [
+    point(0, 0, 0, "trip_start"),
+    point(1, 500, 12),
+    point(2, 1000, 0, "trip_end"),
+    point(62, 1010, 0, "trip_start"),
+    point(63, 1600, 14),
+    point(64, 2200, 0, "trip_end"),
+  ];
+  const sessions = buildSessions(points);
+  const stops = buildStops(points, sessions);
+  assert.equal(sessions.length, 2);
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].startAt, sessions[0].endAt);
+  assert.equal(stops[0].endAt, sessions[1].startAt);
+  assert.equal(stops[0].durationSeconds, 3600);
+  // The median of the fixes recorded at the spot (1000 m and 1010 m north).
+  assert.ok(Math.abs(stops[0].latitude - point(2, 1005, 0).latitude) < 1e-9);
+  assert.ok(stops[0].pointCount >= 2);
+});
+
+test("a silent stop between trips is reported with its times", () => {
+  const points = [
+    point(0, 0, 10),
+    point(1, 600, 12),
+    point(13, 620, 3),
+    point(14, 1200, 13),
+  ];
+  const sessions = buildSessions(points);
+  const stops = buildStops(points, sessions);
+  assert.equal(sessions.length, 2);
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].startAt, sessions[0].endAt);
+  assert.equal(stops[0].endAt, sessions[1].startAt);
+  assert.equal(stops[0].durationSeconds, 720);
+});
+
+test("a sustained stop shared by two sessions is still a stop", () => {
+  // Points keep arriving while parked; the split sessions share the anchor
+  // point, and the stay ends when the next trip leaves the spot.
+  const points = [
+    point(0, 0, 10),
+    point(1, 1000, 12),
+    point(2, 1010, 0.5),
+    point(4, 1020, 0.5),
+    point(6, 1005, 0.5),
+    point(8, 1015, 0.5),
+    point(10, 1010, 0.5),
+    point(12, 1015, 0.5),
+    point(13, 1600, 13),
+  ];
+  const sessions = buildSessions(points);
+  const stops = buildStops(points, sessions);
+  assert.equal(sessions.length, 2);
+  assert.equal(sessions[0].endAt, sessions[1].startAt);
+  assert.equal(stops.length, 1);
+  assert.equal(stops[0].startAt, sessions[0].endAt);
+  assert.equal(stops[0].endAt, point(13, 1600, 13).recordedAt);
+  assert.equal(stops[0].durationSeconds, 720);
+});
+
+test("a pause under ten minutes is not a stop", () => {
+  const points = [
+    point(0, 0, 0, "trip_start"),
+    point(1, 500, 12),
+    point(2, 1000, 0, "trip_end"),
+    point(7, 1000, 0, "trip_start"),
+    point(8, 1600, 14),
+    point(9, 2200, 0, "trip_end"),
+  ];
+  assert.equal(buildStops(points, buildSessions(points)).length, 0);
+});
+
+test("travelling unrecorded is not a stop at the old place", () => {
+  // The next trip starts kilometres away: the gap was a phone that was off,
+  // not a stay where the previous trip ended.
+  const points = [
+    point(0, 0, 0, "trip_start"),
+    point(1, 500, 12),
+    point(2, 1000, 0, "trip_end"),
+    point(62, 5000, 0, "trip_start"),
+    point(63, 5600, 14),
+    point(64, 6200, 0, "trip_end"),
+  ];
+  assert.equal(buildStops(points, buildSessions(points)).length, 0);
 });
 
 test("a trip is left whole when trimming would shrink it to nothing", () => {

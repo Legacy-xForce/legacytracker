@@ -408,9 +408,9 @@ export const openApiDocument = {
             get: {
                 tags: ['Trips and history'],
                 operationId: 'get-history',
-                summary: 'Someone’s trips in a time window',
+                summary: 'Someone’s trips and stops in a time window',
                 description:
-                    'Stored points grouped into trips. Windows are capped at 30 days, or 93 days with `points=false`.',
+                    'Stored points grouped into trips, with the stays between them as stops (at least 10 minutes at the same spot, from arrival to the next departure). Windows are capped at 30 days, or 93 days with `points=false`.',
                 security: tokenOrSession,
                 parameters: [
                     {
@@ -468,6 +468,16 @@ export const openApiDocument = {
                                                     recorded_at: '2026-10-19T17:02:10.000Z'
                                                 }
                                             ]
+                                        }
+                                    ],
+                                    stops: [
+                                        {
+                                            start_at: '2026-10-19T17:31:44.000Z',
+                                            end_at: '2026-10-19T18:02:10.000Z',
+                                            duration_seconds: 1826,
+                                            latitude: 45.0703,
+                                            longitude: 7.6869,
+                                            point_count: 2
                                         }
                                     ]
                                 }
@@ -1484,9 +1494,20 @@ export const openApiDocument = {
                     }
                 }
             },
+            Stop: {
+                type: 'object',
+                properties: {
+                    start_at: { type: 'string', format: 'date-time', description: 'When they arrived.' },
+                    end_at: { type: 'string', format: 'date-time', description: 'When the next trip left.' },
+                    duration_seconds: { type: 'integer' },
+                    latitude: { type: 'number' },
+                    longitude: { type: 'number' },
+                    point_count: { type: 'integer' }
+                }
+            },
             HistoryResponse: {
                 type: 'object',
-                required: ['user_id', 'from', 'to', 'truncated', 'sessions'],
+                required: ['user_id', 'from', 'to', 'truncated', 'sessions', 'stops'],
                 properties: {
                     user_id: { type: 'string', format: 'uuid' },
                     from: { type: 'string', format: 'date-time' },
@@ -1499,6 +1520,10 @@ export const openApiDocument = {
                     sessions: {
                         type: 'array',
                         items: { $ref: '#/components/schemas/Trip' }
+                    },
+                    stops: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/Stop' }
                     }
                 }
             },

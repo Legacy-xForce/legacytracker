@@ -79,7 +79,7 @@ reload its tiles.
   long they've been there, moving, or last seen, and battery. Selecting someone
   opens their details: speed, battery and "here for", today's trips, top and
   average speed, the switch to hide your location from them (an account
-  setting, so it applies to your phone too), and their trip history.
+  setting, so it applies to your phone too), and their location history.
 - **Street names** come from Nominatim reverse geocoding. Every Nominatim
   request in the page (streets and event places) shares one throttle, one
   request per 1.1 s, and each person or trip end keeps at most one lookup
@@ -92,8 +92,9 @@ reload its tiles.
   are both clickable: either one opens the place in the Checkpoints tab's
   editor, which flies to it. The editor is read-only for places you did not
   create. The toggle is remembered.
-- **Trip history**: a month calendar marking the days with trips (a year
-  back), the picked day's trips with where they started and ended, and a
+- **Location history**: a month calendar marking the days with trips (a year
+  back), the picked day's timeline of trips with where they started and ended
+  and the stops between them (where, arrived–left times, how long), and a
   replay at constant on-screen speed (1x/2x/4x) with a scrubber. Someone who
   hid from you shows "not sharing". On your own history each trip has a
   delete button, and so does the day; both ask first, and neither can be

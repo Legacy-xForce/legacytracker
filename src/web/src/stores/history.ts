@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef } from 'vue';
-import { deleteHistory, fetchSessions, NotSharingError, type HistorySession } from '../api/history';
+import { deleteHistory, fetchHistory, NotSharingError, type HistorySession, type HistoryStop } from '../api/history';
 import { addDays, addMonths, startOfDay, startOfMonth } from '../lib/dates';
 import { ReplayTrack, smoothTrack } from '../lib/replay';
 
@@ -33,9 +33,31 @@ function describe(reason: unknown, fallback: string): string {
     return reason instanceof NotSharingError ? reason.message : fallback;
 }
 
+export type TimelineEntry = { kind: 'trip'; session: HistorySession } | { kind: 'stop'; stop: HistoryStop };
+
 /**
- * One person's trips: a month calendar marking the days with trips, the picked day's trips, and
- * the trip being replayed.
+ * A day's trips with the stops between them interleaved, in the order they happened. Both lists
+ * come back chronological; a stop belongs between the trip it starts at (its arrival) and the
+ * next trip, which may share that same instant when the stay was split from recorded points.
+ */
+export function timelineEntries(trips: HistorySession[], stops: HistoryStop[]): TimelineEntry[] {
+    const entries: TimelineEntry[] = [];
+    let nextStop = 0;
+    trips.forEach((session, index) => {
+        entries.push({ kind: 'trip', session });
+        const following = trips[index + 1];
+        const stop = stops[nextStop];
+        if (following && stop && stop.startAt >= session.endAt && stop.startAt <= following.startAt) {
+            entries.push({ kind: 'stop', stop });
+            nextStop += 1;
+        }
+    });
+    return entries;
+}
+
+/**
+ * One person's location history: a month calendar marking the days with trips, the picked day's
+ * trips and stops, and the trip being replayed.
  */
 export const useHistoryStore = defineStore('history', () => {
     const userId = ref<string | null>(null);
@@ -50,6 +72,7 @@ export const useHistoryStore = defineStore('history', () => {
     const monthError = ref<string | null>(null);
     const selectedDay = ref<Date | null>(null);
     const trips = shallowRef<HistorySession[]>([]);
+    const stops = shallowRef<HistoryStop[]>([]);
     const tripsLoading = ref(false);
     const tripsError = ref<string | null>(null);
     const playing = shallowRef<{ session: HistorySession; track: ReplayTrack } | null>(null);
@@ -71,6 +94,7 @@ export const useHistoryStore = defineStore('history', () => {
             dayRequest++;
             selectedDay.value = null;
             trips.value = [];
+            stops.value = [];
             tripsLoading.value = false;
             tripsError.value = null;
         }
@@ -79,9 +103,9 @@ export const useHistoryStore = defineStore('history', () => {
         monthLoading.value = true;
         monthError.value = null;
         try {
-            const found = await fetchSessions(userId.value, month.value, addMonths(month.value, 1), false);
+            const found = await fetchHistory(userId.value, month.value, addMonths(month.value, 1), false);
             if (mine !== monthRequest) return;
-            days.value = summarizeByDay(found, month.value);
+            days.value = summarizeByDay(found.sessions, month.value);
         } catch (reason) {
             if (mine !== monthRequest) return;
             monthError.value = describe(reason, "Couldn't load this month's trips.");
@@ -90,18 +114,20 @@ export const useHistoryStore = defineStore('history', () => {
         }
     }
 
-    /** Loads a day's trips with their points: street names for each end, and ready to replay. */
+    /** Loads a day's trips and stops with their points: street names for each end, ready to replay. */
     async function selectDay(day: Date) {
         if (!userId.value) return;
         const mine = ++dayRequest;
         selectedDay.value = startOfDay(day);
         trips.value = [];
+        stops.value = [];
         tripsLoading.value = true;
         tripsError.value = deleteError.value = null;
         try {
-            const found = await fetchSessions(userId.value, selectedDay.value, addDays(selectedDay.value, 1), true);
+            const found = await fetchHistory(userId.value, selectedDay.value, addDays(selectedDay.value, 1), true);
             if (mine !== dayRequest) return;
-            trips.value = found;
+            trips.value = found.sessions;
+            stops.value = found.stops;
         } catch (reason) {
             if (mine !== dayRequest) return;
             tripsError.value = describe(reason, "Couldn't load this day's trips.");
@@ -139,6 +165,8 @@ export const useHistoryStore = defineStore('history', () => {
         return removeRange(new Date(session.startAt), new Date(session.endAt), () => {
             // By start, not identity: the session may arrive wrapped in a reactive proxy.
             trips.value = trips.value.filter((trip) => trip.startAt !== session.startAt);
+            // Stops touching the trip are gone with it: their other end was this trip.
+            stops.value = stops.value.filter((stop) => stop.startAt > session.endAt || stop.endAt < session.startAt);
             if (playing.value?.session.startAt === session.startAt) playing.value = null;
         });
     }
@@ -149,6 +177,7 @@ export const useHistoryStore = defineStore('history', () => {
         if (!day) return Promise.resolve(false);
         return removeRange(day, new Date(addDays(day, 1).getTime() - 1), () => {
             trips.value = [];
+            stops.value = [];
             playing.value = null;
         });
     }
@@ -168,6 +197,7 @@ export const useHistoryStore = defineStore('history', () => {
         days.value = new Map();
         selectedDay.value = null;
         trips.value = [];
+        stops.value = [];
         playing.value = null;
         canDelete.value = deleting.value = false;
         monthLoading.value = tripsLoading.value = false;
@@ -198,6 +228,7 @@ export const useHistoryStore = defineStore('history', () => {
         monthError,
         selectedDay,
         trips,
+        stops,
         tripsLoading,
         tripsError,
         playing,

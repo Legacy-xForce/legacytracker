@@ -1,6 +1,7 @@
 import 'package:http/http.dart' as http;
 
 import '../models/location_session.dart';
+import '../models/location_stop.dart';
 import 'api_client.dart';
 
 /// The user whose history was requested has switched off sharing with us.
@@ -22,6 +23,27 @@ class HistoryService {
   final ApiClient _client;
 
   Future<List<LocationSession>> fetchHistory(
+    String accessToken, {
+    required String userId,
+    required DateTime from,
+    required DateTime to,
+    bool includePoints = true,
+  }) async {
+    final history = await fetchHistoryWithStops(
+      accessToken,
+      userId: userId,
+      from: from,
+      to: to,
+      includePoints: includePoints,
+    );
+    return history.sessions;
+  }
+
+  /// A person's trips and the stops between them, between two instants.
+  /// Without points only the summaries come back, which allows a much
+  /// longer window. Servers from before stops existed send none.
+  Future<({List<LocationSession> sessions, List<LocationStop> stops})>
+  fetchHistoryWithStops(
     String accessToken, {
     required String userId,
     required DateTime from,
@@ -54,7 +76,13 @@ class HistoryService {
     final sessions = List<Map<String, dynamic>>.from(
       data['sessions'] as List<dynamic>,
     );
-    return sessions.map(LocationSession.fromJson).toList();
+    final stops = List<Map<String, dynamic>>.from(
+      data['stops'] as List<dynamic>? ?? const [],
+    );
+    return (
+      sessions: sessions.map(LocationSession.fromJson).toList(),
+      stops: stops.map(LocationStop.fromJson).toList(),
+    );
   }
 
   /// Erases the signed-in user's own stored points from [from] to [to] (both

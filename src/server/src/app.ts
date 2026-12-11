@@ -71,7 +71,11 @@ import {
   summarizeTravel,
   type TravelTotals,
 } from "./services/leaderboard";
-import { buildSessions, type HistoryPoint } from "./services/session-builder";
+import {
+  buildSessions,
+  buildStops,
+  type HistoryPoint,
+} from "./services/session-builder";
 import { messageFor, redactedEntry, SharingRegistry } from "./services/sharing";
 import {
   verifyAccessToken,
@@ -2192,12 +2196,14 @@ app.get("/api/v1/history", async (request, reply) => {
   }));
 
   const sessions = buildSessions(points);
+  const stops = buildStops(points, sessions);
   app.log.info(
     {
       userId,
       requestedBy: identity.userId,
       pointCount: points.length,
       sessionCount: sessions.length,
+      stopCount: stops.length,
       truncated: capped.truncated,
       includePoints,
       from: clampedFrom.toISOString(),
@@ -2229,6 +2235,15 @@ app.get("/api/v1/history", async (request, reply) => {
             recorded_at: point.recordedAt,
           }))
         : undefined,
+    })),
+    // The stays between those trips, in the same order.
+    stops: stops.map((stop) => ({
+      start_at: stop.startAt,
+      end_at: stop.endAt,
+      duration_seconds: stop.durationSeconds,
+      latitude: stop.latitude,
+      longitude: stop.longitude,
+      point_count: stop.pointCount,
     })),
   });
 });

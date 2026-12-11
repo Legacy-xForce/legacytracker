@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
 import CalendarCard from './CalendarCard.vue';
+import StopCard from './StopCard.vue';
 import TripCard from './TripCard.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import Icon from '../ui/Icon.vue';
@@ -8,9 +9,12 @@ import Spinner from '../ui/Spinner.vue';
 import type { HistorySession } from '../../api/history';
 import { formatClock, formatDistance, formatLongDay, formatTripDuration, plural } from '../../lib/format';
 import { addMonths } from '../../lib/dates';
-import { useHistoryStore } from '../../stores/history';
+import { timelineEntries, useHistoryStore } from '../../stores/history';
 
 const history = useHistoryStore();
+
+// The picked day as one timeline: trips to replay, stops in between.
+const entries = computed(() => timelineEntries(history.trips, history.stops));
 
 // What the open confirmation would erase: one trip, or the whole picked day.
 const pending = shallowRef<{ trip: HistorySession } | { day: Date } | null>(null);
@@ -119,15 +123,20 @@ const daySummary = computed(() => {
                         <p class="type-body-md mt-2.5">No trips on this day.</p>
                     </div>
                     <template v-else>
-                        <TripCard
-                            v-for="trip in history.trips"
-                            :key="trip.startAt"
-                            :session="trip"
-                            :playing="history.playing?.session.startAt === trip.startAt"
-                            :deletable="history.canDelete"
-                            @play="history.play(trip)"
-                            @delete="pending = { trip }"
-                        />
+                        <template
+                            v-for="entry in entries"
+                            :key="`${entry.kind}:${entry.kind === 'trip' ? entry.session.startAt : entry.stop.startAt}`"
+                        >
+                            <TripCard
+                                v-if="entry.kind === 'trip'"
+                                :session="entry.session"
+                                :playing="history.playing?.session.startAt === entry.session.startAt"
+                                :deletable="history.canDelete"
+                                @play="history.play(entry.session)"
+                                @delete="pending = { trip: entry.session }"
+                            />
+                            <StopCard v-else :stop="entry.stop" />
+                        </template>
                     </template>
                 </div>
             </section>
@@ -152,7 +161,7 @@ const daySummary = computed(() => {
                 </div>
                 <p class="type-body-md text-on-surface-variant mt-5 flex items-center justify-center gap-2">
                     <Icon name="touchApp" :size="18" />
-                    Pick a highlighted day to see its trips
+                    Pick a highlighted day to see its trips and stops
                 </p>
             </template>
         </div>

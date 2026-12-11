@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/formatters.dart';
 import '../../../core/widgets.dart';
 import '../../../data/models/location_session.dart';
+import '../../../data/models/location_stop.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/network/history_service.dart';
 import 'session_replay_screen.dart';
@@ -11,8 +12,9 @@ import '../../../core/tokens.dart';
 import '../../../core/palette.dart';
 import '../../../core/dialogs.dart';
 
-/// A user's trips: a month calendar marking the days with trips first, then
-/// the selected day's trips, each opening a replay.
+/// A user's location history: a month calendar marking the days with trips
+/// first, then the selected day's trips and the stops between them, each trip
+/// opening a replay.
 class LocationHistoryScreen extends StatefulWidget {
   const LocationHistoryScreen({
     super.key,
@@ -46,7 +48,11 @@ class _LocationHistoryScreenState extends State<LocationHistoryScreen> {
   // Month summaries (no points) drive the calendar; a day's full sessions
   // (with points, for street names and replay) load when it's picked.
   final Map<DateTime, Future<Map<int, _DaySummary>>> _months = {};
-  final Map<DateTime, Future<List<LocationSession>>> _days = {};
+  final Map<
+    DateTime,
+    Future<({List<LocationSession> sessions, List<LocationStop> stops})>
+  >
+  _days = {};
 
   @override
   void initState() {
@@ -84,10 +90,12 @@ class _LocationHistoryScreenState extends State<LocationHistoryScreen> {
     });
   }
 
-  Future<List<LocationSession>> _sessionsFor(DateTime day) {
+  Future<({List<LocationSession> sessions, List<LocationStop> stops})> _dayFor(
+    DateTime day,
+  ) {
     return _days.putIfAbsent(
       day,
-      () => _historyService.fetchHistory(
+      () => _historyService.fetchHistoryWithStops(
         widget.accessToken,
         userId: widget.user.id,
         from: day,
@@ -185,7 +193,7 @@ class _LocationHistoryScreenState extends State<LocationHistoryScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Trip history'),
+            const Text('Location history'),
             Text(
               widget.user.name,
               style: theme.textTheme.bodySmall?.copyWith(
@@ -235,7 +243,7 @@ class _LocationHistoryScreenState extends State<LocationHistoryScreen> {
                 _DayTrips(
                   day: selected,
                   summary: days[selected.day],
-                  sessions: _sessionsFor(selected),
+                  history: _dayFor(selected),
                   user: widget.user,
                   onDeleteDay: widget.canDelete && !_deleting
                       ? () => _deleteDay(selected, days[selected.day]!.trips)
@@ -577,7 +585,7 @@ class _MonthOverview extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(
-              'Pick a highlighted day to see its trips',
+              'Pick a highlighted day to see its trips and stops',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -629,7 +637,7 @@ class _DayTrips extends StatelessWidget {
   const _DayTrips({
     required this.day,
     required this.summary,
-    required this.sessions,
+    required this.history,
     required this.user,
     this.onDeleteDay,
     this.onDeleteTrip,
@@ -637,7 +645,8 @@ class _DayTrips extends StatelessWidget {
 
   final DateTime day;
   final _DaySummary? summary;
-  final Future<List<LocationSession>> sessions;
+  final Future<({List<LocationSession> sessions, List<LocationStop> stops})>
+  history;
   final UserProfile user;
 
   /// Null when these aren't your trips (or a deletion is already running).
@@ -685,8 +694,10 @@ class _DayTrips extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 14),
-        FutureBuilder<List<LocationSession>>(
-          future: sessions,
+        FutureBuilder<
+          ({List<LocationSession> sessions, List<LocationStop> stops})
+        >(
+          future: history,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Padding(
@@ -700,36 +711,56 @@ class _DayTrips extends StatelessWidget {
                 text: 'Couldn\'t load this day\'s trips.',
               );
             }
-            final trips = snapshot.data ?? const [];
+            final trips = snapshot.data?.sessions ?? const [];
+            final stops = snapshot.data?.stops ?? const [];
             if (trips.isEmpty) {
               return const MessageState(
                 icon: Icons.event_busy_rounded,
                 text: 'No trips on this day.',
               );
             }
-            return Column(
-              children: [
-                for (final trip in trips)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _TripCard(
-                      session: trip,
-                      onDelete: onDeleteTrip == null
-                          ? null
-                          : () => onDeleteTrip!(trip),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => SessionReplayScreen(
-                            session: trip,
-                            userId: user.id,
-                            userName: user.name,
-                          ),
+            // One timeline: each trip, then the stop that follows it when
+            // the server reported one between it and the next trip.
+            final entries = <Widget>[];
+            var nextStop = 0;
+            for (var i = 0; i < trips.length; i++) {
+              final trip = trips[i];
+              entries.add(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _TripCard(
+                    session: trip,
+                    onDelete: onDeleteTrip == null
+                        ? null
+                        : () => onDeleteTrip!(trip),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SessionReplayScreen(
+                          session: trip,
+                          userId: user.id,
+                          userName: user.name,
                         ),
                       ),
                     ),
                   ),
-              ],
-            );
+                ),
+              );
+              final following = i + 1 < trips.length ? trips[i + 1] : null;
+              if (following != null && nextStop < stops.length) {
+                final stop = stops[nextStop];
+                if (!stop.startAt.isBefore(trip.endAt) &&
+                    !stop.startAt.isAfter(following.startAt)) {
+                  entries.add(
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _StopCard(stop: stop),
+                    ),
+                  );
+                  nextStop++;
+                }
+              }
+            }
+            return Column(children: entries);
           },
         ),
       ],
@@ -865,6 +896,66 @@ class _TripCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One stay between trips: where they were, and from when to when.
+class _StopCard extends StatelessWidget {
+  const _StopCard({required this.stop});
+
+  final LocationStop stop;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.surfaceContainer,
+      borderRadius: AppShape.md,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.place_outlined,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  LocationStreetLabel(
+                    location: stop.point,
+                    maxLines: 1,
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${formatClock(stop.startAt)}–${formatClock(stop.endAt)} · '
+                    '${formatTripDuration(stop.duration)}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
