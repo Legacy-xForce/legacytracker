@@ -128,6 +128,14 @@ reason, app on screen) for the last 7 days. The activity log screen shows it and
 includes it when copied, so battery reports from different phones compare.
 Neither engine sends fixes to Flutter while the app is hidden.
 
+"App on screen" comes from Flutter's lifecycle (`setAppVisible`). On iOS the
+engine also checks it against UIKit: it treats the app as hidden as soon as
+`didEnterBackground` fires and ignores a "visible" report while
+`applicationState` is `.background`. Without that check, a `paused` that
+never reached the engine (Flutter started for a background launch, or a race
+with `startTracking`) left GPS on in the background for hours (#266). Each
+change is logged under `lifecycle`.
+
 ## Uploading and offline
 
 - Points go into SQLite (WAL) the moment they're recorded; a row is deleted

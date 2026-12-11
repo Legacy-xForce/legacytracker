@@ -154,11 +154,21 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
 
   // Whether TrackingScreen currently has its Map tab selected, and whether
   // the app itself is in the foreground — combined, these decide whether the
-  // live map is actually visible to the user right now. Both default to true
-  // to match the app's initial state (Map is the landing tab, app opens
-  // foregrounded).
+  // live map is actually visible to the user right now. The Map tab is the
+  // landing tab. The app is foregrounded unless the lifecycle already says
+  // otherwise: iOS can start Flutter for a background launch, where no
+  // `paused` ever follows to correct a default of true.
   bool _isMapTabSelected = true;
-  bool _isAppForeground = true;
+  bool _isAppForeground = _startsInForeground(
+    WidgetsBinding.instance.lifecycleState,
+  );
+
+  static bool _startsInForeground(AppLifecycleState? state) => switch (state) {
+    AppLifecycleState.hidden ||
+    AppLifecycleState.paused ||
+    AppLifecycleState.detached => false,
+    _ => true,
+  };
 
   void _setAppForeground(bool foreground) {
     if (foreground) {
@@ -168,8 +178,11 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _isAppForeground = foreground;
     _syncMapActive();
-    if (!isTracking) return;
+    // Always, even while startTracking is still running: it may already have
+    // told the engine `true`, and skipping this `false` left GPS on (#266).
+    // While tracking is off the engine only remembers it.
     unawaited(TrackingEngine.setAppVisible(foreground));
+    if (!isTracking) return;
     if (foreground) {
       _startBatteryMonitoring();
       unawaited(refreshStatus());

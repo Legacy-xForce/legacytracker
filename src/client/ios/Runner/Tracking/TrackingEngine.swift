@@ -128,7 +128,9 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
     var listener: (([String: Any]) -> Void)?
 
     private var bootstrapped = false
+    /// Whether the app is on screen; see `updateVisibility`.
     private var appVisible = false
+    private var flutterVisible = false
     private var session: Session?
     private var gpsRunning = false
     private var foregroundPing: ForegroundPing?
@@ -175,6 +177,15 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
             }
         }
         pathMonitor.start(queue: DispatchQueue.global(qos: .utility))
+
+        // Visibility from iOS itself, so a lost or stale report from Flutter cannot keep GPS on.
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.updateVisibility("entered background")
+        }
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.updateVisibility("became active")
+        }
 
         if launchOptions?[.location] != nil {
             log("lifecycle", "Relaunched by iOS for a location event")
@@ -263,10 +274,24 @@ final class TrackingEngine: NSObject, CLLocationManagerDelegate {
         }
     }
 
+    /// Flutter's last report: true from `resumed` until `paused`.
     func setAppVisible(_ visible: Bool) {
+        flutterVisible = visible
+        if visible && UIApplication.shared.applicationState == .background {
+            // A Flutter engine iOS started for a background launch, or a report that arrived late.
+            log("lifecycle", "Flutter reported the app on screen while iOS has it in the background — ignored")
+        }
+        updateVisibility("Flutter")
+    }
+
+    /// The app counts as on screen only while Flutter says so and iOS agrees. Trusting Flutter
+    /// alone kept GPS running for hours in the background whenever its `paused` never reached us.
+    private func updateVisibility(_ cause: String) {
+        let visible = flutterVisible && UIApplication.shared.applicationState != .background
         guard appVisible != visible else { return }
         appVisible = visible
         guard state.mode != .off else { return }
+        log("lifecycle", visible ? "App on screen (\(cause))" : "App hidden (\(cause))")
         if visible && state.mode == .stationary {
             foregroundPing = ForegroundPing(reason: "app opened")
         }
