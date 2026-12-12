@@ -55,9 +55,17 @@ export class VueMarker<P extends object> {
         this.element.style.zIndex = `${z}`;
     }
 
-    /** Listens on the marker element, so clicks on its clickable children bubble here. */
+    /**
+     * Listens on the marker element, so clicks on its clickable children bubble here. The click is
+     * stopped on its way up: a marker click is also a map click (Mapbox listens on the container
+     * the markers sit in), so without this whatever layer is under the marker — a checkpoint
+     * circle, say — takes the click too, and wins, because its handler runs after this one.
+     */
     onClick(handler: (event: MouseEvent) => void): void {
-        this.element.addEventListener('click', handler);
+        this.element.addEventListener('click', (event) => {
+            event.stopPropagation();
+            handler(event);
+        });
     }
 
     /**

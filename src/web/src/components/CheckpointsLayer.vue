@@ -35,6 +35,11 @@ function updateLabels() {
 
 // A circle is as clickable as its name: either one opens the place.
 function onCircleClick(event: MapMouseEvent) {
+    // A marker over the circle (a person, an event) takes its own click: people draw over places
+    // (Z_INDEX above), and the circle must not take the click back from under them. Markers stop
+    // their clicks reaching the map (see VueMarker.onClick); this covers any that reach it anyway.
+    const target = event.originalEvent.target;
+    if (target instanceof Element && target.closest('.lt-marker')) return;
     const feature = event.features?.[0] as { properties?: { id?: unknown } | null } | undefined;
     const id = feature?.properties?.id;
     if (typeof id === 'string') emit('select', id);

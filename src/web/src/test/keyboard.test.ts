@@ -155,6 +155,27 @@ describe('VueMarker', () => {
         // Renaming must not stack a second key handler.
         expect(clicks).toBe(2);
     });
+
+    it('keeps a click from reaching the map under the marker', () => {
+        const marker = new VueMarker(
+            { lat: 0, lng: 0 },
+            defineComponent({ render: () => h('span', { class: 'lt-hit' }) }),
+            {},
+            [10, 10],
+            [5, 5]
+        );
+        let clicks = 0;
+        marker.onClick(() => clicks++);
+        const around = document.createElement('div');
+        around.appendChild(marker.element);
+        document.body.appendChild(around);
+        let reachedMap = 0;
+        around.addEventListener('click', () => reachedMap++);
+
+        document.querySelector('.lt-hit')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(clicks).toBe(1);
+        expect(reachedMap).toBe(0);
+    });
 });
 
 describe('PopoverMenu focus', () => {

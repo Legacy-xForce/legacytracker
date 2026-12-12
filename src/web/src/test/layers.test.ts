@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
-import { h } from 'vue';
+import type { Map as MapboxMap } from 'mapbox-gl';
+import { defineComponent, h, type ShallowRef } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import CheckpointsLayer from '../components/CheckpointsLayer.vue';
@@ -8,6 +9,8 @@ import PeersMap from '../components/PeersMap.vue';
 import PlaceDraftLayer from '../components/places/PlaceDraftLayer.vue';
 import ReplayLayer from '../components/ReplayLayer.vue';
 import { parseEvent } from '../lib/events';
+import { useMap } from '../lib/mapContext';
+import type { Peer } from '../lib/peers';
 import { ReplayTrack, type ReplayPoint } from '../lib/replay';
 
 beforeAll(() => {
@@ -69,6 +72,78 @@ describe('map overlays', () => {
         const chip = document.querySelector<HTMLButtonElement>('.checkpoint-label button.lt-hit');
         expect(chip).not.toBeNull();
         chip!.click();
+        expect(picked).toEqual(['home']);
+        wrapper.unmount();
+    });
+
+    it('lets a person standing on a saved place take the click, not the place under them', async () => {
+        const injected: ShallowRef<MapboxMap | null>[] = [];
+        const grabber = defineComponent({
+            setup() {
+                injected.push(useMap());
+                return () => null;
+            }
+        });
+        const picked: string[] = [];
+        const ada: Peer = {
+            id: 'a',
+            name: 'Ada',
+            sharing: true,
+            latitude: 45,
+            longitude: 9,
+            speed: 0,
+            heading: null,
+            recordedAt: Date.now(),
+            hereSince: null,
+            lastSeenAt: Date.now(),
+            batteryLevel: null,
+            isCharging: null,
+            appVersion: null,
+            trackingIssues: []
+        };
+        const wrapper = mount(PeersMap, {
+            attachTo: document.body,
+            props: { peers: [ada], selfId: '', selectedId: null, now: Date.now() },
+            slots: {
+                default: () => [
+                    h(grabber),
+                    h(CheckpointsLayer, {
+                        checkpoints: [
+                            {
+                                id: 'home',
+                                name: 'Home',
+                                emoji: '',
+                                latitude: 45,
+                                longitude: 9,
+                                radius: 100,
+                                canEdit: true
+                            }
+                        ],
+                        onSelect: (id: string) => picked.push(id)
+                    })
+                ]
+            }
+        });
+        await wrapper.vm.$nextTick();
+        const ring = document.querySelector<HTMLElement>('.peer-marker__ring');
+        expect(ring).not.toBeNull();
+
+        // Mapbox listens for clicks on the container the markers sit in, so whatever is under the
+        // person hears the same click unless the marker stops it on the way up.
+        let reachedMap = 0;
+        document.querySelector('.mapboxgl-map')!.addEventListener('click', () => reachedMap++);
+        const click = new MouseEvent('click', { bubbles: true });
+        ring!.dispatchEvent(click);
+        expect(wrapper.emitted('select')?.[0]).toEqual(['a']);
+        expect(reachedMap).toBe(0);
+
+        // Even if a marker click somehow reaches the circle handler, it is the marker's click.
+        const map = injected[0].value as unknown as { fire(type: string, ...args: unknown[]): void };
+        const circle = { features: [{ properties: { id: 'home' } }] };
+        map.fire('click@lt-checkpoints-fill', { ...circle, originalEvent: click });
+        expect(picked).toEqual([]);
+        // A click on the bare circle still opens the place.
+        map.fire('click@lt-checkpoints-fill', { ...circle, originalEvent: new MouseEvent('click') });
         expect(picked).toEqual(['home']);
         wrapper.unmount();
     });
