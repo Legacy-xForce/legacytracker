@@ -156,14 +156,17 @@ class _AppUpdatesCardState extends State<AppUpdatesCard>
                   const SizedBox(width: 14),
                   Expanded(
                     child: Text(
-                      status.installPermission
+                      // Pre-Android 12 the version always asks, whatever is
+                      // allowed; only Android 12+ turns the grant into
+                      // silent installs, so only there is it worth asking.
+                      status.installPermission || !status.supportsSilentInstall
                           ? 'This Android version asks you to confirm each update.'
                           : 'Allow Legacy Tracker to install apps so updates '
                                 'install by themselves.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
-                  if (!status.installPermission)
+                  if (!status.installPermission && status.supportsSilentInstall)
                     TextButton(
                       onPressed: AppUpdater.openInstallSettings,
                       child: const Text('Allow'),

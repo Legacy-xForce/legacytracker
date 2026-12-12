@@ -389,6 +389,11 @@ class AppUpdater private constructor(context: Context) {
             "progress" to progress,
             "installPermission" to canRequestInstalls(),
             "silentInstall" to canInstallSilently(),
+            // Whether this Android version can install silently once the
+            // permission above is granted (Android 12+). Dart uses it to
+            // tell "ask for the one-time grant" from "this version always
+            // needs a confirmation tap".
+            "supportsSilentInstall" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
             "automatic" to automatic,
             "lastCheckAt" to prefs.getLong(K_LAST_CHECK, 0L).takeIf { it > 0 },
             "lastError" to prefs.getString(K_LAST_ERROR, null),

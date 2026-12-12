@@ -18,6 +18,7 @@ void main() {
     bool downloaded = false,
     bool installPermission = true,
     bool silentInstall = true,
+    bool supportsSilentInstall = true,
     double? progress,
     String? lastError,
   }) => {
@@ -30,6 +31,7 @@ void main() {
     'progress': progress,
     'installPermission': installPermission,
     'silentInstall': silentInstall,
+    'supportsSilentInstall': supportsSilentInstall,
     'automatic': true,
     'lastCheckAt': DateTime.now().millisecondsSinceEpoch,
     'lastError': lastError,
@@ -108,6 +110,24 @@ void main() {
     await tester.tap(find.text('Allow'));
     await tester.pump();
     expect(calls, contains('openInstallSettings'));
+  });
+
+  testWidgets('before Android 12: no allow offer, the version always asks', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      status(
+        installPermission: false,
+        silentInstall: false,
+        supportsSilentInstall: false,
+      ),
+    );
+    expect(
+      find.text('This Android version asks you to confirm each update.'),
+      findsOneWidget,
+    );
+    expect(find.text('Allow'), findsNothing);
   });
 
   testWidgets('failed check: shows the error', (tester) async {

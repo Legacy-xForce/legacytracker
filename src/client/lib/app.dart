@@ -30,6 +30,7 @@ import 'src/features/tracking/sharing_provider.dart';
 import 'src/features/tracking/tracking_controller.dart';
 import 'src/features/tracking/tracking_screen.dart';
 import 'src/features/updates/app_updater.dart';
+import 'src/features/updates/auto_update_setup_gate.dart';
 import 'src/features/updates/update_channel.dart';
 import 'src/features/updates/update_required_gate.dart';
 import 'src/data/models/user_model.dart';
@@ -210,9 +211,13 @@ class App extends StatelessWidget {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (!auth.isAuthenticated) return const LoginScreen();
-    return AuthenticatedApp(
-      selfId: auth.profile?.id ?? '',
-      profile: auth.profile,
+    // Sign-in first, then the one-time auto-update setup: asking before the
+    // user can sign in would only bury the install fix behind a dialog.
+    return AutoUpdateSetupGate(
+      child: AuthenticatedApp(
+        selfId: auth.profile?.id ?? '',
+        profile: auth.profile,
+      ),
     );
   }
 }

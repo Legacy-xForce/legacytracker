@@ -118,6 +118,7 @@ class AppUpdateStatus {
     this.progress,
     this.installPermission = false,
     this.silentInstall = false,
+    this.supportsSilentInstall = false,
     this.automatic = true,
     this.lastCheckAt,
     this.lastError,
@@ -144,6 +145,7 @@ class AppUpdateStatus {
       progress: (map['progress'] as num?)?.toDouble(),
       installPermission: map['installPermission'] as bool? ?? false,
       silentInstall: map['silentInstall'] as bool? ?? false,
+      supportsSilentInstall: map['supportsSilentInstall'] as bool? ?? false,
       automatic: map['automatic'] as bool? ?? true,
       lastCheckAt: time('lastCheckAt'),
       lastError: map['lastError'] as String?,
@@ -176,6 +178,11 @@ class AppUpdateStatus {
   /// Updates install without any prompt (Android 12+ with [installPermission]).
   final bool silentInstall;
 
+  /// This Android version can install silently once [installPermission] is
+  /// granted (Android 12+). Before that, every update needs a confirmation tap
+  /// no matter what is allowed, so asking for the grant would change nothing.
+  final bool supportsSilentInstall;
+
   /// False in debug builds, which only update when asked.
   final bool automatic;
   final DateTime? lastCheckAt;
@@ -186,5 +193,10 @@ class AppUpdateStatus {
 
   bool get updateAvailable => availableVersionCode != null;
   bool get updateRequired => currentVersionCode < minSupportedCode;
+
+  /// The one-time grant is all that stands between this phone and silent
+  /// updates: the version supports them and the user has not allowed installs.
+  bool get needsSilentInstallSetup =>
+      supportsSilentInstall && !installPermission;
   bool get downloading => progress != null;
 }
