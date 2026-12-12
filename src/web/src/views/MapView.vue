@@ -45,6 +45,7 @@ import { useLeaderboardStore } from '../stores/leaderboard';
 import { usePeersStore } from '../stores/peers';
 import { useSessionStore } from '../stores/session';
 import { useSharingStore } from '../stores/sharing';
+import type { LeaderboardEntry } from '../api/leaderboard';
 
 const session = useSessionStore();
 const appearance = useAppearanceStore();
@@ -222,15 +223,27 @@ function showTravel() {
     leaderboard.open();
 }
 
+// Whether history was opened from travel, so back returns to the board instead of the people list.
+const historyFromTravel = ref(false);
+
 function openHistory() {
     if (!selected.value) return;
+    historyFromTravel.value = false;
     history.open(selected.value.id, selected.value.name, selected.value.id === selfId.value);
     view.value = 'history';
 }
 
+/** A ranked person's own trips, from their travel entry. */
+function openEntryHistory(entry: LeaderboardEntry) {
+    historyFromTravel.value = true;
+    history.open(entry.userId, entry.name, entry.userId === selfId.value);
+    view.value = 'history';
+    sheetExpanded.value = true;
+}
+
 function closeHistory() {
     history.close();
-    view.value = selected.value ? 'person' : groupIds.value ? 'group' : 'people';
+    view.value = historyFromTravel.value ? 'travel' : selected.value ? 'person' : groupIds.value ? 'group' : 'people';
 }
 
 function recenterOnSelf() {
@@ -611,7 +624,7 @@ watch(replaying, (isReplaying) => {
                 "
             >
                 <LocationHistory v-if="view === 'history'" />
-                <TravelLeaderboard v-else-if="view === 'travel'" :self-id="selfId" />
+                <TravelLeaderboard v-else-if="view === 'travel'" :self-id="selfId" @history="openEntryHistory" />
                 <PlacesPanel
                     v-else-if="view === 'places'"
                     :cursor="crosshair"

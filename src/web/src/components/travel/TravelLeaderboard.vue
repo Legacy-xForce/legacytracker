@@ -10,9 +10,12 @@ import { moveFocus } from '../../lib/focus';
 import { formatDistance, formatSpeed, formatTripDuration } from '../../lib/format';
 import { formatPeriod, fromDateInput, MAX_PERIOD_DAYS, toDateInput, type PeriodKind } from '../../lib/periods';
 import { addDays } from '../../lib/dates';
+import type { LeaderboardEntry } from '../../api/leaderboard';
 import { useLeaderboardStore } from '../../stores/leaderboard';
 
 defineProps<{ selfId: string }>();
+// Tapping an entry opens that person's history, like the app's leaderboard cards.
+const emit = defineEmits<{ history: [entry: LeaderboardEntry] }>();
 
 const board = useLeaderboardStore();
 
@@ -167,11 +170,20 @@ function onTabKey(event: KeyboardEvent) {
                     <li
                         v-for="entry in board.entries"
                         :key="entry.userId"
-                        class="bg-surface-container rounded-lg px-3 pt-3 pb-2.5"
+                        class="bg-surface-container relative rounded-lg px-3 pt-3 pb-2.5 transition hover:brightness-110"
                         :class="{ 'ring-primary/70 ring-[1.5px]': entry.userId === selfId }"
                         data-entry
                     >
-                        <div class="flex items-center gap-3">
+                        <!-- The whole card opens the person's history; the content lets clicks through to it. -->
+                        <button
+                            class="absolute inset-0 rounded-lg"
+                            :aria-label="
+                                entry.userId === selfId ? 'Your location history' : `${entry.name}'s location history`
+                            "
+                            data-history
+                            @click="emit('history', entry)"
+                        />
+                        <div class="pointer-events-none relative flex items-center gap-3">
                             <span
                                 class="type-label-lg flex size-7 shrink-0 items-center justify-center rounded-full font-bold tabular-nums"
                                 :class="
@@ -202,7 +214,9 @@ function onTabKey(event: KeyboardEvent) {
                                 {{ formatDistance(entry.distanceMeters) }}
                             </p>
                         </div>
-                        <div class="bg-surface-container-highest mt-3 h-1.5 overflow-hidden rounded-full">
+                        <div
+                            class="bg-surface-container-highest pointer-events-none relative mt-3 h-1.5 overflow-hidden rounded-full"
+                        >
                             <div
                                 class="bg-primary h-full rounded-full"
                                 :style="{
@@ -210,7 +224,10 @@ function onTabKey(event: KeyboardEvent) {
                                 }"
                             />
                         </div>
-                        <div v-if="entry.tripCount > 0" class="mt-2.5 flex flex-wrap gap-1.5">
+                        <div
+                            v-if="entry.tripCount > 0"
+                            class="pointer-events-none relative mt-2.5 flex flex-wrap gap-1.5"
+                        >
                             <span
                                 class="bg-surface-container-highest type-label-md flex items-center gap-[5px] rounded-full px-[9px] py-[5px]"
                             >

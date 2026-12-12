@@ -2,8 +2,16 @@ import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { parseLeaderboard } from '../api/leaderboard';
+import LocationHistory from '../components/history/LocationHistory.vue';
 import TravelLeaderboard from '../components/travel/TravelLeaderboard.vue';
+import MapView from '../views/MapView.vue';
+import { useCheckpointsStore } from '../stores/checkpoints';
+import { useEventsStore } from '../stores/events';
+import { useHistoryStore } from '../stores/history';
+import { usePeersStore } from '../stores/peers';
+import { useSharingStore } from '../stores/sharing';
 import {
     customPeriod,
     formatPeriod,
@@ -215,5 +223,61 @@ describe('leaderboard view', () => {
         await wrapper.get('[data-from]').trigger('change');
         expect(leaderboardCalls()).toHaveLength(before);
         expect(wrapper.get('[role="alert"]').text()).toContain('366 days');
+    });
+
+    it('offers every entry as a button opening that person history', async () => {
+        const board = useLeaderboardStore();
+        board.open();
+        const wrapper = mount(TravelLeaderboard, { props: { selfId: 'me' } });
+        await vi.waitFor(() => expect(wrapper.findAll('[data-entry]')).toHaveLength(2));
+
+        const [first, second] = wrapper.findAll('[data-history]');
+        expect(first.element.tagName).toBe('BUTTON');
+        await first.trigger('click');
+        expect(wrapper.emitted('history')?.[0]).toEqual([
+            expect.objectContaining({ userId: 'b', name: 'Bo', tripCount: 3 })
+        ]);
+
+        await second.trigger('click');
+        expect(wrapper.emitted('history')?.[1]).toEqual([
+            expect.objectContaining({ userId: 'me', name: 'ada', tripCount: 0 })
+        ]);
+    });
+
+    it('opens a ranked person history from travel and returns to travel', async () => {
+        // The map view's own stores, without the socket or the other panels loading for real.
+        vi.spyOn(usePeersStore(), 'start').mockImplementation(() => {});
+        vi.spyOn(usePeersStore(), 'stop').mockImplementation(() => {});
+        vi.spyOn(usePeersStore(), 'setMapActive').mockImplementation(() => {});
+        vi.spyOn(useCheckpointsStore(), 'load').mockResolvedValue();
+        vi.spyOn(useEventsStore(), 'refresh').mockResolvedValue();
+        vi.spyOn(useSharingStore(), 'load').mockResolvedValue();
+        const router = createRouter({
+            history: createMemoryHistory(),
+            routes: [{ path: '/', name: 'map', component: { template: '<div />' } }]
+        });
+        await router.push('/');
+        const wrapper = mount(MapView, { attachTo: document.body, global: { plugins: [router] } });
+
+        await wrapper.get('[data-view="travel"]').trigger('click');
+        await vi.waitFor(() => expect(wrapper.findAll('[data-entry]')).toHaveLength(2));
+
+        await wrapper.findAll('[data-history]')[0].trigger('click');
+        const history = useHistoryStore();
+        expect(history.userId).toBe('b');
+        expect(history.userName).toBe('Bo');
+        expect(history.canDelete).toBe(false);
+        expect(wrapper.findComponent(LocationHistory).exists()).toBe(true);
+
+        // Back from a travel entry returns to the board, and your own entry may be deleted.
+        await wrapper.get('button[aria-label="Back"]').trigger('click');
+        expect(history.userId).toBeNull();
+        expect(wrapper.findComponent(TravelLeaderboard).exists()).toBe(true);
+        expect(wrapper.findAll('[data-entry]')).toHaveLength(2);
+        await wrapper.findAll('[data-history]')[1].trigger('click');
+        expect(history.userId).toBe('me');
+        expect(history.canDelete).toBe(true);
+
+        wrapper.unmount();
     });
 });
