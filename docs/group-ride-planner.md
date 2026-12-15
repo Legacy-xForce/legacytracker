@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The client mock and a local-only home picker are done; the backend is not started. The Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`) is a mock with hard-coded sample data. This document plans the backend that replaces it and the client work needed to connect it.
+Status: in progress. The client mock, a local-only home picker and the server half of the home checkpoint are done; routing and the solver are not started. The Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`) is a mock with hard-coded sample data. This document plans the backend that replaces it and the client work needed to connect it.
 
 ## Goal
 
@@ -196,9 +196,9 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
   - [ ] `OSRM_URL` in the tracker server's environment
   - [ ] `docs/ride-planner.md` with the compose snippet and refresh procedure
 - [ ] **M2. Home and location resolution**
-  - [ ] `users.home_checkpoint_id` in `schema.sql` and `ensureBackendSchema()`
-  - [ ] `PUT /api/v1/profile/home`, `home_checkpoint_id` in `GET /api/v1/profile` and roster entries
-  - [ ] OpenAPI and README entries, server tests (deleted checkpoint, other user's checkpoint)
+  - [x] `users.home_checkpoint_id` in `schema.sql` and `ensureBackendSchema()`
+  - [x] `PUT /api/v1/profile/home`, `home_checkpoint_id` in `GET /api/v1/profile` and roster entries
+  - [x] OpenAPI and README entries, server tests (deleted checkpoint, other user's checkpoint)
   - [x] Flutter: "Home" row on the profile tab with a checkpoint picker (`home_checkpoint_card.dart`), stored on this device only
   - [ ] Flutter: `CheckpointsProvider` syncs the pick to the endpoint, one-time push of the local pick
   - [ ] `latestPositions()`, staleness rule, sharing rule (`services/ride-locations.ts`)
