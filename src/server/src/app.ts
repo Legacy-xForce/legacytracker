@@ -76,6 +76,11 @@ import {
   buildStops,
   type HistoryPoint,
 } from "./services/session-builder";
+import {
+  HOME_CHECKPOINT_SCHEMA,
+  parseHomeCheckpointInput,
+  setHomeCheckpoint,
+} from "./services/home-checkpoint";
 import { messageFor, redactedEntry, SharingRegistry } from "./services/sharing";
 import {
   verifyAccessToken,
@@ -892,6 +897,7 @@ async function ensureBackendSchema(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS checkpoints_location_gist_idx
        ON checkpoints USING GIST (location)`,
     );
+    await pool.query(HOME_CHECKPOINT_SCHEMA);
     await pool.query(
       `CREATE TABLE IF NOT EXISTS location_share_blocks (
          owner_id text NOT NULL REFERENCES users(id),
@@ -1287,6 +1293,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     is_charging: boolean | null;
     app_version: string | null;
     tracking_issues: string[] | null;
+    home_checkpoint_id: string | null;
     recorded_at: Date | null;
     latitude: number | null;
     longitude: number | null;
@@ -1294,7 +1301,8 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     heading: number | null;
   }>(
     `SELECT u.id, u.name, u.last_seen_at, u.battery_level, u.is_charging,
-            u.app_version, u.tracking_issues, l.recorded_at, l.latitude, l.longitude, l.speed, l.heading
+            u.app_version, u.tracking_issues, u.home_checkpoint_id,
+            l.recorded_at, l.latitude, l.longitude, l.speed, l.heading
      FROM users u
      LEFT JOIN LATERAL (
        SELECT recorded_at,
@@ -1324,7 +1332,11 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
   );
   return allUsers.rows.map((row) => {
     if (sharing.isHidden(row.id, viewerId)) {
-      return redactedEntry(row.id, lastKnownName.get(row.id) ?? row.name);
+      return redactedEntry(
+        row.id,
+        lastKnownName.get(row.id) ?? row.name,
+        row.home_checkpoint_id,
+      );
     }
     const memory = lastKnownLocation.get(row.id);
     const storedAt = row.recorded_at
@@ -1346,6 +1358,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
       is_charging: memory?.isCharging ?? row.is_charging,
       app_version: memory?.appVersion ?? row.app_version,
       tracking_issues: row.tracking_issues ?? [],
+      home_checkpoint_id: row.home_checkpoint_id,
       last_seen_at: row.last_seen_at
         ? new Date(row.last_seen_at).toISOString()
         : null,
@@ -1472,7 +1485,7 @@ app.get("/api/v1/profile", async (request, reply) => {
   await ensureUserExists(identity.userId, identity.displayName);
 
   const result = await pool.query(
-    "SELECT id, name, role FROM users WHERE id = $1",
+    "SELECT id, name, role, home_checkpoint_id FROM users WHERE id = $1",
     [identity.userId],
   );
 
@@ -1480,6 +1493,27 @@ app.get("/api/v1/profile", async (request, reply) => {
     return reply.code(404).send({ error: "User not found" });
   }
 
+  return reply.send(profileResponse(result.rows[0]));
+});
+
+// Picks (or clears) the caller's home from the shared checkpoints. Only the
+// caller's own row changes, so there is no ownership check to make.
+app.put("/api/v1/profile/home", async (request, reply) => {
+  const identity = await authenticate(request, reply);
+  if (!identity) return reply;
+  const input = parseHomeCheckpointInput(request.body);
+  if (!input.ok) {
+    return reply.code(400).send({ error: input.error });
+  }
+
+  await ensureUserExists(identity.userId, identity.displayName);
+  if (!(await setHomeCheckpoint(pool, identity.userId, input.checkpointId))) {
+    return reply.code(404).send({ error: "Checkpoint not found" });
+  }
+  const result = await pool.query(
+    "SELECT id, name, role, home_checkpoint_id FROM users WHERE id = $1",
+    [identity.userId],
+  );
   return reply.send(profileResponse(result.rows[0]));
 });
 
@@ -1684,11 +1718,13 @@ function profileResponse(user: {
   id: string;
   name: string;
   role: string | null;
+  home_checkpoint_id: string | null;
 }) {
   return {
     id: user.id,
     name: user.name,
     role: user.role ?? "user",
+    home_checkpoint_id: user.home_checkpoint_id ?? null,
   };
 }
 

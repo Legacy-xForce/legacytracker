@@ -49,10 +49,23 @@ export class SharingRegistry {
 /**
  * What a viewer receives about a user who isn't sharing with them: the user
  * stays in the roster, but nothing about where they are or how their phone is
- * doing — battery and last-seen would still reveal activity.
+ * doing — battery and last-seen would still reveal activity — apart from the
+ * checkpoint they picked as home.
  */
-export function redactedEntry(userId: string, username: string) {
-  return { user_id: userId, username, sharing: false };
+export function redactedEntry(
+  userId: string,
+  username: string,
+  homeCheckpointId: string | null = null,
+) {
+  // The home is a pick from the shared checkpoints, which everyone can see
+  // already, so hiding location does not hide it. The group ride planner needs
+  // it to offer a ride home to someone who is not sharing.
+  return {
+    user_id: userId,
+    username,
+    sharing: false,
+    home_checkpoint_id: homeCheckpointId,
+  };
 }
 
 /**

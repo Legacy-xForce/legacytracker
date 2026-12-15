@@ -48,6 +48,16 @@ test("a redacted entry carries no location or presence data", () => {
     user_id: "a",
     username: "Ann",
     sharing: false,
+    home_checkpoint_id: null,
+  });
+});
+
+test("a redacted entry still names the home checkpoint, which is public", () => {
+  assert.deepEqual(redactedEntry("a", "Ann", "cp-1"), {
+    user_id: "a",
+    username: "Ann",
+    sharing: false,
+    home_checkpoint_id: "cp-1",
   });
 });
 

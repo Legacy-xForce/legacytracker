@@ -165,9 +165,10 @@ precedence over `Authorization`.
 
 ### Profile
 
-| Method  | Path               | Description                        |
-|---------|--------------------|------------------------------------|
-| `GET`   | `/api/v1/profile`  | Fetch the current user's profile   |
+| Method  | Path                    | Description |
+|---------|-------------------------|-------------|
+| `GET`   | `/api/v1/profile`       | The current user's profile: `{ "id", "name", "role", "home_checkpoint_id" }`. |
+| `PUT`   | `/api/v1/profile/home`  | Body `{ "checkpoint_id": "<uuid>" \| null }` picks one of the shared checkpoints as your home, or clears it. Returns the profile. `400` on a missing key or a malformed id, `404` if no checkpoint has that id. Deleting the checkpoint clears the pick. Everyone can see it, also people you hide your location from: checkpoints are public, and the group ride planner needs it to plan a ride home. |
 
 ### Sharing
 
@@ -348,6 +349,12 @@ Tokens FCM reports as unregistered are pruned.
 
 The snapshot uses each user's newest point (in memory or the latest stored row),
 so it is complete right after a restart.
+
+Each entry also carries `home_checkpoint_id` (the checkpoint the user picked as
+home, or `null`). It is present on redacted entries too (`{ "user_id",
+"username", "sharing": false, "home_checkpoint_id" }`): hiding your location
+does not hide a pick from the public checkpoints. It is not part of live updates;
+it changes with the next snapshot.
 
 `here_since` is when the user arrived where they are now (the app's "Here
 for"): the start of the run of points within 100 m of each other with no trip

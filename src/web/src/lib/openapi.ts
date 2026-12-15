@@ -20,6 +20,7 @@ const rosterEntry = {
     is_charging: false,
     app_version: '1.9.2',
     tracking_issues: [],
+    home_checkpoint_id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1',
     last_seen_at: iso
 };
 
@@ -193,10 +194,62 @@ export const openApiDocument = {
                         content: {
                             'application/json': {
                                 schema: { $ref: '#/components/schemas/Profile' },
-                                example: { id: userId, name: 'alice', role: 'user' }
+                                example: {
+                                    id: userId,
+                                    name: 'alice',
+                                    role: 'user',
+                                    home_checkpoint_id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1'
+                                }
                             }
                         }
                     },
+                    ...commonErrors
+                }
+            }
+        },
+        '/api/v1/profile/home': {
+            put: {
+                tags: ['Profile'],
+                operationId: 'put-profile-home',
+                summary: 'Pick your home checkpoint',
+                description:
+                    'Chooses one of the shared checkpoints as your home, or clears it with `null`. Everyone can see the pick, including people you hide your location from: checkpoints are public, and the group ride planner needs it to plan a ride home. Deleting the checkpoint clears the pick. Only your own profile changes.',
+                security: tokenOrSession,
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                type: 'object',
+                                required: ['checkpoint_id'],
+                                properties: {
+                                    checkpoint_id: {
+                                        type: ['string', 'null'],
+                                        format: 'uuid',
+                                        description: 'A checkpoint id, or `null` to clear.'
+                                    }
+                                }
+                            },
+                            example: { checkpoint_id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1' }
+                        }
+                    }
+                },
+                responses: {
+                    '200': {
+                        description: 'The updated profile.',
+                        content: {
+                            'application/json': {
+                                schema: { $ref: '#/components/schemas/Profile' },
+                                example: {
+                                    id: userId,
+                                    name: 'alice',
+                                    role: 'user',
+                                    home_checkpoint_id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1'
+                                }
+                            }
+                        }
+                    },
+                    '404': { description: 'No checkpoint has that id.' },
                     ...commonErrors
                 }
             }
@@ -1348,11 +1401,16 @@ export const openApiDocument = {
             },
             Profile: {
                 type: 'object',
-                required: ['id', 'name', 'role'],
+                required: ['id', 'name', 'role', 'home_checkpoint_id'],
                 properties: {
                     id: { type: 'string', format: 'uuid' },
                     name: { type: 'string' },
-                    role: { type: 'string', enum: ['user', 'admin'] }
+                    role: { type: 'string', enum: ['user', 'admin'] },
+                    home_checkpoint_id: {
+                        type: ['string', 'null'],
+                        format: 'uuid',
+                        description: 'The checkpoint picked as home, or `null`.'
+                    }
                 }
             },
             RosterEntry: {
@@ -1388,6 +1446,12 @@ export const openApiDocument = {
                         type: 'array',
                         items: { type: 'string' },
                         description: 'Problems the phone reported, such as a missing permission.'
+                    },
+                    home_checkpoint_id: {
+                        type: ['string', 'null'],
+                        format: 'uuid',
+                        description:
+                            'The checkpoint they picked as home, or `null`. Present even when `sharing` is `false`: checkpoints are public.'
                     },
                     last_seen_at: { type: 'string', format: 'date-time' }
                 }
