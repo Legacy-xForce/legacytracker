@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The client mock, the home checkpoint (server field and endpoint, profile picker synced to it) are done; routing and the solver are not started. The Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`) is a mock with hard-coded sample data. This document plans the backend that replaces it and the client work needed to connect it.
+Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. Still open: running OSRM in production (M1, needs VPS access) and connecting the Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`, still a mock with hard-coded sample data) to the endpoint (M5).
 
 ## Goal
 
@@ -107,7 +107,7 @@ Algorithm (exact for 2–15 people, 1–4 cars):
 4. Run a Floyd–Warshall closure on the matrix first (at most about 50 nodes), so the triangle inequality holds on noisy road data and the bound stays sound.
 5. A deadline of about 15 ms returns the best incumbent with `optimal: false` and warning `solver_timeout`.
 
-Performance: the worst case (4 cars, 11 passengers) is about 4×10^6 raw assignments. The incumbent, the bound and the memoised costs should cut that to thousands of nodes. This is **not measured yet**: the sub-20 ms target is checked by a benchmark test in Milestone 3.
+Performance, measured (8 random groups each, default 15 ms budget, a laptop): up to 4 cars of 4 seats with 11 riders solves **optimally in at most about 12 ms**; 3 cars of 5 seats with 12 riders, 6 cars with 9 riders and 4 cars of 6 seats with 10 riders hit the budget on some groups and return the best plan found (`optimal: false`, `solver_timeout`), in at most about 30 ms. The "under 20 ms" target therefore holds for realistic groups (cars of at most 4 seats), not for every conceivable one. A regression test (`speed` in `test/ride-solver.test.ts`) fails if it ever falls back to brute-force behaviour. Through the real endpoint a cold plan takes about 25 ms with OSRM (matrix and route calls included) and about 6 ms once the matrix is cached.
 
 ### 4. API: `POST /api/v1/rides/optimize`
 
@@ -116,7 +116,9 @@ Stateless. Uses `authenticate()` with default options. Add it to the read-token 
 ```ts
 type LocationSpec =
   | { source: "live" }                 // resolved on the server, client coordinates are never trusted
-  | { source: "home" }
+  | { source: "home" }                 // the checkpoint the person picked as home
+  | { source: "place" }                // the trip's place
+  | { source: "checkpoint"; checkpoint_id: string }
   | { source: "custom"; latitude: number; longitude: number; label?: string };
 
 interface OptimizeRequest {
@@ -131,7 +133,7 @@ interface OptimizeRequest {
   participants: {                      // at most 15
     user_id: string;
     role: "driver" | "passenger";
-    passenger_seats?: number;          // drivers only, 0–7 (seats excluding the driver)
+    passenger_seats?: number;          // drivers only, required, 0–8 (seats excluding the driver)
     driver_required?: boolean;
     preferred_driver_id?: string | null; // pin; null or omitted = solver chooses
     origin?: LocationSpec;             // default: live for to_place, the place for from_place
@@ -154,7 +156,8 @@ interface Stop {
   type: "start" | "pickup" | "dropoff" | "destination";
   user_id: string | null; label: string; latitude: number; longitude: number;
   eta: string; leg_duration_s: number; detour_delta_s: number;
-  location_source: "live" | "home" | "custom" | "place"; fix_age_s: number | null;
+  location_source: "live" | "home" | "custom" | "checkpoint" | "place"; fix_age_s: number | null;
+  passenger_ids?: string[];            // `destination` only: riders who get out where the route ends
 }
 interface CarRoute {
   driver_id: string; seats_used: number; seats_total: number;
@@ -162,16 +165,26 @@ interface CarRoute {
   polyline: string; polyline_precision: 6; google_maps_url: string; stops: Stop[];
 }
 interface OptimizeResponse {
-  mode: string; objective_value: number; optimal: boolean; routing: "osrm" | "estimate";
-  routes: CarRoute[]; unassigned: string[];
+  direction: "to_place" | "from_place"; mode: string; depart_at: string;
+  place: { label: string; latitude: number; longitude: number };
+  objective_value: number; optimal: boolean; routing: "osrm" | "estimate";
+  routes: CarRoute[];                  // only the cars that are on the road
   warnings: { code: WarningCode; user_id?: string; message: string }[];
 }
-type WarningCode = "insufficient_seats" | "stale_gps_location" | "not_sharing" | "no_home_set"
-  | "routing_estimated" | "unroutable_location" | "pin_infeasible" | "solver_timeout"
-  | "maps_url_truncated";
+// Warnings on a 200: the plan is usable, but look at it.
+type WarningCode = "stale_gps_location" | "routing_estimated" | "unroutable_location"
+  | "solver_timeout" | "maps_url_truncated";
 ```
 
-Status codes: 400 validation (more than 15 people, bad seats, unknown pin), 404 unknown user, 422 no feasible assignment (warnings explain why), 403 `not_sharing`, 200 with warnings for degraded results.
+Status codes (what was built; refusals are errors, not warnings, because there is no plan to show):
+
+- **200** with `warnings` for a degraded plan.
+- **400** validation: more than 15 people or 6 drivers, no driver, bad seats, a pin on a non-driver, malformed locations, `depart_at` more than 14 days ahead.
+- **403** `{ "error": "not_sharing", "user_ids": [...] }`: someone's live position was asked for and they hide it from the caller.
+- **404** an unknown participant (`user_ids`) or an unknown place checkpoint.
+- **422** `{ "error": "unresolvable_location", "problems": [{ "user_id", "field": "origin" | "destination", "reason": "no_home_set" | "no_live_location" | "unknown_checkpoint" }] }`, or `{ "error": "no_feasible_plan", "warnings": [{ "code": "insufficient_seats" | "pin_infeasible", "message" }] }`.
+
+Stops, as built: a rider's `detour_delta_s` is the same number on their pickup and their dropoff (the car's extra time because of that rider), so do not add the two. Riders who get out where the driver's route ends are not separate `dropoff` stops; they are listed in `passenger_ids` of the `destination` stop. A driver who is left out rides as a passenger and has no route of their own.
 
 Google Maps link: `https://www.google.com/maps/dir/?api=1&origin=…&destination=…&waypoints=a%7Cb&travelmode=driving`. Google documents a cap on waypoints per URL (about 9; verify when implementing). Excess waypoints are dropped with `maps_url_truncated`.
 
@@ -179,8 +192,9 @@ Live positions: a new `latestPositions(userIds)` helper is extracted from `build
 
 Staleness and sharing:
 
-- A live fix is stale when `max(recorded_at, last_seen_at)` is older than 15 minutes (`LIVE_FIX_MAX_AGE_MS`, env-tunable). It is used with warning `stale_gps_location`. Past a hard cutoff the planner falls back to home when set.
-- A participant (other than the caller) with `sharing.isHidden(p, caller)` cannot be used with `source: "live"`: warning or 403 `not_sharing`. They can still be planned with `home` or a custom pin.
+- A live fix is stale when `max(recorded_at, last_seen_at)` is older than 15 minutes (`LIVE_FIX_MAX_AGE_MS`). It is used with warning `stale_gps_location`. Past six hours, or with no fix at all, the planner falls back to the person's home when they have one, and otherwise answers 422 `no_live_location`. A phone that is stationary reports no GPS, so a recent heartbeat keeps an old position fresh.
+- A participant (other than the caller) with `sharing.isHidden(p, caller)` cannot be used with `source: "live"`: 403 `not_sharing`. Their home is a public checkpoint and is **not** hidden, so they can still be planned with `home`, a checkpoint or a custom pin.
+- `refresh_stale: true` first asks the stale phones (never those who hide from the caller, and only ones with a registered device) for a fresh position through `LocationRefreshCoordinator`, then plans with whatever arrived.
 
 Abuse limits: at most 15 participants, one in-flight solve per user (`KeyedQueue` in `services/concurrency.ts`), and the matrix cache limits OSRM load.
 
@@ -193,20 +207,20 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
 - [ ] **M1. Infrastructure** (needs VPS access)
   - [ ] OSRM prep job and service in the `~/legacy` compose project, no published port
   - [ ] `OSRM_URL` in the tracker server's environment
-  - [ ] `docs/ride-planner.md` with the compose snippet and refresh procedure
-- [ ] **M2. Home and location resolution**
+  - [x] `docs/ride-planner.md` with the compose snippet, refresh procedure and measured sizes (prep took 2 min with a 3.7 GB RAM peak, the service uses about 670 MB; verified locally in Docker on the real centro extract)
+- [x] **M2. Home and location resolution**
   - [x] `users.home_checkpoint_id` in `schema.sql` and `ensureBackendSchema()`
   - [x] `PUT /api/v1/profile/home`, `home_checkpoint_id` in `GET /api/v1/profile` and roster entries
   - [x] OpenAPI and README entries, server tests (deleted checkpoint, other user's checkpoint)
   - [x] Flutter: "Home" row on the profile tab with a checkpoint picker (`home_checkpoint_card.dart`)
   - [x] Flutter: `CheckpointsProvider` loads and saves the pick through the profile endpoints
-  - [ ] `latestPositions()`, staleness rule, sharing rule (`services/ride-locations.ts`)
-- [ ] **M3. Solver and routing client**
-  - [ ] `services/routing/*` (OSRM, estimate, fallback, cache)
-  - [ ] `services/ride-solver.ts`, with the benchmark
-- [ ] **M4. API**
-  - [ ] `POST /api/v1/rides/optimize` in `app.ts`, read-token allow-list
-  - [ ] OpenAPI, README, Google Maps URL builder
+  - [x] `latestPositions()`, staleness rule, sharing rule (`services/ride-locations.ts`), SQL verified on a real PostGIS
+- [x] **M3. Solver and routing client**
+  - [x] `services/routing/*` (OSRM, estimate, fallback, circuit breaker, cache)
+  - [x] `services/ride-solver.ts`, exact (brute-force oracle), with the speed test and measured numbers
+- [x] **M4. API** (code complete; do not merge to `main` before OSRM runs in production, see above)
+  - [x] `POST /api/v1/rides/optimize` in `app.ts`, read-token allow-list
+  - [x] OpenAPI, README, Google Maps URL builder
   - [ ] (optional) plans endpoints
 - [ ] **M5. Client**
   - [x] Planner mock screen (`ride_planner_screen.dart`): seat stepper, car and drop-off pickers, add passenger or driver, opened from the Travel tab ("Plan Group Ride"), sample data, 9 widget tests
@@ -227,19 +241,22 @@ Solver unit tests (`test/ride-solver.test.ts`, synthetic matrices, no network):
 - Return trip: same-place pickups cost zero and each driver ends at their own home.
 - One car beats two in `fastest_total`, while `balanced_detours` splits to cut the longest ride.
 - A brute-force oracle on random instances of up to 6 people proves exactness.
-- Worst-case benchmark (4 cars, 11 passengers) asserting the time budget and recording the real number.
+- Speed (4 cars of 4 seats, 11 riders, solved exactly within the budget; an oversized group still answers quickly). Numbers are in the Performance paragraph above.
 
 Other tests:
 
 - Location resolution: stale versus heartbeat fixes, sharing blocks, missing home, deleted home checkpoint.
-- A fake OSRM on `node:http`: `/table`, `/route`, a `null` pair, timeouts, the breaker and the cache.
-- Route-level tests with PGlite for auth, scope and 403 paths.
-- Optional CI job against a real OSRM on a tiny extract, outside the default `npm test`.
+- `test/routing.test.ts`: polyline, estimate, the OSRM client against a fake `osrm-routed` on `node:http` (`/table`, `/route`, a `null` pair, bad shapes, timeouts), the fallback, the circuit breaker and the cache.
+- `test/ride-planner.test.ts`, `ride-request.test.ts`, `maps-url.test.ts`, `ride-locations.test.ts`: planning both directions, sharing, homes, warnings, refresh, validation.
+- `test/ride-locations.db.test.ts`: the SQL loaders on a real PostGIS, skipped unless `RIDE_TEST_DATABASE_URL` is set.
+- `test/routing-osrm.integration.test.ts`: a real `osrm-routed` and whole plans on real roads, skipped unless `OSRM_TEST_URL` is set.
+- Done by hand: the real server over HTTP on a throwaway PostGIS and a local OSRM, with read and write API tokens: 401 without credentials; 200 for both directions; 403 `not_sharing` after the person hid their location through `PUT /api/v1/sharing/:viewerId`, while their home still planned; 422 for a missing home or position; 400 and 404 cases; a read token refused on `PUT /api/v1/profile/home`; all requests in `api_token_requests`.
+- Not done: an optional CI job against a real OSRM on a tiny extract.
 - End to end with the emulator: use a throwaway PostGIS and `FIREBASE_SERVICE_ACCOUNT_JSON=''`, per CLAUDE.md, so no live pushes are sent.
 
 ## Open points
 
-- Confirm the centro extract covers every region the group drives to, and that the VPS has the RAM.
+- Confirm the centro extract covers every region the group drives to, and that the VPS can spare about 4 GB of RAM for the prep job (the service itself needs about 700 MB). A trip outside the extract is estimated and warned about, not refused.
 - Left-out driver on a return trip: the default `driver_required: true` is a proposal.
 - Plans, sharing and notifications (phase 2) are undecided.
 - Guests (people without an account) are not supported; the roster is real users only. A guest would need a custom pin and a name.

@@ -629,3 +629,68 @@ describe("the time budget", () => {
     );
   });
 });
+
+describe("speed", () => {
+  // Real wall-clock time with the default budget. The ceilings are about ten
+  // times what a laptop needs, so a slow CI machine does not make them flaky,
+  // but an accidental return to brute force (seconds) still fails.
+  function group(drivers: number, seats: number, riders: number, seed: number) {
+    const random = mulberry32(seed);
+    const n = drivers + riders + 1;
+    const points: Point[] = Array.from({ length: n }, () => [
+      random() * 80_000,
+      random() * 80_000,
+    ]);
+    const durations = matrixOf(points).map((row) => row.map((m) => m / 12));
+    const people: SolverPerson[] = [];
+    for (let i = 0; i < drivers; i++)
+      people.push(driver(`d${i}`, i, n - 1, seats));
+    for (let i = 0; i < riders; i++)
+      people.push(person(`p${i}`, drivers + i, n - 1));
+    return { people, durations };
+  }
+
+  for (const mode of ["fastest_total", "balanced_detours"] as const) {
+    it(`${mode}: 4 cars of 4 seats and 11 riders is solved exactly within the budget`, () => {
+      for (let seed = 1; seed <= 4; seed++) {
+        const { people, durations } = group(4, 4, 11, seed);
+        const started = performance.now();
+        const result = ok(
+          solveRides({
+            people,
+            durations,
+            dwellS: 60,
+            mode,
+            alpha: 0.6,
+            budgetMs: 15,
+          }),
+        );
+        const took = performance.now() - started;
+        assert.equal(result.optimal, true, `seed ${seed} ran out of time`);
+        assert.ok(took < 150, `seed ${seed} took ${took.toFixed(0)} ms`);
+      }
+    });
+
+    it(`${mode}: an oversized group still answers quickly, if not provably best`, () => {
+      const { people, durations } = group(4, 6, 10, 1);
+      const started = performance.now();
+      const result = ok(
+        solveRides({
+          people,
+          durations,
+          dwellS: 60,
+          mode,
+          alpha: 0.6,
+          budgetMs: 15,
+        }),
+      );
+      assert.ok(performance.now() - started < 300);
+      // All 14 people are placed: a car's driver plus its passengers, where a
+      // driver who was left out counts as a passenger.
+      assert.equal(
+        result.cars.reduce((n, c) => n + 1 + c.passengers.length, 0),
+        14,
+      );
+    });
+  }
+});
