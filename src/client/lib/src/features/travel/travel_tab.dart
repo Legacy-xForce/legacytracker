@@ -8,6 +8,7 @@ import '../../data/models/user_model.dart';
 import '../../data/network/leaderboard_service.dart';
 import '../tracking/widgets/location_history_screen.dart';
 import '../tracking/widgets/user_avatar.dart';
+import 'ride_planner_screen.dart';
 import '../../core/tokens.dart';
 import '../../core/palette.dart';
 
@@ -140,6 +141,12 @@ class _TravelTabState extends State<TravelTab> {
     _load(Period.containing(kind, DateTime.now()));
   }
 
+  void _openRidePlanner() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const RidePlannerScreen()));
+  }
+
   /// A ranked person's own trips: the same history screen the map drawer opens.
   void _openHistory(LeaderboardEntry entry) {
     final accessToken = widget.getAccessToken();
@@ -175,11 +182,35 @@ class _TravelTabState extends State<TravelTab> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
-            Text(
-              'Travel',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Travel',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.tonalIcon(
+                  onPressed: _openRidePlanner,
+                  // Compact pill so it sits beside the page title.
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: const StadiumBorder(),
+                    textStyle: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.directions_car_filled_rounded,
+                    size: 18,
+                  ),
+                  label: const Text('Plan Group Ride'),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             SegmentedButton<PeriodKind>(
