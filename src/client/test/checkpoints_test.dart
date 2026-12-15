@@ -152,6 +152,45 @@ void main() {
     });
   });
 
+  group('CheckpointsProvider home checkpoint', () {
+    test('picks, remembers and clears the home checkpoint', () async {
+      SharedPreferences.setMockInitialValues({});
+      final provider = CheckpointsProvider(
+        service: CheckpointService(baseUrl: 'https://example.test'),
+        prefs: SharedPreferences.getInstance(),
+      );
+      addTearDown(provider.dispose);
+      provider.debugSetCheckpoints([
+        cp('home', 45, 9, 80),
+        cp('work', 46, 9, 80),
+      ]);
+
+      expect(provider.homeCheckpoint, isNull);
+      await provider.setHomeCheckpoint('home');
+      expect(provider.homeCheckpoint?.id, 'home');
+      expect(
+        (await SharedPreferences.getInstance()).getString('home_checkpoint_id'),
+        'home',
+      );
+
+      final reopened = CheckpointsProvider(
+        service: CheckpointService(baseUrl: 'https://example.test'),
+        prefs: SharedPreferences.getInstance(),
+      );
+      addTearDown(reopened.dispose);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(reopened.homeCheckpointId, 'home');
+      reopened.debugSetCheckpoints([cp('work', 46, 9, 80)]);
+      expect(reopened.homeCheckpoint, isNull);
+
+      await reopened.setHomeCheckpoint(null);
+      expect(
+        (await SharedPreferences.getInstance()).getString('home_checkpoint_id'),
+        isNull,
+      );
+    });
+  });
+
   group('LocationStreetLabel', () {
     testWidgets('shows the checkpoint name when inside one', (tester) async {
       final provider = CheckpointsProvider(

@@ -17,20 +17,29 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   }) : _prefsFuture = prefs {
     WidgetsBinding.instance.addObserver(this);
     prefs?.then((loaded) {
+      var changed = false;
       // A toggle made before the stored choice arrived wins.
       if (!_showOnMapChanged) {
         _showOnMap = loaded.getBool(_showOnMapKey) ?? true;
-        _notify();
+        changed = true;
       }
+      if (!_homeChanged) {
+        _homeCheckpointId = loaded.getString(_homeKey);
+        changed = true;
+      }
+      if (changed) _notify();
     }, onError: (_) {});
   }
 
   static const _showOnMapKey = 'checkpoints_on_map';
+  static const _homeKey = 'home_checkpoint_id';
 
   final CheckpointService _service;
   final Future<SharedPreferences>? _prefsFuture;
   bool _showOnMap = true;
   bool _showOnMapChanged = false;
+  String? _homeCheckpointId;
+  bool _homeChanged = false;
 
   List<Checkpoint> _checkpoints = const [];
   bool _loading = false;
@@ -45,6 +54,38 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether the map draws the checkpoints. Street labels still resolve names
   /// from the list either way.
   bool get showOnMap => _showOnMap;
+
+  /// The checkpoint picked as home on this device, if any.
+  String? get homeCheckpointId => _homeCheckpointId;
+
+  /// The chosen home checkpoint, or null when none is picked or it was deleted.
+  Checkpoint? get homeCheckpoint {
+    final id = _homeCheckpointId;
+    if (id == null) return null;
+    for (final checkpoint in _checkpoints) {
+      if (checkpoint.id == id) return checkpoint;
+    }
+    return null;
+  }
+
+  /// Remembers which checkpoint is home on this device. Pass null to clear it.
+  Future<void> setHomeCheckpoint(String? id) async {
+    if (id == _homeCheckpointId) return;
+    _homeCheckpointId = id;
+    _homeChanged = true;
+    _notify();
+    try {
+      final prefs = await _prefsFuture;
+      if (prefs == null) return;
+      if (id == null) {
+        await prefs.remove(_homeKey);
+      } else {
+        await prefs.setString(_homeKey, id);
+      }
+    } catch (_) {
+      // Only the remembered choice is lost.
+    }
+  }
 
   Future<void> setShowOnMap(bool value) async {
     if (value == _showOnMap) return;
