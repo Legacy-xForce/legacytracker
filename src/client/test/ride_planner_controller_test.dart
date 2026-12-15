@@ -211,6 +211,58 @@ void main() {
     });
   });
 
+  group('talking to you', () {
+    test('says "you", not "You has"', () {
+      final controller = make(myHome: null)
+        ..setPlace(cabin)
+        ..addMember(bob)
+        ..setDirection(RideDirection.fromPlace);
+      final message = controller.blockers.single.message;
+      expect(message, 'You have no home set. Choose where to drop you off.');
+
+      expect(
+        controller.describeError(
+          RideRefusal(
+            RideRefusalKind.unresolvable,
+            'x',
+            problems: const [
+              RideProblem(
+                userId: 'me',
+                field: 'destination',
+                reason: 'no_home_set',
+              ),
+            ],
+          ),
+        ),
+        contains('You have no home set'),
+      );
+      expect(
+        controller.describeWarning(
+          const RideWarning(
+            code: 'stale_gps_location',
+            message: '',
+            userId: 'me',
+          ),
+        ),
+        startsWith('Your position is old'),
+      );
+      expect(
+        controller.describeWarning(
+          const RideWarning(
+            code: 'unroutable_location',
+            message: '',
+            userId: 'me',
+          ),
+        ),
+        startsWith('You are outside'),
+      );
+      expect(controller.objectOf('me'), 'you');
+      expect(controller.objectOf('bob'), 'Bob');
+      expect(controller.possessiveOf('bob'), "Bob's");
+      controller.dispose();
+    });
+  });
+
   group('the request', () {
     test('describes the squad, seats, pins and trip', () async {
       final controller = make()
@@ -431,7 +483,7 @@ void main() {
           userIds: const ['bob', 'cy'],
         ),
       );
-      expect(text, contains('Bob and Cy hides their location'));
+      expect(text, contains('Bob and Cy hide their location'));
     });
 
     test('lists who has no home or position', () {

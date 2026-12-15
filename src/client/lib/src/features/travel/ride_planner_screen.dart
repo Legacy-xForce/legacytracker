@@ -156,7 +156,6 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     final going = _c.direction == RideDirection.toPlace;
     final current = origin ? member.origin : member.destination;
     final home = _c.homeOf(member.id);
-    final name = _c.nameOf(member.id);
     final picked = await showModalBottomSheet<Object>(
       context: context,
       showDragHandle: true,
@@ -198,7 +197,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                   child: Text(
-                    origin ? 'Pick up $name from' : 'Drop $name at',
+                    origin
+                        ? 'Pick up ${_c.objectOf(member.id)} from'
+                        : 'Drop ${_c.objectOf(member.id)} at',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -293,7 +294,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
-                  'Ride with ${_c.nameOf(passenger.id)}',
+                  'Car for ${_c.objectOf(passenger.id)}',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -489,8 +490,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                   _SectionHeader(
                     title: 'Squad & Cars',
                     trailing:
-                        '${_c.members.length} people · ${_c.drivers.length} '
-                        'drivers · ${_c.passengers.length} passengers',
+                        '${_plural(_c.members.length, 'person', 'people')} · '
+                        '${_plural(_c.drivers.length, 'driver', 'drivers')} · '
+                        '${_plural(_c.passengers.length, 'passenger', 'passengers')}',
                   ),
                   const SizedBox(height: 10),
                   _buildSquad(context),
@@ -831,6 +833,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 car: plan.cars[i],
                 color: colors[i % colors.length],
                 nameOf: _c.nameOf,
+                objectOf: _c.objectOf,
                 onOpenMaps: () => _openMaps(plan.cars[i]),
                 onCopy: () => _copyLink(plan.cars[i]),
               ),
@@ -843,6 +846,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     return out;
   }
 }
+
+String _plural(int count, String one, String many) =>
+    '$count ${count == 1 ? one : many}';
 
 String _clock(DateTime time) {
   final local = time.toLocal();
@@ -1056,7 +1062,7 @@ class _MemberCard extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      'passenger seats',
+                                      'seats',
                                       style: theme.textTheme.bodySmall
                                           ?.copyWith(
                                             color: scheme.onSurfaceVariant,
@@ -1264,6 +1270,7 @@ class _RouteCard extends StatelessWidget {
     required this.car,
     required this.color,
     required this.nameOf,
+    required this.objectOf,
     required this.onOpenMaps,
     required this.onCopy,
   });
@@ -1271,6 +1278,7 @@ class _RouteCard extends StatelessWidget {
   final RideCar car;
   final Color color;
   final String Function(String userId) nameOf;
+  final String Function(String userId) objectOf;
   final VoidCallback onOpenMaps;
   final VoidCallback onCopy;
 
@@ -1342,7 +1350,7 @@ class _RouteCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    _RouteTimeline(car: car, color: color, nameOf: nameOf),
+                    _RouteTimeline(car: car, color: color, objectOf: objectOf),
                     const SizedBox(height: 14),
                     Row(
                       children: [
@@ -1406,12 +1414,12 @@ class _RouteTimeline extends StatelessWidget {
   const _RouteTimeline({
     required this.car,
     required this.color,
-    required this.nameOf,
+    required this.objectOf,
   });
 
   final RideCar car;
   final Color color;
-  final String Function(String userId) nameOf;
+  final String Function(String userId) objectOf;
 
   /// Minutes a position may be old before the timeline says so.
   static const _staleAfterS = 15 * 60;
@@ -1425,14 +1433,14 @@ class _RouteTimeline extends StatelessWidget {
       case RideStopType.pickup:
         // The rider's detour is the same on pickup and dropoff: say it once.
         final detour = (stop.detourDeltaS / 60).round();
-        return 'Pick up ${nameOf(stop.userId)} · ${stop.label}'
+        return 'Pick up ${objectOf(stop.userId)} · ${stop.label}'
             '${detour >= 1 ? ' · +$detour min' : ''}';
       case RideStopType.dropoff:
-        return 'Drop off ${nameOf(stop.userId)} · ${stop.label}';
+        return 'Drop off ${objectOf(stop.userId)} · ${stop.label}';
       case RideStopType.destination:
         final riders = stop.passengerIds;
         return 'Arrive · ${stop.label}'
-            '${riders.isEmpty ? '' : ' (with ${riders.map(nameOf).join(', ')})'}';
+            '${riders.isEmpty ? '' : ' (with ${riders.map(objectOf).join(', ')})'}';
     }
   }
 

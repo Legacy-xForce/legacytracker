@@ -125,6 +125,18 @@ class RidePlannerController extends ChangeNotifier {
     return 'Someone';
   }
 
+  bool _isYou(String userId) => userId == self.id;
+
+  /// How a sentence refers to [userId] as the object ("pick up you").
+  String objectOf(String userId) => _isYou(userId) ? 'you' : nameOf(userId);
+
+  /// "Your" or "Bob's".
+  String possessiveOf(String userId) =>
+      _isYou(userId) ? 'Your' : "${nameOf(userId)}'s";
+
+  String _have(String userId) => _isYou(userId) ? 'have' : 'has';
+  String _be(String userId) => _isYou(userId) ? 'are' : 'is';
+
   Checkpoint? checkpointById(String? id) {
     if (id == null) return null;
     for (final checkpoint in checkpoints) {
@@ -174,8 +186,8 @@ class RidePlannerController extends ChangeNotifier {
           blocked.add(
             RideBlocker(
               member.id,
-              '$name hides their location and has no home set. Choose where '
-              'to pick them up.',
+              '$name hides their location and ${_have(member.id)} no home '
+              'set. Choose where to pick ${objectOf(member.id)} up.',
             ),
           );
         }
@@ -183,7 +195,8 @@ class RidePlannerController extends ChangeNotifier {
         blocked.add(
           RideBlocker(
             member.id,
-            '$name has no home set. Choose where to drop them.',
+            '$name ${_have(member.id)} no home set. Choose where to drop '
+            '${objectOf(member.id)} off.',
           ),
         );
       }
@@ -419,16 +432,18 @@ class RidePlannerController extends ChangeNotifier {
 
     switch (error.kind) {
       case RideRefusalKind.notSharing:
-        return '${names(error.userIds)} hides their location from you. Pick '
-            'where to collect them, or use their home.';
+        final who = error.userIds.toSet();
+        return '${names(who)} ${who.length == 1 ? 'hides' : 'hide'} their '
+            'location from you. Pick where to collect them, or use their home.';
       case RideRefusalKind.unresolvable:
         final parts = <String>[];
         for (final problem in error.problems) {
           final name = nameOf(problem.userId);
+          final have = _have(problem.userId);
           parts.add(switch (problem.reason) {
-            'no_home_set' => '$name has no home set',
-            'no_live_location' => '$name has no known position',
-            _ => "$name's place is no longer there",
+            'no_home_set' => '$name $have no home set',
+            'no_live_location' => '$name $have no known position',
+            _ => '${possessiveOf(problem.userId)} place is no longer there',
           });
         }
         return '${parts.join('; ')}. Choose where for them.';
@@ -449,16 +464,18 @@ class RidePlannerController extends ChangeNotifier {
 
   /// A sentence for [warning], with names instead of ids.
   String describeWarning(RideWarning warning) {
-    final name = warning.userId == null ? null : nameOf(warning.userId!);
+    final id = warning.userId;
     switch (warning.code) {
       case 'stale_gps_location':
-        return '${name ?? 'Someone'}\'s position is old. Pull to refresh '
-            'positions, or pick where to collect them.';
+        return '${id == null ? "Someone's" : possessiveOf(id)} position is '
+            'old. Refresh positions, or pick where to collect '
+            '${id == null ? 'them' : objectOf(id)}.';
       case 'routing_estimated':
         return 'The road network is not available, so the times are rough '
             'estimates.';
       case 'unroutable_location':
-        return '${name ?? 'A start'} is outside the mapped area: their part '
+        return '${id == null ? 'A start' : nameOf(id)} '
+            '${id == null ? 'is' : _be(id)} outside the mapped area: that part '
             'is an estimate.';
       case 'solver_timeout':
         return 'This is a good plan, but there may be a slightly better one.';

@@ -203,7 +203,7 @@ void main() {
       expect(find.text('Group Ride Planner'), findsOneWidget);
       expect(find.text('Choose a place'), findsOneWidget);
       expect(find.text('Pick where everyone is going.'), findsOneWidget);
-      expect(find.text('1 people · 1 drivers · 0 passengers'), findsOneWidget);
+      expect(find.text('1 person · 1 driver · 0 passengers'), findsOneWidget);
       expect(find.text('Driver'), findsOneWidget);
       expect(find.byKey(const Key('seats-value-me')), findsOneWidget);
       expect(rides.requests, isEmpty);
@@ -219,8 +219,8 @@ void main() {
       expect(request.direction, RideDirection.toPlace);
       expect(request.placeCheckpointId, 'cabin');
       expect(request.participants.map((p) => p.userId), ['me', 'bob']);
-      expect(find.text('1 people · 1 drivers · 0 passengers'), findsNothing);
-      expect(find.text('2 people · 1 drivers · 1 passengers'), findsOneWidget);
+      expect(find.text('1 person · 1 driver · 0 passengers'), findsNothing);
+      expect(find.text('2 people · 1 driver · 1 passenger'), findsOneWidget);
     });
 
     testWidgets('lists nobody to add once everyone is in', (tester) async {
@@ -392,7 +392,7 @@ void main() {
       await tapKey(tester, 'member-menu-bob');
       await tester.tap(find.byKey(const Key('member-remove-bob')));
       await tester.pumpAndSettle();
-      expect(find.text('1 people · 1 drivers · 0 passengers'), findsOneWidget);
+      expect(find.text('1 person · 1 driver · 0 passengers'), findsOneWidget);
       expect(find.text('Add the people who are riding.'), findsOneWidget);
     });
 
@@ -536,6 +536,6 @@ void main() {
     expect(find.byType(RidePlannerScreen), findsOneWidget);
     expect(find.text('Group Ride Planner'), findsOneWidget);
     // Without the app's providers there is only you.
-    expect(find.text('1 people · 1 drivers · 0 passengers'), findsOneWidget);
+    expect(find.text('1 person · 1 driver · 0 passengers'), findsOneWidget);
   });
 }
