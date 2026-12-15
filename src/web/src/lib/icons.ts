@@ -33,6 +33,8 @@ import fitAll from '@material-symbols/svg-400/rounded/zoom_out_map.svg?raw';
 import view3d from '@material-symbols/svg-400/rounded/view_in_ar.svg?raw';
 import group from '@material-symbols/svg-400/rounded/group-fill.svg?raw';
 import history from '@material-symbols/svg-400/rounded/history.svg?raw';
+import home from '@material-symbols/svg-400/rounded/home.svg?raw';
+import homeFill from '@material-symbols/svg-400/rounded/home-fill.svg?raw';
 import key from '@material-symbols/svg-400/rounded/key-fill.svg?raw';
 import layers from '@material-symbols/svg-400/rounded/layers.svg?raw';
 import lightMode from '@material-symbols/svg-400/rounded/light_mode.svg?raw';
@@ -52,6 +54,7 @@ import person from '@material-symbols/svg-400/rounded/person.svg?raw';
 import place from '@material-symbols/svg-400/rounded/location_on-fill.svg?raw';
 import playArrow from '@material-symbols/svg-400/rounded/play_arrow-fill.svg?raw';
 import refresh from '@material-symbols/svg-400/rounded/refresh.svg?raw';
+import schedule from '@material-symbols/svg-400/rounded/schedule.svg?raw';
 import remove from '@material-symbols/svg-400/rounded/remove.svg?raw';
 import route from '@material-symbols/svg-400/rounded/route.svg?raw';
 import satellite from '@material-symbols/svg-400/rounded/satellite_alt.svg?raw';
@@ -102,6 +105,8 @@ const raw = {
     fitAll,
     group,
     history,
+    home,
+    homeFill,
     key,
     layers,
     lightMode,
@@ -122,6 +127,7 @@ const raw = {
     search,
     playArrow,
     refresh,
+    schedule,
     remove,
     route,
     satellite,

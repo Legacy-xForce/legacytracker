@@ -11,6 +11,8 @@ import AppSwitcher from '../components/AppSwitcher.vue';
 import UserAvatar from '../components/UserAvatar.vue';
 import ApiTokensDialog from '../components/account/ApiTokensDialog.vue';
 import LocationHistory from '../components/history/LocationHistory.vue';
+import RideLayer from '../components/travel/RideLayer.vue';
+import RidePlanner from '../components/travel/RidePlanner.vue';
 import TravelLeaderboard from '../components/travel/TravelLeaderboard.vue';
 import MapControlButton from '../components/map/MapControlButton.vue';
 import MapControlGroup from '../components/map/MapControlGroup.vue';
@@ -43,6 +45,7 @@ import { useEventsStore } from '../stores/events';
 import { useHistoryStore } from '../stores/history';
 import { useLeaderboardStore } from '../stores/leaderboard';
 import { usePeersStore } from '../stores/peers';
+import { useRidesStore } from '../stores/rides';
 import { useSessionStore } from '../stores/session';
 import { useSharingStore } from '../stores/sharing';
 import type { LeaderboardEntry } from '../api/leaderboard';
@@ -55,6 +58,7 @@ const events = useEventsStore();
 const history = useHistoryStore();
 const sharing = useSharingStore();
 const leaderboard = useLeaderboardStore();
+const rides = useRidesStore();
 const router = useRouter();
 // Nobody watching a map left open should keep every phone in realtime mode.
 const { active: screensaverActive, wake: wakeFromScreensaverTimer } = useScreensaver();
@@ -94,7 +98,7 @@ const now = useNow(1_000, sheetExpanded);
 const selectedId = ref<string | null>(null);
 // The members of the cluster bubble that was tapped; the panel lists just them.
 const groupIds = ref<string[] | null>(null);
-const view = ref<'people' | 'group' | 'person' | 'history' | 'travel' | 'places'>('people');
+const view = ref<'people' | 'group' | 'person' | 'history' | 'travel' | 'places' | 'ride'>('people');
 // The saved place being drawn in the editor, and what is under the crosshair meanwhile.
 const placeDraft = ref<PlaceDraft | null>(null);
 const crosshair = ref<{ latitude: number; longitude: number } | null>(null);
@@ -192,10 +196,10 @@ async function openCheckpoint(id: string) {
 // 'people' also covers the selected-person view's list, which is not a tab of its own.
 function tabActive(id: 'people' | 'travel' | 'places'): boolean {
     return id === 'travel'
-        ? view.value === 'travel'
+        ? view.value === 'travel' || view.value === 'ride'
         : id === 'places'
           ? view.value === 'places'
-          : view.value !== 'travel' && view.value !== 'places';
+          : view.value !== 'travel' && view.value !== 'places' && view.value !== 'ride';
 }
 
 // Arrow keys move between the panel's tabs and select as they go (automatic activation).
@@ -221,6 +225,14 @@ function showTravel() {
     // On phones the leaderboard needs the room; the people list is fine peeking.
     sheetExpanded.value = true;
     leaderboard.open();
+}
+
+/** The group ride planner, opened from the Travel tab. */
+function showRide() {
+    selectedId.value = null;
+    groupIds.value = null;
+    view.value = 'ride';
+    sheetExpanded.value = true;
 }
 
 // Whether history was opened from travel, so back returns to the board instead of the people list.
@@ -331,6 +343,7 @@ async function signOut() {
 onMounted(() => {
     peers.start();
     void checkpoints.load();
+    void checkpoints.loadHome();
     void events.refresh();
     void sharing.load();
     eventsTimer = setInterval(() => {
@@ -353,6 +366,8 @@ onBeforeUnmount(() => {
     events.reset();
     sharing.reset();
     leaderboard.reset();
+    rides.reset();
+    checkpoints.forgetHome();
 });
 
 // The session can end under us: refused refresh, lost access, sign-out in another tab or app.
@@ -398,6 +413,12 @@ watch(replaying, (isReplaying) => {
                 ref="draftLayer"
                 :draft="placeDraft"
                 @move="onCrosshair"
+            />
+            <RideLayer
+                v-if="view === 'ride' && !replaying"
+                :plan="rides.plan"
+                :place="rides.place"
+                :dimmed="rides.loading"
             />
             <EventsLayer v-if="events.available && events.enabled && !replaying" :events="events.events" />
             <ReplayLayer
@@ -587,14 +608,15 @@ watch(replaying, (isReplaying) => {
                 <template v-else>
                     <IconButton
                         icon="arrowBack"
-                        :label="view === 'history' ? 'Back' : 'All people'"
+                        :label="view === 'history' ? 'Back' : view === 'ride' ? 'Back to Travel' : 'All people'"
                         class="-ml-2"
-                        @click="view === 'history' ? closeHistory() : back()"
+                        @click="view === 'history' ? closeHistory() : view === 'ride' ? showTravel() : back()"
                     />
                     <div v-if="view === 'history'" class="ml-1.5 min-w-0">
                         <h2 class="type-title-md leading-tight font-bold">Location history</h2>
                         <p class="type-body-sm text-on-surface-variant truncate">{{ history.userName }}</p>
                     </div>
+                    <h2 v-else-if="view === 'ride'" class="type-title-md ml-1.5 font-bold">Plan a group ride</h2>
                     <template v-else-if="view === 'group'">
                         <h2 class="type-title-md ml-1.5">Group</h2>
                         <span
@@ -616,15 +638,21 @@ watch(replaying, (isReplaying) => {
             <div
                 id="panel-tabpanel"
                 class="contents"
-                :role="view === 'history' ? undefined : 'tabpanel'"
+                :role="view === 'history' || view === 'ride' ? undefined : 'tabpanel'"
                 :aria-labelledby="
-                    view === 'history'
+                    view === 'history' || view === 'ride'
                         ? undefined
                         : `panel-tab-${tabActive('travel') ? 'travel' : tabActive('places') ? 'places' : 'people'}`
                 "
             >
                 <LocationHistory v-if="view === 'history'" />
-                <TravelLeaderboard v-else-if="view === 'travel'" :self-id="selfId" @history="openEntryHistory" />
+                <RidePlanner v-else-if="view === 'ride'" />
+                <TravelLeaderboard
+                    v-else-if="view === 'travel'"
+                    :self-id="selfId"
+                    @history="openEntryHistory"
+                    @plan="showRide"
+                />
                 <PlacesPanel
                     v-else-if="view === 'places'"
                     :cursor="crosshair"

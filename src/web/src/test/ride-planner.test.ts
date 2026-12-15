@@ -1,0 +1,350 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import RidePlanner from '../components/travel/RidePlanner.vue';
+import type { Peer } from '../lib/peers';
+import { parseCheckpoints, useCheckpointsStore } from '../stores/checkpoints';
+import { usePeersStore } from '../stores/peers';
+import { DEBOUNCE_MS, useRidesStore } from '../stores/rides';
+import { jsonResponse, startSession } from './helpers';
+
+const ME = 'u';
+const rawCheckpoint = (id: string, name: string) => ({
+    id,
+    name,
+    emoji: '',
+    latitude: 43.7,
+    longitude: 10.4,
+    radius_m: 80,
+    created_by: ME,
+    can_edit: true
+});
+
+const peer = (id: string, name: string, over: Partial<Peer> = {}): Peer => ({
+    id,
+    name,
+    sharing: true,
+    latitude: 43.7,
+    longitude: 10.4,
+    speed: 0,
+    heading: null,
+    recordedAt: Date.now(),
+    hereSince: null,
+    lastSeenAt: Date.now(),
+    batteryLevel: null,
+    isCharging: null,
+    appVersion: null,
+    homeCheckpointId: null,
+    trackingIssues: [],
+    ...over
+});
+
+function encode(points: Array<[number, number]>): string {
+    let lastLat = 0;
+    let lastLng = 0;
+    const write = (value: number) => {
+        let rest = value < 0 ? ~(value << 1) : value << 1;
+        let out = '';
+        while (rest >= 0x20) {
+            out += String.fromCharCode((0x20 | (rest & 0x1f)) + 63);
+            rest >>= 5;
+        }
+        return out + String.fromCharCode(rest + 63);
+    };
+    return points
+        .map(([lat, lng]) => {
+            const y = Math.round(lat * 1e6);
+            const x = Math.round(lng * 1e6);
+            const text = write(y - lastLat) + write(x - lastLng);
+            lastLat = y;
+            lastLng = x;
+            return text;
+        })
+        .join('');
+}
+
+const stop = (over: Record<string, unknown>) => ({
+    type: 'pickup',
+    user_id: 'b',
+    label: 'Bea home',
+    latitude: 43.7,
+    longitude: 10.4,
+    eta: '2026-12-15T08:10:00.000Z',
+    leg_duration_s: 600,
+    detour_delta_s: 240,
+    location_source: 'live',
+    ...over
+});
+
+let mapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=x';
+let planWarnings: unknown[] = [];
+
+const planBody = () => ({
+    direction: 'to_place',
+    mode: 'fastest_total',
+    depart_at: '2026-12-15T08:00:00.000Z',
+    place: { label: 'Lakeside Cabin' },
+    optimal: true,
+    routing: 'osrm',
+    routes: [
+        {
+            driver_id: ME,
+            seats_used: 1,
+            seats_total: 3,
+            total_duration_s: 1500,
+            total_distance_m: 21000,
+            direct_duration_s: 1200,
+            polyline: encode([
+                [43.7, 10.4],
+                [43.8, 10.5]
+            ]),
+            google_maps_url: mapsUrl,
+            stops: [
+                stop({ type: 'start', user_id: ME, label: 'Ada home', detour_delta_s: 0 }),
+                stop({}),
+                stop({ type: 'dropoff', label: 'Lakeside Cabin' }),
+                stop({ type: 'destination', user_id: ME, label: 'Lakeside Cabin', passenger_ids: ['b'] })
+            ]
+        }
+    ],
+    warnings: planWarnings
+});
+
+let fetchMock: ReturnType<typeof vi.fn>;
+let optimizeBodies: Array<Record<string, unknown>>;
+let optimizeAnswer: () => Promise<Response>;
+let wrapper: VueWrapper;
+
+async function mountPlanner(...others: Peer[]) {
+    usePeersStore().peers = new Map([peer(ME, 'Ada'), ...others].map((p) => [p.id, p]));
+    useCheckpointsStore().checkpoints = parseCheckpoints({
+        checkpoints: [rawCheckpoint('cabin', 'Lakeside Cabin'), rawCheckpoint('home1', 'Bea home')]
+    });
+    wrapper = mount(RidePlanner, { attachTo: document.body });
+    await flushPromises();
+}
+
+async function settle() {
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 10);
+    await flushPromises();
+}
+
+async function choose(selector: string, value: string, index = 0) {
+    const select = wrapper.findAll<HTMLSelectElement>(selector)[index];
+    select.element.value = value;
+    await select.trigger('change');
+}
+
+beforeEach(async () => {
+    localStorage.clear();
+    setActivePinia(createPinia());
+    fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await startSession();
+    optimizeBodies = [];
+    mapsUrl = 'https://www.google.com/maps/dir/?api=1&origin=x';
+    planWarnings = [];
+    optimizeAnswer = async () => jsonResponse(planBody());
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const path = new URL(String(url)).pathname;
+        if (path === '/api/v1/rides/optimize') {
+            optimizeBodies.push(JSON.parse(String(init?.body)));
+            return optimizeAnswer();
+        }
+        if (path === '/api/v1/profile') return jsonResponse({ id: ME, name: 'Ada', home_checkpoint_id: null });
+        return jsonResponse({
+            checkpoints: [rawCheckpoint('cabin', 'Lakeside Cabin'), rawCheckpoint('home1', 'Bea home')]
+        });
+    });
+    vi.useFakeTimers();
+});
+
+afterEach(() => {
+    wrapper?.unmount();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+describe('ride planner panel', () => {
+    it('starts with you as the driver and asks for a place', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        expect(wrapper.findAll('[data-member]')).toHaveLength(1);
+        expect(wrapper.find('[data-member]').text()).toContain('You');
+        expect(wrapper.find('[data-missing]').text()).toBe('Pick where everyone is going.');
+        const options = wrapper.findAll('[data-place] option').map((o) => o.text());
+        expect(options).toEqual(['Choose a checkpoint', 'Bea home', 'Lakeside Cabin']);
+    });
+
+    it('plans once there is a place and a rider, and shows the cars', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        expect(wrapper.findAll('[data-member]')).toHaveLength(2);
+        await settle();
+        expect(optimizeBodies).toHaveLength(1);
+
+        const car = wrapper.find(`[data-car="${ME}"]`);
+        expect(car.text()).toContain('You (driver)');
+        expect(car.text()).toContain('1 of 3 seats');
+        expect(car.text()).toContain('+5 min for riders');
+        const lines = car.findAll('ol li').map((li) => li.text().replace(/\s+/g, ' '));
+        expect(lines[0]).toContain('Start · Ada home');
+        expect(lines[1]).toContain('Pick up Bea · Bea home · +4 min');
+        expect(lines[2]).toContain('Drop off Bea · Lakeside Cabin');
+        expect(lines[3]).toContain('Arrive · Lakeside Cabin (with Bea)');
+        expect(wrapper.find('[data-missing]').exists()).toBe(false);
+    });
+
+    it('changes seats, role and mode, each asking again', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        await wrapper.find('[data-seats-up]').trigger('click');
+        await choose('[data-mode]', 'balanced_detours');
+        await settle();
+        expect(optimizeBodies).toHaveLength(2);
+        expect(optimizeBodies[1]).toMatchObject({
+            mode: 'balanced_detours',
+            participants: [{ user_id: ME, passenger_seats: 4 }, { user_id: 'b' }]
+        });
+        await wrapper.find('[data-member] [data-role="passenger"]').trigger('click');
+        // No driver left: nothing to ask, and the panel says why.
+        expect(wrapper.find('[data-missing]').text()).toContain('has to drive');
+    });
+
+    it('lets a rider be locked to a car once there are two', async () => {
+        await mountPlanner(peer('b', 'Bea'), peer('c', 'Cy'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await choose('[data-add-member]', 'c');
+        expect(wrapper.find('[data-pin]').exists()).toBe(false);
+        await wrapper.findAll('[data-member]')[1].find('[data-role="driver"]').trigger('click');
+        await choose('[data-pin]', 'b');
+        await settle();
+        expect(optimizeBodies.at(-1)?.participants).toContainEqual({
+            user_id: 'c',
+            role: 'passenger',
+            preferred_driver_id: 'b'
+        });
+    });
+
+    it('goes back home: new labels, and a blocker for whoever has no home', async () => {
+        await mountPlanner(peer('b', 'Bea', { homeCheckpointId: 'home1' }));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        await wrapper.find('[data-direction="from_place"]').trigger('click');
+        expect(wrapper.text()).toContain('Where is everyone leaving from?');
+        expect(wrapper.find('[data-blockers]').text()).toBe('You have no home set. Choose where to drop you off.');
+        // Your own drop-off can be a place instead.
+        await choose('[data-destination]', 'cp:home1');
+        expect(wrapper.find('[data-blockers]').exists()).toBe(false);
+        await settle();
+        expect(optimizeBodies.at(-1)).toMatchObject({
+            trip: { direction: 'from_place' },
+            participants: [
+                { user_id: ME, destination: { source: 'checkpoint', checkpoint_id: 'home1' } },
+                { user_id: 'b' }
+            ]
+        });
+    });
+
+    it('picks someone up from home when they hide their location', async () => {
+        await mountPlanner(
+            peer('b', 'Bea', { sharing: false, homeCheckpointId: 'home1', latitude: null, longitude: null })
+        );
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        expect(wrapper.findAll('[data-origin]')[1].findAll('option')[0].text()).toBe('Home (location hidden)');
+        await settle();
+        expect(optimizeBodies[0].participants).toContainEqual({
+            user_id: 'b',
+            role: 'passenger',
+            origin: { source: 'home' }
+        });
+    });
+
+    it('removes someone, but never you', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-add-member]', 'b');
+        expect(wrapper.findAll('[data-remove]')).toHaveLength(1);
+        await wrapper.find('[data-remove]').trigger('click');
+        expect(wrapper.findAll('[data-member]')).toHaveLength(1);
+    });
+
+    it('sets a departure time and goes back to leaving now', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        expect(wrapper.find('[data-leave-now]').exists()).toBe(false);
+        const input = wrapper.find<HTMLInputElement>('[data-depart]');
+        input.element.value = '2030-01-02T07:30';
+        await input.trigger('change');
+        expect(useRidesStore().departAt).toBe(new Date('2030-01-02T07:30').getTime());
+        await wrapper.find('[data-leave-now]').trigger('click');
+        expect(useRidesStore().departAt).toBeNull();
+    });
+
+    it('links each car to Google Maps, only over https', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        const link = wrapper.find('[data-open-maps]');
+        expect(link.attributes('href')).toBe(mapsUrl);
+        expect(link.attributes('target')).toBe('_blank');
+        expect(link.attributes('rel')).toContain('noopener');
+
+        mapsUrl = 'javascript:alert(1)';
+        await choose('[data-mode]', 'balanced_detours');
+        await settle();
+        expect(wrapper.find('[data-open-maps]').exists()).toBe(false);
+    });
+
+    it('copies the link', async () => {
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        await wrapper.find('[data-copy-link]').trigger('click');
+        expect(writeText).toHaveBeenCalledWith(mapsUrl);
+    });
+
+    it('explains a warning and offers fresh positions for an old one', async () => {
+        planWarnings = [{ code: 'stale_gps_location', message: 'old', user_id: 'b' }];
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        expect(wrapper.find('[data-warnings]').text()).toContain("Bea's position is old");
+        planWarnings = [];
+        await wrapper.find('[data-refresh-positions]').trigger('click');
+        await flushPromises();
+        expect(optimizeBodies.at(-1)).toMatchObject({ refresh_stale: true });
+        expect(wrapper.find('[data-refresh-positions]').exists()).toBe(false);
+    });
+
+    it('says why there is no plan, with names, and keeps the squad', async () => {
+        optimizeAnswer = async () =>
+            jsonResponse({ error: 'no_feasible_plan', warnings: [{ code: 'insufficient_seats' }] }, 422);
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        expect(wrapper.find('[role="alert"]').text()).toContain('not enough seats');
+        expect(wrapper.findAll('[data-member]')).toHaveLength(2);
+        optimizeAnswer = async () => jsonResponse(planBody());
+        await wrapper.find('[role="alert"] button').trigger('click');
+        await flushPromises();
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+        expect(wrapper.find(`[data-car="${ME}"]`).exists()).toBe(true);
+    });
+
+    it('forgets the squad when it is closed', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choose('[data-add-member]', 'b');
+        wrapper.unmount();
+        expect(useRidesStore().members).toEqual([]);
+    });
+});

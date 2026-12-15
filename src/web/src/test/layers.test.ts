@@ -99,6 +99,7 @@ describe('map overlays', () => {
             batteryLevel: null,
             isCharging: null,
             appVersion: null,
+            homeCheckpointId: null,
             trackingIssues: []
         };
         const wrapper = mount(PeersMap, {

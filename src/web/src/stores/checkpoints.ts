@@ -129,11 +129,37 @@ async function change(path: string, method: string, input?: CheckpointInput): Pr
     if (!response.ok) throw await refused(response);
 }
 
+/** Sends the home pick: `null` clears it. A refusal or an unreachable tracker comes back as a `CheckpointError`. */
+async function changeHome(checkpointId: string | null): Promise<void> {
+    let response: Response;
+    try {
+        response = await trackerFetch('/api/v1/profile/home', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ checkpoint_id: checkpointId })
+        });
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 0) {
+            throw new CheckpointError('Unable to reach the server. Check your connection and try again.');
+        }
+        throw error;
+    }
+    if (response.ok) return;
+    if (response.status === 404) throw new CheckpointError('This checkpoint no longer exists.');
+    if (response.status === 400) {
+        throw new CheckpointError((await serverErrorText(response)) ?? 'Invalid home.');
+    }
+    throw new CheckpointError(`Something went wrong (${response.status}). Try again.`);
+}
+
 /** The saved places everyone shares. Anyone can see them; only a creator or an admin changes one. */
 export const useCheckpointsStore = defineStore('checkpoints', () => {
     const checkpoints = ref<Checkpoint[]>([]);
     const error = ref(false);
     const loaded = ref(false);
+    // The checkpoint the signed-in user picked as their home; the ride planner starts people there.
+    const homeId = ref<string | null>(null);
+    let homeRequest = 0;
     // Answers to superseded loads (e.g. a create's reload racing the first one) must not land.
     let request = 0;
 
@@ -152,6 +178,40 @@ export const useCheckpointsStore = defineStore('checkpoints', () => {
         }
     }
 
+    /** Reads the home pick from the profile. A failed read keeps what was known. */
+    async function loadHome() {
+        const mine = ++homeRequest;
+        try {
+            const profile = await trackerJson<{ home_checkpoint_id?: unknown }>('/api/v1/profile');
+            if (mine !== homeRequest) return;
+            homeId.value = typeof profile.home_checkpoint_id === 'string' ? profile.home_checkpoint_id : null;
+        } catch {
+            // The picker still works; the next load corrects it.
+        }
+    }
+
+    /** Forgets the home pick (the viewer signed out); it belongs to one account. */
+    function forgetHome() {
+        homeRequest++;
+        homeId.value = null;
+    }
+
+    /**
+     * Picks `id` as home (null clears it). Shown at once and put back when the server refuses; a
+     * newer pick or load is never overwritten by this one's answer.
+     */
+    async function setHome(id: string | null) {
+        const previous = homeId.value;
+        const mine = ++homeRequest;
+        homeId.value = id;
+        try {
+            await changeHome(id);
+        } catch (error) {
+            if (mine === homeRequest) homeId.value = previous;
+            throw error;
+        }
+    }
+
     async function create(input: CheckpointInput) {
         await change('/api/v1/checkpoints', 'POST', input);
         await load();
@@ -165,11 +225,13 @@ export const useCheckpointsStore = defineStore('checkpoints', () => {
     async function remove(id: string) {
         await change(`/api/v1/checkpoints/${encodeURIComponent(id)}`, 'DELETE');
         checkpoints.value = checkpoints.value.filter((checkpoint) => checkpoint.id !== id);
+        // The server clears a home that was this place.
+        if (homeId.value === id) homeId.value = null;
     }
 
     function resolve(latitude: number, longitude: number): Checkpoint | null {
         return resolveCheckpoint(latitude, longitude, checkpoints.value);
     }
 
-    return { checkpoints, error, loaded, load, create, update, remove, resolve };
+    return { checkpoints, error, loaded, homeId, load, loadHome, setHome, forgetHome, create, update, remove, resolve };
 });

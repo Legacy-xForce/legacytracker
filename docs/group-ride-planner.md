@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. The Flutter planner now calls it (models, service, controller and screen under `src/client/lib/src/features/travel/`), also checked against the real server with OSRM. The planner now draws the roads on the app's Mapbox map (`ride_route_map.dart`). Still open: running OSRM in production (M1, needs VPS access), and a run of the whole planner screen on a phone against a local server (the map alone was checked on an emulator).
+Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. OSRM is now deployed on the VPS and the server reads it through `OSRM_URL` (reported in the PR by whoever ran the deploy; I could not check it from here). The Flutter planner calls the endpoint (models, service, controller and screen under `src/client/lib/src/features/travel/`) and draws the roads on the app's Mapbox map (`ride_route_map.dart`). The web app has the same planner (`src/web`, see "Web" below). Still open: a run of the whole Flutter planner screen on a phone against a local server (the map alone was checked on an emulator), and a check of the web planner against the production server.
 
 ## Goal
 
@@ -204,9 +204,9 @@ Optional phase 2: `POST /api/v1/rides/plans` and `GET /api/v1/rides/plans/:id` (
 
 Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs in production; until then the endpoint would silently use the estimate fallback.
 
-- [ ] **M1. Infrastructure** (needs VPS access)
-  - [ ] OSRM prep job and service in the `~/legacy` compose project, no published port
-  - [ ] `OSRM_URL` in the tracker server's environment
+- [x] **M1. Infrastructure**
+  - [x] OSRM prep job and service in the `~/legacy` compose project, no published port (reported deployed, not verified from here)
+  - [x] `OSRM_URL` in the tracker server's environment (same)
   - [x] `docs/ride-planner.md` with the compose snippet, refresh procedure and measured sizes (prep took 2 min with a 3.7 GB RAM peak, the service uses about 670 MB; verified locally in Docker on the real centro extract)
 - [x] **M2. Home and location resolution**
   - [x] `users.home_checkpoint_id` in `schema.sql` and `ensureBackendSchema()`
@@ -218,7 +218,7 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
 - [x] **M3. Solver and routing client**
   - [x] `services/routing/*` (OSRM, estimate, fallback, circuit breaker, cache)
   - [x] `services/ride-solver.ts`, exact (brute-force oracle), with the speed test and measured numbers
-- [x] **M4. API** (code complete; do not merge to `main` before OSRM runs in production, see above)
+- [x] **M4. API** (OSRM is deployed, so the endpoint no longer falls back to estimates in production)
   - [x] `POST /api/v1/rides/optimize` in `app.ts`, read-token allow-list
   - [x] OpenAPI, README, Google Maps URL builder
   - [ ] (optional) plans endpoints
@@ -231,6 +231,24 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
   - [x] Checked against a local server with real OSRM and PostGIS (both directions, refusals, live positions, stale warning)
   - [x] Draw the road lines on the native `MapScene` map (`ride_route_map.dart`); scene helpers and the placeholder are unit tested, and the map was checked on an emulator with real OSRM roads
   - [ ] Try the whole planner screen on an emulator or phone against a local server (needs a fake sign-in, see the local e2e notes)
+- [ ] **M6. Web**
+  - [x] `api/rides.ts`, `lib/ride-plan.ts` (polyline6 decoder, parser, car colour tokens), `stores/rides.ts`
+  - [x] `RidePlanner.vue` panel and the Travel tab entry
+  - [x] `RideLayer.vue` map layer with theme colours
+  - [x] "Set as my home" on the Checkpoints tab, `Peer.homeCheckpointId`
+  - [x] Tests: `ride-plan`, `rides-store`, `ride-planner`, `ride-layer`, `home-checkpoint`
+  - [ ] Try it against the production server once this is merged and deployed (the web app is not deployed from the PR)
+
+## Web
+
+The browser map can plan rides too. It stays read-only about the viewer's own location: the planner reads everyone's position from the roster, exactly as the app does, and the viewer is just another member of the squad.
+
+- **Entry:** a "Plan a group ride" button at the top of the Travel tab opens the planner in the side panel (`view === 'ride'` in `views/MapView.vue`); the back arrow returns to Travel. Closing it forgets the squad.
+- **Panel** (`components/travel/RidePlanner.vue`): "To a place / Back home" toggle, a place picker over the shared checkpoints, mode, departure time, the squad (driver or rider, seats, a car lock for riders when there are two or more drivers, From and To per person, add and remove), then the result: warnings, a card per car with its stop timeline (worded like the phone's), "Open in Maps" (https links only) and "Copy link". Refusals are shown with names, and an old position gets a "Refresh positions" button.
+- **Map** (`components/travel/RideLayer.vue`): one GeoJSON source with a casing and a coloured road per car, dots for starts and pickups, the place as a pill, and the camera fitted to the route only when the route changes (a replan to the same route does not move the view). The road fades while a newer plan loads. Colours come from theme tokens (`CAR_COLOR_TOKENS`), never hard-coded.
+- **State** (`stores/rides.ts`): the same rules as the Flutter controller, debounced by 350 ms with the newest request winning, the last plan kept (dimmed) while the next loads, blockers instead of a request when someone hides their location and has no home (to the place) or has no home (back), and the same sentences for errors and warnings. `api/rides.ts` has the call (40 s timeout) and the typed refusals; `lib/ride-plan.ts` the wire types, the polyline6 decoder and the parser.
+- **Home:** each place in the Checkpoints tab has a "Set as my home" button (`PUT /api/v1/profile/home`; pressing it again clears it). `stores/checkpoints.ts` reads the pick from `GET /api/v1/profile`, and the roster's `home_checkpoint_id` is `Peer.homeCheckpointId`.
+- **Checked:** `npm run build`, `format:check` and 445 tests, plus a Playwright run of the real app (desktop and phone widths, Mapbox live) with the backend, auth and stream mocked at the network level. It looked at both directions, a stale warning, the blocker for someone with no home and the Checkpoints tab. It found, and the fix removed, clipped From / To labels and a place pill hidden under the map controls.
 
 ## Testing
 
@@ -253,6 +271,7 @@ Other tests:
 - `test/ride-locations.db.test.ts`: the SQL loaders on a real PostGIS, skipped unless `RIDE_TEST_DATABASE_URL` is set.
 - `test/routing-osrm.integration.test.ts`: a real `osrm-routed` and whole plans on real roads, skipped unless `OSRM_TEST_URL` is set.
 - Done by hand: the real server over HTTP on a throwaway PostGIS and a local OSRM, with read and write API tokens: 401 without credentials; 200 for both directions; 403 `not_sharing` after the person hid their location through `PUT /api/v1/sharing/:viewerId`, while their home still planned; 422 for a missing home or position; 400 and 404 cases; a read token refused on `PUT /api/v1/profile/home`; all requests in `api_token_requests`.
+- Web: 445 tests in the whole suite, of which 76 are new (`ride-plan`, `rides-store`, `ride-planner`, `ride-layer`, `home-checkpoint`).
 - Flutter: 67 tests across the screen, controller, service and roster parsing. A throwaway test also ran the Dart client against the real server on PostGIS and OSRM (plans, 403 / 404 / 422 refusals, a stale live position); it was not kept.
 - Not done: an optional CI job against a real OSRM on a tiny extract.
 - End to end with the emulator: use a throwaway PostGIS and `FIREBASE_SERVICE_ACCOUNT_JSON=''`, per CLAUDE.md, so no live pushes are sent.

@@ -231,7 +231,7 @@ describe('places panel', () => {
 
     it("opens a place the viewer can't change read-only", async () => {
         const wrapper = await mountPanel();
-        await wrapper.findAll('[data-checkpoint] button')[2].trigger('click');
+        await wrapper.findAll('[data-checkpoint]')[1].find('button').trigger('click');
         expect(wrapper.find('[data-save]').exists()).toBe(false);
         expect(wrapper.find('input[name="checkpoint-name"]').attributes('disabled')).toBeDefined();
         await wrapper.setProps({ cursor: { latitude: 50, longitude: 50 } });
