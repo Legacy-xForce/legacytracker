@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. Still open: running OSRM in production (M1, needs VPS access) and connecting the Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`, still a mock with hard-coded sample data) to the endpoint (M5).
+Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. The Flutter planner now calls it (models, service, controller and screen under `src/client/lib/src/features/travel/`), also checked against the real server with OSRM. Still open: running OSRM in production (M1, needs VPS access), and drawing the road lines on the native Mapbox map instead of the local preview.
 
 ## Goal
 
@@ -32,17 +32,17 @@ Two trip directions must work:
 | Deployment | Server image built by CI, pushed to ghcr `:latest`, deployed by Coolify. The compose project (`~/legacy`, with `tracker-db`) lives on the VPS, not in this repo. The DB has no published port. |
 | Rate limiting | None. |
 
-## Client mock: what is missing
+## Client: what the mock lacked, and what replaced it
 
-The mock compiles, analyzes clean and has 9 passing tests. It is not ready for the backend:
+The first mock only knew one hard-coded destination. These gaps are closed in `src/client`:
 
-1. **One hard-coded destination** (`_destinationName`); drop-offs are strings from a fixed list. No place model, no direction, no per-driver end point, so the return trip cannot be expressed.
-2. **No per-person origin** (live / home / custom). The "Live GPS" and "Saved place" chips are static.
-3. **Fake people** (`you`, `maya`, `guest-N`). It needs the real roster (`user_id`).
-4. **Manual car assignment:** every passenger always has a `carId`. The solver should assign cars; a manual pick must become an optional pin with an "Auto" default.
-5. **Seats include the driver** in the UI ("2 of 4 seats"). The API will use `passenger_seats`, so the client subtracts 1.
-6. **Routes are strings and a `CustomPainter`.** It needs coordinates, detour seconds and the real polyline, drawn on the existing `MapScene` map (see `features/tracking/widgets/mapbox_map.dart`).
-7. "Open in Maps" and "Share" are snackbars. Fixed departure time (21:48). No loading, error or warnings states, no debounce.
+1. **Destination and direction:** `RidePlannerController` holds a `RideDirection` (`to_place` / `from_place`) and a place picked from the shared checkpoints. A "To a place / Back home" toggle flips the defaults; per-person overrides are cleared on a flip.
+2. **Per-person origin and destination:** each card has From / To pickers (automatic, live, home, the place, any checkpoint) that map to `RideLocation`.
+3. **Real people:** the squad is built from the live roster (`TrackingController.peers`), whose entries now carry `home_checkpoint_id`.
+4. **Cars:** passengers default to "any car"; a manual pick is `preferred_driver_id`.
+5. **Seats:** the UI shows `passenger_seats` (seats besides the driver's own), so there is no off-by-one conversion.
+6. **Routes** come from the server: ETAs, detours (said once per rider), the decoded polyline, riders on the destination stop. The preview is still a local `CustomPainter` fitted to the lines; the native `MapScene` is not used yet.
+7. **States:** debounced planning with the newest request winning, loading, refusal and error messages with names, warnings (old position with a refresh button), departure time, Open in Maps and Copy link.
 
 ## Design
 
@@ -223,12 +223,14 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
   - [x] OpenAPI, README, Google Maps URL builder
   - [ ] (optional) plans endpoints
 - [ ] **M5. Client**
-  - [x] Planner mock screen (`ride_planner_screen.dart`): seat stepper, car and drop-off pickers, add passenger or driver, opened from the Travel tab ("Plan Group Ride"), sample data, 9 widget tests
-  - [ ] Place model, "To place / Back home" toggle, editable place picker over checkpoints
-  - [ ] Real roster, per-person origin and destination, "Auto" car with optional pin, `passenger_seats` mapping
-  - [ ] Call the endpoint (debounced, last request wins), loading, error and warning states
-  - [ ] Draw the polyline on `MapScene`, open the Maps link, real departure time
-  - [ ] Update `test/ride_planner_test.dart`
+  - [x] Models and `RideService` with typed refusals (`ride_plan.dart`, `ride_service.dart`), polyline decoder, `UserProfile.homeCheckpointId` from the roster
+  - [x] `RidePlannerController`: squad, direction, place, mode, departure; debounced planning, newest request wins
+  - [x] Screen: "To a place / Back home" toggle, place picker over checkpoints, per-person From / To / car pickers, seat stepper, add and remove people
+  - [x] Loading, error, warning and blocker states; refresh of old positions; open in Maps and copy link; real ETAs and detours
+  - [x] Tests: `ride_planner_test.dart` (screen), `ride_planner_controller_test.dart`, `ride_service_test.dart`, `roster_home_test.dart`
+  - [x] Checked against a local server with real OSRM and PostGIS (both directions, refusals, live positions, stale warning)
+  - [ ] Draw the road lines on the native `MapScene` map instead of the local preview
+  - [ ] Try it on an emulator or phone against a local server
 
 ## Testing
 
@@ -251,6 +253,7 @@ Other tests:
 - `test/ride-locations.db.test.ts`: the SQL loaders on a real PostGIS, skipped unless `RIDE_TEST_DATABASE_URL` is set.
 - `test/routing-osrm.integration.test.ts`: a real `osrm-routed` and whole plans on real roads, skipped unless `OSRM_TEST_URL` is set.
 - Done by hand: the real server over HTTP on a throwaway PostGIS and a local OSRM, with read and write API tokens: 401 without credentials; 200 for both directions; 403 `not_sharing` after the person hid their location through `PUT /api/v1/sharing/:viewerId`, while their home still planned; 422 for a missing home or position; 400 and 404 cases; a read token refused on `PUT /api/v1/profile/home`; all requests in `api_token_requests`.
+- Flutter: 67 tests across the screen, controller, service and roster parsing. A throwaway test also ran the Dart client against the real server on PostGIS and OSRM (plans, 403 / 404 / 422 refusals, a stale live position); it was not kept.
 - Not done: an optional CI job against a real OSRM on a tiny extract.
 - End to end with the emulator: use a throwaway PostGIS and `FIREBASE_SERVICE_ACCOUNT_JSON=''`, per CLAUDE.md, so no live pushes are sent.
 
