@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/widgets.dart';
@@ -6,8 +7,12 @@ import '../../core/periods.dart';
 import '../../data/models/leaderboard_entry.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/leaderboard_service.dart';
+import '../../data/network/ride_service.dart';
+import '../checkpoints/checkpoints_provider.dart';
+import '../tracking/tracking_controller.dart';
 import '../tracking/widgets/location_history_screen.dart';
 import '../tracking/widgets/user_avatar.dart';
+import 'ride_planner_controller.dart';
 import 'ride_planner_screen.dart';
 import '../../core/tokens.dart';
 import '../../core/palette.dart';
@@ -142,9 +147,26 @@ class _TravelTabState extends State<TravelTab> {
   }
 
   void _openRidePlanner() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const RidePlannerScreen()));
+    // The roster and the checkpoints come from the app's providers; without
+    // them (a bare test tree) the planner has no one to plan with.
+    final tracking = context.read<TrackingController?>();
+    final checkpoints = context.read<CheckpointsProvider?>();
+    final service = RideService(baseUrl: widget.baseUrl);
+    final controller = RidePlannerController(
+      service: service,
+      getAccessToken: widget.getAccessToken,
+      self:
+          tracking?.selfProfile ?? UserProfile(id: widget.selfId, name: 'You'),
+      peers: tracking?.peers ?? const [],
+      checkpoints: checkpoints?.checkpoints ?? const [],
+      selfHomeCheckpointId: checkpoints?.homeCheckpointId,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) =>
+            RidePlannerScreen(controller: controller, onClosed: service.close),
+      ),
+    );
   }
 
   /// A ranked person's own trips: the same history screen the map drawer opens.
