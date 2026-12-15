@@ -140,10 +140,17 @@ export function validateApiTokenInput(body: unknown): ApiTokenInput {
   return { ok: true, value: { name, scope } };
 }
 
+/** POST routes a read-only token may call: neither of them writes anything. */
+const READ_SCOPE_POSTS = new Set([
+  "/api/v1/streams/ticket",
+  "/api/v1/rides/optimize",
+]);
+
 /**
  * Whether a token with `scope` may make this request. `read` covers every
- * GET plus the stream ticket, which is a POST only because it hands out a
- * single-use credential; it changes nothing. `write` may do anything the
+ * GET plus two POSTs that change nothing: the stream ticket, which is a POST
+ * only because it hands out a single-use credential, and the ride planner,
+ * which is a POST only because its input is a document. `write` may do anything the
  * user's session can, apart from the session-only routes the caller excludes.
  */
 export function isAllowedForScope(
@@ -158,7 +165,7 @@ export function isAllowedForScope(
   if (verb === "GET" || verb === "HEAD" || verb === "OPTIONS") {
     return true;
   }
-  return verb === "POST" && route === "/api/v1/streams/ticket";
+  return verb === "POST" && READ_SCOPE_POSTS.has(route);
 }
 
 function ipv4Bytes(value: string): number[] | null {

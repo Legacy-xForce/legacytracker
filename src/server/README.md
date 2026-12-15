@@ -50,6 +50,10 @@ Create a `.env` file (or export variables):
 | `TRUSTED_PROXY_CIDRS` | Cloudflare's published ranges plus `loopback` and `uniquelocal` | Comma-separated networks whose `X-Forwarded-For` entries are believed. Sets Fastify's `trustProxy`, so it decides what `request.ip` is, which the logs carry. API token address checks resolve their own client address instead (see [API tokens](#api-tokens)); a wrong list here only mislabels logs. |
 | `MAPBOX_SECRET_TOKEN` | — | Mapbox secret token with `tokens:write`, `styles:read` and `fonts:read`. Server-side only; mints the app's temporary tokens. The app cannot show a map until this is set. |
 | `MAPBOX_USERNAME` | — | Mapbox account that owns the temporary tokens. |
+| `OSRM_URL` | — | Base URL of the `osrm-routed` that road-routes the group ride planner, e.g. `http://osrm:5000` on the Docker network (see `docs/ride-planner.md`). Unset, or when OSRM is down, the planner falls back to straight-line estimates and says so (`routing: "estimate"`). |
+| `OSRM_TIMEOUT_MS` | `2000` | How long one OSRM request may take before the planner estimates instead. Three failures in a row pause OSRM for 30 s. |
+| `ROUTING_ROAD_FACTOR` | `1.3` | Straight-line fallback: road length over crow-flies distance. |
+| `ROUTING_SPEED_KMH` | `45` | Straight-line fallback: average speed. |
 | `MAPBOX_TOKEN_TTL_SECONDS` | `3300` | Lifetime of minted temporary tokens (60–3600). Tokens are cached per user and renewed five minutes before expiry. |
 
 ### 3. Run
@@ -178,6 +182,20 @@ Everyone sees everyone by default; a user can hide their location from individua
 |--------|--------------------------------|-------------|
 | `GET`  | `/api/v1/sharing`              | `{ "hidden_from": ["<userId>", …] }`: who you currently hide your location from. |
 | `PUT`  | `/api/v1/sharing/:viewerId`    | Body `{ "enabled": boolean }`. `false` hides you from that person, `true` shows you again. `400` if `enabled` is not a boolean or `viewerId` is you, `404` for an unknown user. |
+
+### Group rides
+
+Plans who drives whom for a group going to a place, or coming back from it. Stateless: nothing is stored, so
+read-only tokens may call it. See `src/services/ride-planner.ts` and `docs/group-ride-planner.md`.
+
+| Method | Path                      | Description |
+|--------|---------------------------|-------------|
+| `POST` | `/api/v1/rides/optimize`  | Body `{ "trip": { "direction": "to_place" \| "from_place", "place": { "checkpoint_id" \| "latitude", "longitude", "label"? }, "depart_at"? }, "mode": "fastest_total" \| "balanced_detours", "alpha"?, "refresh_stale"?, "participants": [{ "user_id", "role": "driver" \| "passenger", "passenger_seats"?, "driver_required"?, "preferred_driver_id"?, "origin"?, "destination"? }] }` where a location is `{ "source": "live" \| "home" \| "place" }`, `{ "source": "checkpoint", "checkpoint_id" }` or `{ "source": "custom", "latitude", "longitude", "label"? }`. Returns `{ "routes": [{ "driver_id", "seats_used", "seats_total", "total_duration_s", "total_distance_m", "direct_duration_s", "polyline" (precision 6), "google_maps_url", "stops": [{ "type": "start" \| "pickup" \| "dropoff" \| "destination", "user_id", "label", "latitude", "longitude", "eta", "leg_duration_s", "detour_delta_s", "location_source", "fix_age_s", "passenger_ids"? }] }], "warnings": [{ "code", "user_id"?, "message" }], "optimal", "routing": "osrm" \| "estimate", … }`. `400` on a malformed body (more than 15 people or 6 drivers, no driver, a lock on a non-driver…); `403 { "error": "not_sharing", "user_ids" }` when `live` is asked for someone who hides from you; `404` for an unknown user or place; `422` when no plan exists (`unresolvable_location` with `problems`, or `no_feasible_plan` with an `insufficient_seats` or `pin_infeasible` warning). Warnings: `stale_gps_location`, `routing_estimated`, `unroutable_location`, `solver_timeout`, `maps_url_truncated`. |
+
+Going to a place, people start from their live position (or `home`, or a pin) and arrive at `trip.place`; coming
+back, everyone starts at `trip.place` and each is dropped at their own home. A passenger can be dropped
+somewhere else on the way with a per-person `destination`. A driver may be left out of the plan and ride
+along, unless `driver_required` (the default coming back, where every car is parked at the start).
 
 ### Checkpoints (named places)
 

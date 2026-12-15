@@ -48,6 +48,15 @@ import {
 } from "./services/dwell-tracker";
 import { isValidCoordinate } from "./services/geo";
 import {
+  latestPositions,
+  loadCheckpoints,
+  loadHomes,
+  memoryIsNewer,
+} from "./services/ride-locations";
+import { planRide } from "./services/ride-planner";
+import { parseRideRequest } from "./services/ride-request";
+import { createRoutingProvider } from "./services/routing";
+import {
   initializeFcm,
   sendAppUpdateNotice,
   sendRefreshCommand,
@@ -427,6 +436,20 @@ async function sendRefreshToUser(userId: string): Promise<void> {
   );
   app.log.info({ userId, ...sent }, "[refresh] sent refresh command");
 }
+
+// Road routing for the group ride planner: OSRM when OSRM_URL is set, straight-
+// line estimates otherwise (and whenever OSRM cannot answer).
+const { provider: routing, osrmConfigured } = createRoutingProvider(
+  process.env,
+  { warn: (message, detail) => app.log.warn({ detail }, message) },
+);
+if (!osrmConfigured) {
+  app.log.warn(
+    "[routing] OSRM_URL is not set; the ride planner will use straight-line estimates",
+  );
+}
+// One plan at a time per user: the planner UI re-asks on every tweak.
+const ridePlans = new KeyedQueue();
 
 const locationRefresh = new LocationRefreshCoordinator({
   timeoutMs: REFRESH_TIMEOUT_MS,
@@ -1343,7 +1366,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
       ? new Date(row.recorded_at).toISOString()
       : null;
     const useMemory =
-      memory != null && (storedAt == null || memory.recordedAt >= storedAt);
+      memory != null && memoryIsNewer(memory.recordedAt, storedAt);
     return {
       user_id: row.id,
       username: lastKnownName.get(row.id) ?? row.name,
@@ -1476,6 +1499,51 @@ app.post("/api/v1/users/:userId/location-refresh", async (request, reply) => {
   }
   const [entry] = await buildSnapshot(identity.userId, userId);
   return reply.send(entry);
+});
+
+// Plans who drives whom, in which order, for a group going to a place or
+// coming back from it. Stateless: it stores nothing and changes nothing, so
+// read-only tokens may call it.
+app.post("/api/v1/rides/optimize", async (request, reply) => {
+  const identity = await authenticate(request, reply);
+  if (!identity) return reply;
+  const parsed = parseRideRequest(request.body, new Date());
+  if (!parsed.ok) {
+    return reply.code(400).send({ error: parsed.error });
+  }
+
+  await ensureUserExists(identity.userId, identity.displayName);
+  const outcome = await ridePlans.run(identity.userId, () =>
+    planRide(
+      {
+        callerId: identity.userId,
+        now: new Date(),
+        routing,
+        loadUsers: async (ids) => {
+          const rows = await latestPositions(pool, ids, lastKnownLocation);
+          for (const row of rows.values()) {
+            row.name = lastKnownName.get(row.id) ?? row.name;
+          }
+          return rows;
+        },
+        loadHomes: (ids) => loadHomes(pool, ids),
+        loadCheckpoints: (ids) => loadCheckpoints(pool, ids),
+        isHidden: (ownerId, viewerId) => sharing.isHidden(ownerId, viewerId),
+        refresh: async (userId, since) => {
+          // A phone with no registered device can never answer: don't wait.
+          const { rows: devices } = await pool.query(
+            "SELECT 1 FROM user_fcm_tokens WHERE user_id = $1 LIMIT 1",
+            [userId],
+          );
+          return devices.length === 0
+            ? null
+            : locationRefresh.request(userId, since);
+        },
+      },
+      parsed.value,
+    ),
+  );
+  return reply.code(outcome.status).send(outcome.body);
 });
 
 app.get("/api/v1/profile", async (request, reply) => {

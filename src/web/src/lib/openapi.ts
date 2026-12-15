@@ -24,6 +24,84 @@ const rosterEntry = {
     last_seen_at: iso
 };
 
+const rideRequestExample = {
+    trip: {
+        direction: 'to_place',
+        place: { checkpoint_id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1', label: 'Lakeside Cabin' },
+        depart_at: '2026-10-20T19:30:00.000Z'
+    },
+    mode: 'balanced_detours',
+    alpha: 0.6,
+    participants: [
+        { user_id: userId, role: 'driver', passenger_seats: 3 },
+        { user_id: otherUserId, role: 'passenger', origin: { source: 'home' } }
+    ]
+};
+
+const rideResponseExample = {
+    direction: 'to_place',
+    mode: 'balanced_detours',
+    depart_at: '2026-10-20T19:30:00.000Z',
+    place: { label: 'Lakeside Cabin', latitude: 43.9, longitude: 11.5 },
+    objective_value: 3120,
+    optimal: true,
+    routing: 'osrm',
+    routes: [
+        {
+            driver_id: userId,
+            seats_used: 1,
+            seats_total: 3,
+            total_duration_s: 3120,
+            total_distance_m: 41800,
+            direct_duration_s: 2700,
+            polyline: '_p~iF~ps|U_ulLnnqC',
+            polyline_precision: 6,
+            google_maps_url:
+                'https://www.google.com/maps/dir/?api=1&origin=43.770000%2C11.250000&destination=43.900000%2C11.500000&travelmode=driving&waypoints=43.800000%7C11.300000',
+            stops: [
+                {
+                    type: 'start',
+                    user_id: userId,
+                    label: 'alice',
+                    latitude: 43.77,
+                    longitude: 11.25,
+                    eta: '2026-10-20T19:30:00.000Z',
+                    leg_duration_s: 0,
+                    detour_delta_s: 0,
+                    location_source: 'live',
+                    fix_age_s: 42
+                },
+                {
+                    type: 'pickup',
+                    user_id: otherUserId,
+                    label: 'Bob’s flat',
+                    latitude: 43.8,
+                    longitude: 11.3,
+                    eta: '2026-10-20T19:41:00.000Z',
+                    leg_duration_s: 660,
+                    detour_delta_s: 420,
+                    location_source: 'home',
+                    fix_age_s: null
+                },
+                {
+                    type: 'destination',
+                    user_id: userId,
+                    label: 'Lakeside Cabin',
+                    latitude: 43.9,
+                    longitude: 11.5,
+                    eta: '2026-10-20T20:22:00.000Z',
+                    leg_duration_s: 2400,
+                    detour_delta_s: 0,
+                    location_source: 'place',
+                    fix_age_s: null,
+                    passenger_ids: [otherUserId]
+                }
+            ]
+        }
+    ],
+    warnings: []
+};
+
 const checkpoint = {
     id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1',
     name: 'Office',
@@ -166,6 +244,11 @@ export const openApiDocument = {
             description: 'Your location is shared with everyone by default. You can hide it from specific people.'
         },
         {
+            name: 'Group rides',
+            description:
+                'Plans who drives whom for a group going to a place, or coming back from it: which cars to use, who each car picks up and drops off and in which order, with arrival times, the extra minutes each rider adds, a map polyline and a Google Maps link per car. Nothing is stored, so it is safe to call on every tweak.'
+        },
+        {
             name: 'Map rendering',
             description:
                 'Short-lived Mapbox credentials for the phone app. Release builds contain no Mapbox token; the app asks for one before it creates the map. Web clients use their own public token and do not call this.'
@@ -251,6 +334,68 @@ export const openApiDocument = {
                     },
                     '404': { description: 'No checkpoint has that id.' },
                     ...commonErrors
+                }
+            }
+        },
+        '/api/v1/rides/optimize': {
+            post: {
+                tags: ['Group rides'],
+                operationId: 'optimize-ride',
+                summary: 'Plan a group ride',
+                description: [
+                    'Stateless: it stores nothing, so read-only tokens may call it.',
+                    '',
+                    '**Directions.** `to_place`: everyone starts where they are (their live position by default) and goes to `trip.place`. `from_place`: everyone starts at `trip.place` and each person is dropped at their own home by default. Per person, `origin` and `destination` override those defaults.',
+                    '',
+                    '**Locations.** `live` is the person’s newest position, only for people who share it with you (otherwise `403 not_sharing`). A position older than 15 minutes is used with a `stale_gps_location` warning; with no position, or one older than six hours, the person’s home is used instead when they have one. `home` is the checkpoint they picked as home, which is public. `place` is the trip’s place. `checkpoint` is any shared checkpoint. `custom` is a pin you supply.',
+                    '',
+                    '**Cars.** Every driver may be left out of the plan and ride as a passenger when one car will do, unless `driver_required` is true. It defaults to `false` going to a place, and to `true` coming back, where every car is parked at the start. A passenger can be locked to a driver with `preferred_driver_id`.',
+                    '',
+                    '**Times.** Driving times come from the road network without live traffic, plus 60 seconds at every stop that is not the end of a route. When the road network is unavailable the numbers are straight-line estimates and `routing` is `estimate`.',
+                    '',
+                    '**Waiting for phones.** With `refresh_stale`, phones whose position is stale are asked for a fresh one first; the call can then take up to 25 seconds.'
+                ].join('\n'),
+                security: tokenOrSession,
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: { $ref: '#/components/schemas/RideOptimizeRequest' },
+                            example: rideRequestExample
+                        }
+                    }
+                },
+                responses: {
+                    '200': {
+                        description: 'One route per car that is on the road.',
+                        content: {
+                            'application/json': {
+                                schema: { $ref: '#/components/schemas/RideOptimizeResponse' },
+                                example: rideResponseExample
+                            }
+                        }
+                    },
+                    '403': {
+                        description:
+                            'A person you asked for the live position of hides it from you: `{ "error": "not_sharing", "user_ids": [...] }`. Also the usual refusals for the credential.',
+                        content: {
+                            'application/json': {
+                                schema: { $ref: '#/components/schemas/Error' },
+                                example: { error: 'not_sharing', user_ids: [otherUserId] }
+                            }
+                        }
+                    },
+                    '404': {
+                        description:
+                            'A participant does not exist (`{ "error": "Unknown user", "user_ids": [...] }`) or the place’s checkpoint does not.'
+                    },
+                    '422': {
+                        description:
+                            'No plan exists. Either `{ "error": "unresolvable_location", "problems": [{ "user_id", "field": "origin" | "destination", "reason": "no_home_set" | "no_live_location" | "unknown_checkpoint" }] }`, or `{ "error": "no_feasible_plan", "warnings": [{ "code": "insufficient_seats" | "pin_infeasible", "message" }] }`.'
+                    },
+                    '400': { $ref: '#/components/responses/BadRequest' },
+                    '401': { $ref: '#/components/responses/Unauthorized' },
+                    '500': { $ref: '#/components/responses/InternalError' }
                 }
             }
         },
@@ -1383,6 +1528,267 @@ export const openApiDocument = {
             }
         },
         schemas: {
+            LocationSpec: {
+                description:
+                    'Where a person starts or ends. `live` and `home` are resolved on the server; coordinates sent for them are never trusted.',
+                oneOf: [
+                    {
+                        type: 'object',
+                        required: ['source'],
+                        properties: { source: { type: 'string', enum: ['live', 'home', 'place'] } }
+                    },
+                    {
+                        type: 'object',
+                        required: ['source', 'checkpoint_id'],
+                        properties: {
+                            source: { type: 'string', const: 'checkpoint' },
+                            checkpoint_id: { type: 'string', format: 'uuid' }
+                        }
+                    },
+                    {
+                        type: 'object',
+                        required: ['source', 'latitude', 'longitude'],
+                        properties: {
+                            source: { type: 'string', const: 'custom' },
+                            latitude: { type: 'number', minimum: -90, maximum: 90 },
+                            longitude: { type: 'number', minimum: -180, maximum: 180 },
+                            label: { type: 'string', maxLength: 80 }
+                        }
+                    }
+                ]
+            },
+            RideOptimizeRequest: {
+                type: 'object',
+                required: ['trip', 'mode', 'participants'],
+                properties: {
+                    trip: {
+                        type: 'object',
+                        required: ['direction', 'place'],
+                        properties: {
+                            direction: { type: 'string', enum: ['to_place', 'from_place'] },
+                            place: {
+                                type: 'object',
+                                description: 'A checkpoint, or coordinates.',
+                                properties: {
+                                    checkpoint_id: { type: 'string', format: 'uuid' },
+                                    latitude: { type: 'number' },
+                                    longitude: { type: 'number' },
+                                    label: { type: 'string', maxLength: 80 }
+                                }
+                            },
+                            depart_at: {
+                                type: 'string',
+                                format: 'date-time',
+                                description: 'Defaults to now; a time in the past means now. At most 14 days ahead.'
+                            }
+                        }
+                    },
+                    mode: {
+                        type: 'string',
+                        enum: ['fastest_total', 'balanced_detours'],
+                        description:
+                            '`fastest_total` minimises the combined driving time of all cars. `balanced_detours` minimises `alpha` × the combined time + (1 − `alpha`) × the longest single trip, so no driver gets an unfair detour.'
+                    },
+                    alpha: {
+                        type: 'number',
+                        minimum: 0,
+                        maximum: 1,
+                        default: 0.6,
+                        description: 'Only for `balanced_detours`.'
+                    },
+                    refresh_stale: {
+                        type: 'boolean',
+                        default: false,
+                        description: 'Ask phones with a stale position for a fresh one first (up to 25 s).'
+                    },
+                    participants: {
+                        type: 'array',
+                        minItems: 1,
+                        maxItems: 15,
+                        description: 'At most 15 people and 6 drivers, at least one driver, each user once.',
+                        items: {
+                            type: 'object',
+                            required: ['user_id', 'role'],
+                            properties: {
+                                user_id: { type: 'string' },
+                                role: { type: 'string', enum: ['driver', 'passenger'] },
+                                passenger_seats: {
+                                    type: 'integer',
+                                    minimum: 0,
+                                    maximum: 8,
+                                    description: 'Drivers only, required: seats besides the driver’s own.'
+                                },
+                                driver_required: {
+                                    type: 'boolean',
+                                    description:
+                                        'Drivers only. `true` keeps them behind the wheel. Defaults to `false` for `to_place` and `true` for `from_place`.'
+                                },
+                                preferred_driver_id: {
+                                    type: ['string', 'null'],
+                                    description: 'Passengers only: lock them to this driver (who then always drives).'
+                                },
+                                origin: { $ref: '#/components/schemas/LocationSpec' },
+                                destination: { $ref: '#/components/schemas/LocationSpec' }
+                            }
+                        }
+                    }
+                }
+            },
+            RideStop: {
+                type: 'object',
+                required: [
+                    'type',
+                    'user_id',
+                    'label',
+                    'latitude',
+                    'longitude',
+                    'eta',
+                    'leg_duration_s',
+                    'detour_delta_s',
+                    'location_source',
+                    'fix_age_s'
+                ],
+                properties: {
+                    type: {
+                        type: 'string',
+                        enum: ['start', 'pickup', 'dropoff', 'destination'],
+                        description:
+                            'Riders who get out where the driver’s route ends are listed in `passenger_ids` of the `destination` stop instead of as `dropoff` stops.'
+                    },
+                    user_id: { type: 'string' },
+                    label: { type: 'string' },
+                    latitude: { type: 'number' },
+                    longitude: { type: 'number' },
+                    eta: { type: 'string', format: 'date-time', description: 'When the car arrives.' },
+                    leg_duration_s: {
+                        type: 'integer',
+                        description: 'Driving time from the previous stop; 0 at the same place.'
+                    },
+                    detour_delta_s: {
+                        type: 'integer',
+                        description:
+                            'A rider’s stops: seconds the car’s trip grows because of them. The pickup and the dropoff carry the same value, so do not add them up. 0 on `start` and `destination`.'
+                    },
+                    location_source: {
+                        type: 'string',
+                        enum: ['live', 'home', 'custom', 'checkpoint', 'place']
+                    },
+                    fix_age_s: {
+                        type: ['integer', 'null'],
+                        description: 'Live positions only: seconds since the phone last showed a sign of life.'
+                    },
+                    passenger_ids: {
+                        type: 'array',
+                        items: { type: 'string' },
+                        description: '`destination` only.'
+                    }
+                }
+            },
+            RideCarRoute: {
+                type: 'object',
+                required: [
+                    'driver_id',
+                    'seats_used',
+                    'seats_total',
+                    'total_duration_s',
+                    'total_distance_m',
+                    'direct_duration_s',
+                    'polyline',
+                    'polyline_precision',
+                    'google_maps_url',
+                    'stops'
+                ],
+                properties: {
+                    driver_id: { type: 'string' },
+                    seats_used: { type: 'integer', description: 'Riders, not counting the driver.' },
+                    seats_total: { type: 'integer', description: 'Seats besides the driver’s own.' },
+                    total_duration_s: {
+                        type: 'integer',
+                        description: 'Start to the end of the route, stops included.'
+                    },
+                    total_distance_m: { type: 'integer' },
+                    direct_duration_s: {
+                        type: 'integer',
+                        description: 'What the driver would drive alone from their start to their end.'
+                    },
+                    polyline: { type: 'string', description: 'Encoded polyline of the whole route.' },
+                    polyline_precision: {
+                        type: 'integer',
+                        const: 6,
+                        description: 'Decode with 1e6, as OSRM’s polyline6.'
+                    },
+                    google_maps_url: {
+                        type: 'string',
+                        description:
+                            'A directions link through the stops. Google allows 9 waypoints: past that the middle ones are left out, with a `maps_url_truncated` warning.'
+                    },
+                    stops: { type: 'array', items: { $ref: '#/components/schemas/RideStop' } }
+                }
+            },
+            RideOptimizeResponse: {
+                type: 'object',
+                required: [
+                    'direction',
+                    'mode',
+                    'depart_at',
+                    'place',
+                    'objective_value',
+                    'optimal',
+                    'routing',
+                    'routes',
+                    'warnings'
+                ],
+                properties: {
+                    direction: { type: 'string', enum: ['to_place', 'from_place'] },
+                    mode: { type: 'string' },
+                    depart_at: { type: 'string', format: 'date-time' },
+                    place: {
+                        type: 'object',
+                        properties: {
+                            label: { type: 'string' },
+                            latitude: { type: 'number' },
+                            longitude: { type: 'number' }
+                        }
+                    },
+                    objective_value: { type: 'integer', description: 'The score the plan minimises, in seconds.' },
+                    optimal: {
+                        type: 'boolean',
+                        description:
+                            '`false` when the search ran out of time (`solver_timeout`): a good plan, maybe not the best.'
+                    },
+                    routing: {
+                        type: 'string',
+                        enum: ['osrm', 'estimate'],
+                        description: '`estimate` when any time is a straight-line guess.'
+                    },
+                    routes: {
+                        type: 'array',
+                        items: { $ref: '#/components/schemas/RideCarRoute' },
+                        description: 'Only the cars that are on the road. A driver who is missing rides as a passenger.'
+                    },
+                    warnings: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            required: ['code', 'message'],
+                            properties: {
+                                code: {
+                                    type: 'string',
+                                    enum: [
+                                        'stale_gps_location',
+                                        'routing_estimated',
+                                        'unroutable_location',
+                                        'solver_timeout',
+                                        'maps_url_truncated'
+                                    ]
+                                },
+                                user_id: { type: 'string' },
+                                message: { type: 'string' }
+                            }
+                        }
+                    }
+                }
+            },
             Error: errorSchema,
             MapboxToken: {
                 type: 'object',

@@ -77,6 +77,18 @@ test("creating a token needs a read or write scope", () => {
   );
 });
 
+test("read tokens may plan a ride: it is a POST that changes nothing", () => {
+  assert.equal(
+    isAllowedForScope("read", "POST", "/api/v1/rides/optimize"),
+    true,
+  );
+  assert.equal(
+    isAllowedForScope("read", "PUT", "/api/v1/rides/optimize"),
+    false,
+  );
+  assert.equal(isAllowedForScope("read", "PUT", "/api/v1/profile/home"), false);
+});
+
 test("read tokens may only read, plus open the stream", () => {
   assert.equal(isAllowedForScope("read", "GET", "/api/v1/history"), true);
   assert.equal(isAllowedForScope("read", "HEAD", "/api/v1/history"), true);
