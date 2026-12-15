@@ -78,6 +78,32 @@ class CheckpointService {
     _check(response, expected: 200);
   }
 
+  /// The caller's home checkpoint id from the profile, or null when none is
+  /// picked (or its checkpoint was deleted).
+  Future<String?> homeCheckpointId(String accessToken) async {
+    final response = await _api.send(
+      () => _api.httpClient.get(
+        _api.uri('/api/v1/profile'),
+        headers: _api.headers(accessToken),
+      ),
+    );
+    _check(response, expected: 200);
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    return body['home_checkpoint_id'] as String?;
+  }
+
+  /// Picks [id] as the caller's home, or clears it with null.
+  Future<void> setHomeCheckpoint(String accessToken, String? id) async {
+    final response = await _api.send(
+      () => _api.httpClient.put(
+        _api.uri('/api/v1/profile/home'),
+        headers: _api.headers(accessToken, json: true),
+        body: jsonEncode({'checkpoint_id': id}),
+      ),
+    );
+    _check(response, expected: 200);
+  }
+
   String _body(
     String name,
     String emoji,

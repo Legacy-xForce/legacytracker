@@ -9,7 +9,9 @@ import '../../data/network/api_client.dart';
 /// routes (history, the checkpoints screen) see it too. It refetches on
 /// sign-in, app resume and after our own changes; other users' edits show up
 /// at the next refresh rather than live. Whether they are drawn on the map is
-/// a per-phone choice that is remembered.
+/// a per-phone choice that is remembered. The home checkpoint lives on the
+/// server (everyone's homes feed the group ride planner), so it is fetched with
+/// the list and changed through the API rather than remembered here.
 class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   CheckpointsProvider({
     required this._service,
@@ -17,29 +19,23 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   }) : _prefsFuture = prefs {
     WidgetsBinding.instance.addObserver(this);
     prefs?.then((loaded) {
-      var changed = false;
       // A toggle made before the stored choice arrived wins.
-      if (!_showOnMapChanged) {
-        _showOnMap = loaded.getBool(_showOnMapKey) ?? true;
-        changed = true;
-      }
-      if (!_homeChanged) {
-        _homeCheckpointId = loaded.getString(_homeKey);
-        changed = true;
-      }
-      if (changed) _notify();
+      if (_showOnMapChanged) return;
+      _showOnMap = loaded.getBool(_showOnMapKey) ?? true;
+      _notify();
     }, onError: (_) {});
   }
 
   static const _showOnMapKey = 'checkpoints_on_map';
-  static const _homeKey = 'home_checkpoint_id';
 
   final CheckpointService _service;
   final Future<SharedPreferences>? _prefsFuture;
   bool _showOnMap = true;
   bool _showOnMapChanged = false;
   String? _homeCheckpointId;
-  bool _homeChanged = false;
+  // Bumped by every pick and by sign-out, so a slower earlier answer can't
+  // overwrite a newer choice.
+  int _homeEdits = 0;
 
   List<Checkpoint> _checkpoints = const [];
   bool _loading = false;
@@ -55,7 +51,7 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// from the list either way.
   bool get showOnMap => _showOnMap;
 
-  /// The checkpoint picked as home on this device, if any.
+  /// The checkpoint the signed-in user picked as home, if any.
   String? get homeCheckpointId => _homeCheckpointId;
 
   /// The chosen home checkpoint, or null when none is picked or it was deleted.
@@ -68,22 +64,24 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
-  /// Remembers which checkpoint is home on this device. Pass null to clear it.
+  /// Picks [id] as home (null clears it). The change shows at once and is
+  /// rolled back if the server refuses it; the [ApiException] is rethrown so
+  /// the caller can tell the user.
   Future<void> setHomeCheckpoint(String? id) async {
     if (id == _homeCheckpointId) return;
+    final previous = _homeCheckpointId;
+    final generation = _generation;
+    final edit = ++_homeEdits;
     _homeCheckpointId = id;
-    _homeChanged = true;
     _notify();
     try {
-      final prefs = await _prefsFuture;
-      if (prefs == null) return;
-      if (id == null) {
-        await prefs.remove(_homeKey);
-      } else {
-        await prefs.setString(_homeKey, id);
-      }
+      await _service.setHomeCheckpoint(_requireToken(), id);
     } catch (_) {
-      // Only the remembered choice is lost.
+      if (generation == _generation && edit == _homeEdits) {
+        _homeCheckpointId = previous;
+        _notify();
+      }
+      rethrow;
     }
   }
 
@@ -117,6 +115,8 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
     // new session start its own instead of waiting on it.
     _loading = false;
     _checkpoints = const [];
+    _homeCheckpointId = null;
+    _homeEdits++;
     _error = null;
     if (userId == null) {
       _notify();
@@ -138,14 +138,25 @@ class CheckpointsProvider extends ChangeNotifier with WidgetsBindingObserver {
     final token = _getAccessToken();
     if (token == null || _loading) return;
     final generation = _generation;
+    final edits = _homeEdits;
     _loading = true;
     _error = null;
     _notify();
+    // Fetched alongside the list; failing to read it leaves the last known
+    // pick in place instead of failing the list.
+    final home = _service
+        .homeCheckpointId(token)
+        .then<({String? id})?>((id) => (id: id), onError: (_) => null);
     try {
       final list = await _service.list(token);
+      final fetchedHome = await home;
       if (generation != _generation) return;
       list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       _checkpoints = list;
+      // A pick made while this was in flight is newer than the answer.
+      if (fetchedHome != null && edits == _homeEdits) {
+        _homeCheckpointId = fetchedHome.id;
+      }
     } on ApiException catch (e) {
       if (generation != _generation) return;
       _error = e.message;

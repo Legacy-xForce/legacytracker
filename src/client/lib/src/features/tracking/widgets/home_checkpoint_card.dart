@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../data/network/api_client.dart';
 import '../../checkpoints/checkpoints_provider.dart';
 
 /// Lets the user pick one of the shared checkpoints as their home. The pick
-/// is kept on this device until the backend grows a home field.
+/// is saved on the server, so the group ride planner can take everyone home.
 class HomeCheckpointCard extends StatelessWidget {
   const HomeCheckpointCard({super.key});
 
@@ -112,14 +113,11 @@ class HomeCheckpointCard extends StatelessWidget {
                           : null,
                       onTap: () async {
                         Navigator.of(sheetContext).pop();
-                        await live.setHomeCheckpoint(checkpoint.id);
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Home checkpoint set to ${checkpoint.name}.',
-                            ),
-                          ),
+                        await _save(
+                          context,
+                          live,
+                          checkpoint.id,
+                          'Home checkpoint set to ${checkpoint.name}.',
                         );
                       },
                     ),
@@ -192,12 +190,11 @@ class HomeCheckpointCard extends StatelessWidget {
                       title: const Text('Clear home'),
                       onTap: () async {
                         Navigator.of(sheetContext).pop();
-                        await live.setHomeCheckpoint(null);
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                          const SnackBar(
-                            content: Text('Home checkpoint cleared.'),
-                          ),
+                        await _save(
+                          context,
+                          live,
+                          null,
+                          'Home checkpoint cleared.',
                         );
                       },
                     ),
@@ -209,5 +206,27 @@ class HomeCheckpointCard extends StatelessWidget {
         },
       ),
     );
+  }
+
+  /// Saves the pick and says what happened; a refusal is shown, not thrown.
+  static Future<void> _save(
+    BuildContext context,
+    CheckpointsProvider provider,
+    String? id,
+    String done,
+  ) async {
+    String message;
+    try {
+      await provider.setHomeCheckpoint(id);
+      message = done;
+    } on ApiException catch (e) {
+      message = e.message;
+    } catch (_) {
+      message = "Couldn't save your home. Try again.";
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 }

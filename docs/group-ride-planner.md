@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The client mock, a local-only home picker and the server half of the home checkpoint are done; routing and the solver are not started. The Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`) is a mock with hard-coded sample data. This document plans the backend that replaces it and the client work needed to connect it.
+Status: in progress. The client mock, the home checkpoint (server field and endpoint, profile picker synced to it) are done; routing and the solver are not started. The Flutter screen (`src/client/lib/src/features/travel/ride_planner_screen.dart`) is a mock with hard-coded sample data. This document plans the backend that replaces it and the client work needed to connect it.
 
 ## Goal
 
@@ -43,7 +43,6 @@ The mock compiles, analyzes clean and has 9 passing tests. It is not ready for t
 5. **Seats include the driver** in the UI ("2 of 4 seats"). The API will use `passenger_seats`, so the client subtracts 1.
 6. **Routes are strings and a `CustomPainter`.** It needs coordinates, detour seconds and the real polyline, drawn on the existing `MapScene` map (see `features/tracking/widgets/mapbox_map.dart`).
 7. "Open in Maps" and "Share" are snackbars. Fixed departure time (21:48). No loading, error or warnings states, no debounce.
-8. **Home picker stores the choice only in `SharedPreferences`** (`CheckpointsProvider.setHomeCheckpoint`, `home_checkpoint_card.dart`). The server cannot see other people's homes, so it must move to the backend.
 
 ## Design
 
@@ -61,7 +60,7 @@ Added to `src/server/src/db/schema.sql` and mirrored in `ensureBackendSchema()` 
 - Roster entries from `buildSnapshot()` carry `home_checkpoint_id`, including redacted entries (homes are not hidden). The client can then disable "Home" for people without one.
 - Deleting a checkpoint clears the link. The planner then warns `no_home_set`.
 - The planner uses the checkpoint's centre point and ignores its radius.
-- Client: `CheckpointsProvider` calls the endpoint and keeps the local value as a cache. It pushes an existing local pick once so nobody loses it.
+- Client: `CheckpointsProvider` loads the pick with the checkpoint list (`GET /api/v1/profile`) and saves it with `PUT /api/v1/profile/home`, rolling back if the server refuses. Nothing is kept on the device: the local-only picker never shipped, so there is no existing pick to migrate.
 
 ### 2. Routing: OSRM
 
@@ -199,8 +198,8 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
   - [x] `users.home_checkpoint_id` in `schema.sql` and `ensureBackendSchema()`
   - [x] `PUT /api/v1/profile/home`, `home_checkpoint_id` in `GET /api/v1/profile` and roster entries
   - [x] OpenAPI and README entries, server tests (deleted checkpoint, other user's checkpoint)
-  - [x] Flutter: "Home" row on the profile tab with a checkpoint picker (`home_checkpoint_card.dart`), stored on this device only
-  - [ ] Flutter: `CheckpointsProvider` syncs the pick to the endpoint, one-time push of the local pick
+  - [x] Flutter: "Home" row on the profile tab with a checkpoint picker (`home_checkpoint_card.dart`)
+  - [x] Flutter: `CheckpointsProvider` loads and saves the pick through the profile endpoints
   - [ ] `latestPositions()`, staleness rule, sharing rule (`services/ride-locations.ts`)
 - [ ] **M3. Solver and routing client**
   - [ ] `services/routing/*` (OSRM, estimate, fallback, cache)
