@@ -7,6 +7,7 @@ import '../../core/periods.dart';
 import '../../data/models/leaderboard_entry.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/leaderboard_service.dart';
+import '../../data/network/mapbox_token_service.dart';
 import '../../data/network/ride_service.dart';
 import '../checkpoints/checkpoints_provider.dart';
 import '../tracking/tracking_controller.dart';
@@ -27,6 +28,7 @@ class TravelTab extends StatefulWidget {
     required this.baseUrl,
     required this.getAccessToken,
     @visibleForTesting this.service,
+    @visibleForTesting this.withMap = true,
   });
 
   /// The tab sits in an IndexedStack: it loads when first shown and
@@ -36,6 +38,9 @@ class TravelTab extends StatefulWidget {
   final String baseUrl;
   final String? Function() getAccessToken;
   final LeaderboardService? service;
+
+  /// Tests turn the planner's map off: it is a native platform view.
+  final bool withMap;
 
   @override
   State<TravelTab> createState() => _TravelTabState();
@@ -152,6 +157,12 @@ class _TravelTabState extends State<TravelTab> {
     final tracking = context.read<TrackingController?>();
     final checkpoints = context.read<CheckpointsProvider?>();
     final service = RideService(baseUrl: widget.baseUrl);
+    final tokens = widget.withMap
+        ? MapboxTokenService(
+            baseUrl: widget.baseUrl,
+            getAccessToken: widget.getAccessToken,
+          )
+        : null;
     final controller = RidePlannerController(
       service: service,
       getAccessToken: widget.getAccessToken,
@@ -163,8 +174,14 @@ class _TravelTabState extends State<TravelTab> {
     );
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) =>
-            RidePlannerScreen(controller: controller, onClosed: service.close),
+        builder: (_) => RidePlannerScreen(
+          controller: controller,
+          tokenService: tokens,
+          onClosed: () {
+            service.close();
+            tokens?.dispose();
+          },
+        ),
       ),
     );
   }

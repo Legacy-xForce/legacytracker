@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. The Flutter planner now calls it (models, service, controller and screen under `src/client/lib/src/features/travel/`), also checked against the real server with OSRM. Still open: running OSRM in production (M1, needs VPS access), and drawing the road lines on the native Mapbox map instead of the local preview.
+Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. The Flutter planner now calls it (models, service, controller and screen under `src/client/lib/src/features/travel/`), also checked against the real server with OSRM. The planner now draws the roads on the app's Mapbox map (`ride_route_map.dart`). Still open: running OSRM in production (M1, needs VPS access), and a run of the whole planner screen on a phone against a local server (the map alone was checked on an emulator).
 
 ## Goal
 
@@ -41,7 +41,7 @@ The first mock only knew one hard-coded destination. These gaps are closed in `s
 3. **Real people:** the squad is built from the live roster (`TrackingController.peers`), whose entries now carry `home_checkpoint_id`.
 4. **Cars:** passengers default to "any car"; a manual pick is `preferred_driver_id`.
 5. **Seats:** the UI shows `passenger_seats` (seats besides the driver's own), so there is no off-by-one conversion.
-6. **Routes** come from the server: ETAs, detours (said once per rider), the decoded polyline, riders on the destination stop. The preview is still a local `CustomPainter` fitted to the lines; the native `MapScene` is not used yet.
+6. **Routes** come from the server: ETAs, detours (said once per rider), the decoded polyline, riders on the destination stop. The map is the app's Mapbox map (`ride_route_map.dart`): a casing and a coloured road per car, a dot per stop, the place as a circle, and the camera fitted once the style has loaded. Without a token source it shows a placeholder.
 7. **States:** debounced planning with the newest request winning, loading, refusal and error messages with names, warnings (old position with a refresh button), departure time, Open in Maps and Copy link.
 
 ## Design
@@ -67,7 +67,7 @@ Added to `src/server/src/db/schema.sql` and mirrored in `ensureBackendSchema()` 
 Infrastructure (on the VPS, outside this repo; document the compose snippet in `docs/ride-planner.md`):
 
 - `osrm-prep` one-shot service: download the extract, then `osrm-extract -p /opt/car.lua`, `osrm-partition`, `osrm-customize` (MLD) into a named volume.
-- `osrm-routed --algorithm mld --max-table-size 100`, on the Docker network only (`http://osrm:5000`), **no `ports:`** (same rule as the DB).
+- `osrm-routed --algorithm mld --max-table-size 100`, from **the same image that ran the prep job** (an older `osrm/osrm-backend` build refuses the files with a format error), on the Docker network only (`http://osrm:5000`), **no `ports:`** (same rule as the DB).
 - The server reads `OSRM_URL`.
 - Extract: `https://download.geofabrik.de/europe/italy/centro-latest.osm.pbf`. Check its current size and that every region the group drives to is inside it. Check free RAM on the VPS first. Refresh by re-running the prep job (monthly is enough).
 
@@ -229,8 +229,8 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
   - [x] Loading, error, warning and blocker states; refresh of old positions; open in Maps and copy link; real ETAs and detours
   - [x] Tests: `ride_planner_test.dart` (screen), `ride_planner_controller_test.dart`, `ride_service_test.dart`, `roster_home_test.dart`
   - [x] Checked against a local server with real OSRM and PostGIS (both directions, refusals, live positions, stale warning)
-  - [ ] Draw the road lines on the native `MapScene` map instead of the local preview
-  - [ ] Try it on an emulator or phone against a local server
+  - [x] Draw the road lines on the native `MapScene` map (`ride_route_map.dart`); scene helpers and the placeholder are unit tested, and the map was checked on an emulator with real OSRM roads
+  - [ ] Try the whole planner screen on an emulator or phone against a local server (needs a fake sign-in, see the local e2e notes)
 
 ## Testing
 

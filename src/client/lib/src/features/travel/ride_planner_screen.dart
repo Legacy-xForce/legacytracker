@@ -1,16 +1,15 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/tokens.dart';
 import '../../core/widgets.dart';
 import '../../data/models/checkpoint.dart';
 import '../../data/models/ride_plan.dart';
+import '../../data/network/mapbox_token_service.dart';
 import '../tracking/widgets/user_avatar.dart';
 import 'ride_planner_controller.dart';
+import 'ride_route_map.dart';
 
 /// Plans a group ride on the server: who drives, who rides with whom, in which
 /// order everyone is picked up and dropped, going to a place or coming back
@@ -21,6 +20,8 @@ class RidePlannerScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.onClosed,
+    this.tokenService,
+    this.devToken = '',
     @visibleForTesting this.openUrl,
   });
 
@@ -30,6 +31,11 @@ class RidePlannerScreen extends StatefulWidget {
   /// Called once when the screen goes away (to close what the controller
   /// used).
   final VoidCallback? onClosed;
+
+  /// Where the map gets its token; without it (and without [devToken]) the
+  /// map area is a placeholder.
+  final MapboxTokenService? tokenService;
+  final String devToken;
   final Future<bool> Function(Uri url)? openUrl;
 
   @override
@@ -475,10 +481,13 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           children: [
             SizedBox(
               height: 200,
-              child: _RouteMapPreview(
+              child: RideRouteMap(
                 plan: _c.plan,
                 place: _c.place,
+                colors: _carColors(scheme),
                 dimmed: _c.loading,
+                tokenService: widget.tokenService,
+                devToken: widget.devToken,
               ),
             ),
             Expanded(
@@ -817,12 +826,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
         ),
       );
     }
-    final colors = [
-      scheme.primary,
-      scheme.tertiary,
-      scheme.secondary,
-      scheme.error,
-    ];
+    final colors = _carColors(scheme);
     out.add(
       Opacity(
         opacity: _c.loading ? 0.5 : 1,
@@ -846,6 +850,14 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     return out;
   }
 }
+
+/// One colour per car: the route card's edge and the line on the map.
+List<Color> _carColors(ColorScheme scheme) => [
+  scheme.primary,
+  scheme.tertiary,
+  scheme.secondary,
+  scheme.error,
+];
 
 String _plural(int count, String one, String many) =>
     '$count ${count == 1 ? one : many}';
@@ -1516,173 +1528,4 @@ class _RouteTimeline extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The routes drawn from the server's polylines, fitted to the box. A simple
-/// local drawing: no map tiles, so it needs no token and works offline.
-class _RouteMapPreview extends StatelessWidget {
-  const _RouteMapPreview({
-    required this.plan,
-    required this.place,
-    required this.dimmed,
-  });
-
-  final RidePlan? plan;
-  final Checkpoint? place;
-  final bool dimmed;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final colors = [
-      scheme.primary,
-      scheme.tertiary,
-      scheme.secondary,
-      scheme.error,
-    ];
-    return Semantics(
-      label: 'Route preview',
-      child: ColoredBox(
-        color: scheme.surfaceContainerHigh,
-        child: CustomPaint(
-          key: const Key('route-map'),
-          size: Size.infinite,
-          painter: _RouteMapPainter(
-            lines: [
-              for (final car in plan?.cars ?? const <RideCar>[]) car.line,
-            ],
-            stops: [
-              for (final car in plan?.cars ?? const <RideCar>[])
-                [for (final stop in car.stops) stop.position],
-            ],
-            place: place?.center,
-            colors: colors,
-            background: scheme.surfaceContainerHigh,
-            grid: scheme.outlineVariant.withValues(alpha: 0.35),
-            placeColor: scheme.onSurface,
-            alpha: dimmed ? 0.45 : 1,
-          ),
-          child: plan == null
-              ? Center(
-                  child: Text(
-                    place == null
-                        ? 'Pick a place to see the route'
-                        : 'The route will show here',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              : null,
-        ),
-      ),
-    );
-  }
-}
-
-class _RouteMapPainter extends CustomPainter {
-  _RouteMapPainter({
-    required this.lines,
-    required this.stops,
-    required this.place,
-    required this.colors,
-    required this.background,
-    required this.grid,
-    required this.placeColor,
-    required this.alpha,
-  });
-
-  final List<List<LatLng>> lines;
-  final List<List<LatLng>> stops;
-  final LatLng? place;
-  final List<Color> colors;
-  final Color background;
-  final Color grid;
-  final Color placeColor;
-  final double alpha;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final points = <LatLng>[
-      for (final line in lines) ...line,
-      for (final group in stops) ...group,
-      ?place,
-    ];
-    final gridPaint = Paint()
-      ..color = grid
-      ..strokeWidth = 1;
-    for (var x = 0.0; x < size.width; x += 32) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (var y = 0.0; y < size.height; y += 32) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-    if (points.isEmpty) return;
-
-    var minLat = points.first.latitude, maxLat = minLat;
-    var minLng = points.first.longitude, maxLng = minLng;
-    for (final p in points) {
-      minLat = math.min(minLat, p.latitude);
-      maxLat = math.max(maxLat, p.latitude);
-      minLng = math.min(minLng, p.longitude);
-      maxLng = math.max(maxLng, p.longitude);
-    }
-    // Degrees of longitude are shorter away from the equator.
-    final lngScale = math.cos((minLat + maxLat) / 2 * math.pi / 180);
-    final spanX = math.max((maxLng - minLng) * lngScale, 1e-5);
-    final spanY = math.max(maxLat - minLat, 1e-5);
-    const pad = 28.0;
-    final scale = math.min(
-      (size.width - pad * 2) / spanX,
-      (size.height - pad * 2) / spanY,
-    );
-    final offsetX = (size.width - spanX * scale) / 2;
-    final offsetY = (size.height - spanY * scale) / 2;
-    Offset project(LatLng p) => Offset(
-      offsetX + (p.longitude - minLng) * lngScale * scale,
-      offsetY + (maxLat - p.latitude) * scale,
-    );
-
-    for (var i = 0; i < lines.length; i++) {
-      final color = colors[i % colors.length].withValues(alpha: alpha);
-      final path = Path();
-      final line = lines[i].isEmpty ? stops[i] : lines[i];
-      for (var j = 0; j < line.length; j++) {
-        final o = project(line[j]);
-        j == 0 ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 4
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-      for (final stop in stops[i]) {
-        final o = project(stop);
-        canvas.drawCircle(o, 5, Paint()..color = background);
-        canvas.drawCircle(o, 3.5, Paint()..color = color);
-      }
-    }
-    final target = place;
-    if (target != null) {
-      final o = project(target);
-      canvas.drawCircle(o, 8, Paint()..color = background);
-      canvas.drawCircle(
-        o,
-        6,
-        Paint()..color = placeColor.withValues(alpha: alpha),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RouteMapPainter old) =>
-      old.lines != lines ||
-      old.stops != stops ||
-      old.place != place ||
-      old.alpha != alpha ||
-      old.colors != colors;
 }

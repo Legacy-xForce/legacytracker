@@ -525,6 +525,7 @@ void main() {
             baseUrl: 'https://example.test',
             getAccessToken: () => 'token',
             service: service,
+            withMap: false,
           ),
         ),
       ),
