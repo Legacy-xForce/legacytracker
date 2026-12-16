@@ -152,6 +152,11 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 CREATE UNIQUE INDEX IF NOT EXISTS checkpoints_name_uniq
   ON checkpoints (lower(btrim(name)));
 
+-- The checkpoint a user picked as their home (group ride planner). After
+-- checkpoints because of the foreign key; deleting the checkpoint clears it.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS home_checkpoint_id uuid
+  REFERENCES checkpoints(id) ON DELETE SET NULL;
+
 CREATE INDEX IF NOT EXISTS checkpoints_location_gist_idx
   ON checkpoints USING GIST (location);
 

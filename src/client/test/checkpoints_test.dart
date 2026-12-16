@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -149,6 +151,204 @@ void main() {
       addTearDown(reopened.dispose);
       await Future<void>.delayed(const Duration(milliseconds: 10));
       expect(reopened.showOnMap, isFalse);
+    });
+  });
+
+  group('CheckpointsProvider home checkpoint', () {
+    // A tiny stand-in for the server: a checkpoint list, the profile's home
+    // and PUT /profile/home with the real 404 for an unknown checkpoint.
+    late String? serverHome;
+    late int failPutsWith;
+    late List<String> calls;
+
+    CheckpointsProvider providerForServer({List<String> known = const []}) {
+      calls = [];
+      failPutsWith = 0;
+      final service = CheckpointService(
+        baseUrl: 'https://example.test',
+        httpClient: MockClient((request) async {
+          calls.add('${request.method} ${request.url.path}');
+          const json = {'content-type': 'application/json; charset=utf-8'};
+          if (request.method == 'GET' &&
+              request.url.path == '/api/v1/profile') {
+            return http.Response(
+              jsonEncode({
+                'id': 'u',
+                'name': 'U',
+                'home_checkpoint_id': serverHome,
+              }),
+              200,
+              headers: json,
+            );
+          }
+          if (request.method == 'GET') {
+            return http.Response(
+              jsonEncode({
+                'checkpoints': [
+                  for (final id in known)
+                    {
+                      'id': id,
+                      'name': id,
+                      'emoji': '',
+                      'latitude': 45.0,
+                      'longitude': 9.0,
+                      'radius_m': 80,
+                      'created_by': 'u',
+                      'can_edit': true,
+                    },
+                ],
+              }),
+              200,
+              headers: json,
+            );
+          }
+          if (failPutsWith != 0) {
+            return http.Response('{}', failPutsWith, headers: json);
+          }
+          final id =
+              (jsonDecode(request.body)
+                      as Map<String, dynamic>)['checkpoint_id']
+                  as String?;
+          if (id != null && !known.contains(id)) {
+            return http.Response(
+              '{"error":"Checkpoint not found"}',
+              404,
+              headers: json,
+            );
+          }
+          serverHome = id;
+          return http.Response('{}', 200, headers: json);
+        }),
+      );
+      final provider = CheckpointsProvider(service: service);
+      addTearDown(provider.dispose);
+      provider.bindSession(userId: 'u', getAccessToken: () => 'token');
+      return provider;
+    }
+
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 20));
+
+    test('loads the saved home along with the list', () async {
+      serverHome = 'home';
+      final provider = providerForServer(known: ['home', 'work']);
+      await settle();
+      expect(provider.homeCheckpoint?.id, 'home');
+    });
+
+    test('a home without a checkpoint in the list reads as none', () async {
+      serverHome = 'gone';
+      final provider = providerForServer(known: ['work']);
+      await settle();
+      expect(provider.homeCheckpointId, 'gone');
+      expect(provider.homeCheckpoint, isNull);
+    });
+
+    test('picks and clears the home through the server', () async {
+      serverHome = null;
+      final provider = providerForServer(known: ['home', 'work']);
+      await settle();
+      expect(provider.homeCheckpoint, isNull);
+
+      await provider.setHomeCheckpoint('home');
+      expect(provider.homeCheckpoint?.id, 'home');
+      expect(serverHome, 'home');
+      expect(calls, contains('PUT /api/v1/profile/home'));
+
+      await provider.setHomeCheckpoint(null);
+      expect(provider.homeCheckpointId, isNull);
+      expect(serverHome, isNull);
+    });
+
+    test('picking the current home again sends nothing', () async {
+      serverHome = 'home';
+      final provider = providerForServer(known: ['home']);
+      await settle();
+      calls.clear();
+      await provider.setHomeCheckpoint('home');
+      expect(calls, isEmpty);
+    });
+
+    test('a refused pick is rolled back and reported', () async {
+      serverHome = 'home';
+      final provider = providerForServer(known: ['home', 'work']);
+      await settle();
+
+      await expectLater(
+        provider.setHomeCheckpoint('deleted-meanwhile'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            'This checkpoint no longer exists.',
+          ),
+        ),
+      );
+      expect(provider.homeCheckpointId, 'home');
+      expect(serverHome, 'home');
+
+      failPutsWith = 500;
+      await expectLater(
+        provider.setHomeCheckpoint('work'),
+        throwsA(isA<ApiException>()),
+      );
+      expect(provider.homeCheckpointId, 'home');
+    });
+
+    test('a refresh does not undo a pick made while it was loading', () async {
+      serverHome = null;
+      final provider = providerForServer(known: ['home']);
+      // The initial load is still in flight here.
+      await provider.setHomeCheckpoint('home');
+      await settle();
+      expect(provider.homeCheckpointId, 'home');
+    });
+
+    test('signing out forgets the home', () async {
+      serverHome = 'home';
+      final provider = providerForServer(known: ['home']);
+      await settle();
+      expect(provider.homeCheckpoint, isNotNull);
+      provider.bindSession(userId: null, getAccessToken: () => null);
+      expect(provider.homeCheckpointId, isNull);
+    });
+
+    test('losing the profile call keeps the list and the last home', () async {
+      serverHome = 'home';
+      var profileFails = false;
+      final provider = CheckpointsProvider(
+        service: CheckpointService(
+          baseUrl: 'https://example.test',
+          httpClient: MockClient((request) async {
+            const json = {'content-type': 'application/json; charset=utf-8'};
+            if (request.url.path == '/api/v1/profile') {
+              return profileFails
+                  ? http.Response('{}', 500, headers: json)
+                  : http.Response(
+                      '{"home_checkpoint_id":"home"}',
+                      200,
+                      headers: json,
+                    );
+            }
+            return http.Response(
+              '{"checkpoints":[{"id":"home","name":"home","latitude":45,"longitude":9,'
+              '"radius_m":80,"created_by":"u","can_edit":true}]}',
+              200,
+              headers: json,
+            );
+          }),
+        ),
+      );
+      addTearDown(provider.dispose);
+      provider.bindSession(userId: 'u', getAccessToken: () => 'token');
+      await settle();
+      expect(provider.homeCheckpoint?.id, 'home');
+
+      profileFails = true;
+      await provider.refresh();
+      expect(provider.error, isNull);
+      expect(provider.checkpoints, hasLength(1));
+      expect(provider.homeCheckpoint?.id, 'home');
     });
   });
 

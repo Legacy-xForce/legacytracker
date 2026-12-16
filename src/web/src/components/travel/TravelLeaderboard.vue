@@ -15,7 +15,7 @@ import { useLeaderboardStore } from '../../stores/leaderboard';
 
 defineProps<{ selfId: string }>();
 // Tapping an entry opens that person's history, like the app's leaderboard cards.
-const emit = defineEmits<{ history: [entry: LeaderboardEntry] }>();
+const emit = defineEmits<{ history: [entry: LeaderboardEntry]; plan: [] }>();
 
 const board = useLeaderboardStore();
 
@@ -67,6 +67,13 @@ function onTabKey(event: KeyboardEvent) {
 
 <template>
     <div class="px-4 pt-1 pb-8">
+        <button
+            class="bg-primary-container text-on-primary-container type-label-lg mb-3 flex h-12 w-full items-center justify-center gap-2 rounded-full"
+            data-plan-ride
+            @click="emit('plan')"
+        >
+            <Icon name="directionsCar" :size="20" /> Plan a group ride
+        </button>
         <div class="bg-surface-container flex rounded-full p-1" role="tablist" aria-label="Period" @keydown="onTabKey">
             <button
                 v-for="option in KINDS"

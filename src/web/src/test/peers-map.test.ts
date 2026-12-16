@@ -21,6 +21,7 @@ function peer(id: string, name: string, latitude: number | null, longitude: numb
         batteryLevel: null,
         isCharging: null,
         appVersion: null,
+        homeCheckpointId: null,
         trackingIssues: []
     };
 }

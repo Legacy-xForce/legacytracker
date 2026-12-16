@@ -18,6 +18,10 @@ class UserProfile {
   /// Installed app version this user's phone last reported; null until it does.
   String? appVersion;
 
+  /// The checkpoint this user picked as their home, if any. Homes are public
+  /// (so are checkpoints), and the group ride planner takes people home to it.
+  String? homeCheckpointId;
+
   /// Phone settings this user's device last reported as blocking location
   /// updates; empty when nothing is wrong (or nothing was reported yet).
   List<TrackingIssue> trackingIssues;
@@ -49,6 +53,7 @@ class UserProfile {
     this.batteryLevel,
     this.isCharging,
     this.appVersion,
+    this.homeCheckpointId,
     this.trackingIssues = const [],
     this.lastLocation,
     this.lastSeenAt,
@@ -66,6 +71,7 @@ class UserProfile {
     batteryLevel: (data['battery_level'] as num?)?.toInt(),
     isCharging: data['is_charging'] as bool?,
     appVersion: data['app_version'] as String?,
+    homeCheckpointId: data['home_checkpoint_id'] as String?,
   );
 
   /// Whether we haven't heard from this user's device for long enough that

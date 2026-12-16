@@ -311,6 +311,11 @@ class RemoteBackend implements Backend {
     if (appVersion != null && appVersion.isNotEmpty) {
       profile.appVersion = appVersion;
     }
+    // Homes are public, so this arrives even for people who hide from us; a
+    // null is "none picked", a missing key leaves it as it was.
+    if (payload.containsKey('home_checkpoint_id')) {
+      profile.homeCheckpointId = payload['home_checkpoint_id'] as String?;
+    }
     // An empty list is a report that nothing is wrong; a missing field
     // leaves it as it was.
     if (payload.containsKey('tracking_issues')) {

@@ -1,0 +1,500 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../../data/models/checkpoint.dart';
+import '../../data/models/ride_plan.dart';
+import '../../data/models/user_model.dart';
+import '../../data/network/api_client.dart';
+import '../../data/network/ride_service.dart';
+
+/// Seats besides the driver's own that a new driver starts with.
+const int kDefaultPassengerSeats = 3;
+const int kMaxPassengerSeats = 8;
+
+/// One person in the squad and what the planner knows about their ride.
+class RideMember {
+  RideMember(
+    this.user, {
+    this.isDriver = false,
+    this.passengerSeats = kDefaultPassengerSeats,
+  });
+
+  final UserProfile user;
+  bool isDriver;
+
+  /// Seats besides the driver's own; only meaningful for drivers.
+  int passengerSeats;
+
+  /// A driver this passenger must ride with; null lets the planner choose.
+  String? pinnedDriverId;
+
+  /// Null means the direction's default (live position going there, the place
+  /// coming back from it; the place going there, home coming back).
+  RideLocation? origin;
+  RideLocation? destination;
+
+  String get id => user.id;
+  String get name => user.name;
+}
+
+/// Something that stops a plan from being asked for at all, with the person
+/// to blame.
+class RideBlocker {
+  const RideBlocker(this.userId, this.message);
+  final String userId;
+  final String message;
+}
+
+/// Holds the squad, the trip and the mode, and asks the server for a plan
+/// whenever any of them changes: after a short pause, with the newest request
+/// winning, so toggling a seat count a few times asks once.
+class RidePlannerController extends ChangeNotifier {
+  RidePlannerController({
+    required this._service,
+    required this._getAccessToken,
+    required this.self,
+    required List<UserProfile> peers,
+    required this.checkpoints,
+    required this._selfHomeCheckpointId,
+    this.debounce = const Duration(milliseconds: 350),
+  }) : _roster = [self, ...peers] {
+    members.add(RideMember(self, isDriver: true));
+  }
+
+  final RideService _service;
+  final String? Function() _getAccessToken;
+  final Duration debounce;
+  final UserProfile self;
+  final List<Checkpoint> checkpoints;
+  final String? _selfHomeCheckpointId;
+  final List<UserProfile> _roster;
+
+  /// The squad, in the order people were added.
+  final List<RideMember> members = [];
+
+  RideDirection _direction = RideDirection.toPlace;
+  RideMode _mode = RideMode.fastestTotal;
+  Checkpoint? _place;
+  DateTime? _departAt;
+
+  RidePlan? _plan;
+  Object? _error;
+  bool _loading = false;
+  int _sequence = 0;
+  Timer? _timer;
+  bool _disposed = false;
+
+  RideDirection get direction => _direction;
+  RideMode get mode => _mode;
+
+  /// The place everyone goes to, or leaves from.
+  Checkpoint? get place => _place;
+
+  /// When the cars leave; null means now.
+  DateTime? get departAt => _departAt;
+
+  /// The newest plan the server gave; kept on screen (dimmed) while the next
+  /// one is on its way.
+  RidePlan? get plan => _plan;
+  bool get loading => _loading;
+
+  /// Why there is no plan: a refusal or a failure of the call itself.
+  Object? get error => _error;
+
+  List<RideMember> get drivers => [
+    for (final member in members)
+      if (member.isDriver) member,
+  ];
+
+  List<RideMember> get passengers => [
+    for (final member in members)
+      if (!member.isDriver) member,
+  ];
+
+  /// People in the roster who are not in the squad yet.
+  List<UserProfile> get candidates => [
+    for (final user in _roster)
+      if (!members.any((member) => member.id == user.id)) user,
+  ];
+
+  String nameOf(String userId) {
+    for (final user in _roster) {
+      if (user.id == userId) return userId == self.id ? 'You' : user.name;
+    }
+    return 'Someone';
+  }
+
+  bool _isYou(String userId) => userId == self.id;
+
+  /// How a sentence refers to [userId] as the object ("pick up you").
+  String objectOf(String userId) => _isYou(userId) ? 'you' : nameOf(userId);
+
+  /// "Your" or "Bob's".
+  String possessiveOf(String userId) =>
+      _isYou(userId) ? 'Your' : "${nameOf(userId)}'s";
+
+  String _have(String userId) => _isYou(userId) ? 'have' : 'has';
+  String _be(String userId) => _isYou(userId) ? 'are' : 'is';
+
+  Checkpoint? checkpointById(String? id) {
+    if (id == null) return null;
+    for (final checkpoint in checkpoints) {
+      if (checkpoint.id == id) return checkpoint;
+    }
+    return null;
+  }
+
+  /// The checkpoint [userId] picked as home, if it still exists.
+  Checkpoint? homeOf(String userId) => checkpointById(
+    userId == self.id
+        ? _selfHomeCheckpointId
+        : _roster
+              .where((user) => user.id == userId)
+              .map((user) => user.homeCheckpointId)
+              .firstOrNull,
+  );
+
+  /// Seats in all the cars on offer, drivers excluded.
+  int get passengerSeats =>
+      drivers.fold(0, (sum, driver) => sum + driver.passengerSeats);
+
+  /// Riders who need a seat, left-out drivers not counted.
+  int get riders => passengers.length;
+
+  /// Where [member] starts, as the planner will use it: their own choice, else
+  /// home for someone who hides their location, else null (the default).
+  RideLocation? effectiveOrigin(RideMember member) {
+    if (member.origin != null) return member.origin;
+    if (_direction == RideDirection.toPlace &&
+        !member.user.sharesWithMe &&
+        homeOf(member.id) != null) {
+      return const RideLocation.home();
+    }
+    return null;
+  }
+
+  /// People the plan cannot be asked for yet, with a sentence each.
+  List<RideBlocker> get blockers {
+    final blocked = <RideBlocker>[];
+    for (final member in members) {
+      final name = nameOf(member.id);
+      if (_direction == RideDirection.toPlace) {
+        if (member.origin == null &&
+            !member.user.sharesWithMe &&
+            homeOf(member.id) == null) {
+          blocked.add(
+            RideBlocker(
+              member.id,
+              '$name hides their location and ${_have(member.id)} no home '
+              'set. Choose where to pick ${objectOf(member.id)} up.',
+            ),
+          );
+        }
+      } else if (member.destination == null && homeOf(member.id) == null) {
+        blocked.add(
+          RideBlocker(
+            member.id,
+            '$name ${_have(member.id)} no home set. Choose where to drop '
+            '${objectOf(member.id)} off.',
+          ),
+        );
+      }
+    }
+    return blocked;
+  }
+
+  /// Whether enough is chosen to ask for a plan.
+  bool get canPlan =>
+      _place != null &&
+      members.length >= 2 &&
+      drivers.isNotEmpty &&
+      blockers.isEmpty;
+
+  /// What stops the plan, as a hint for the screen; null when it can be made.
+  String? get missing {
+    if (_place == null) {
+      return _direction == RideDirection.toPlace
+          ? 'Pick where everyone is going.'
+          : 'Pick where everyone is leaving from.';
+    }
+    if (members.length < 2) return 'Add the people who are riding.';
+    if (drivers.isEmpty) {
+      return 'Someone has to drive: make one person a driver.';
+    }
+    return null;
+  }
+
+  RideRequest buildRequest({bool refreshStale = false}) => RideRequest(
+    direction: _direction,
+    placeCheckpointId: _place!.id,
+    mode: _mode,
+    departAt: _departAt,
+    refreshStale: refreshStale,
+    participants: [
+      for (final member in members)
+        RideParticipant(
+          userId: member.id,
+          isDriver: member.isDriver,
+          passengerSeats: member.isDriver ? member.passengerSeats : null,
+          preferredDriverId: member.isDriver ? null : member.pinnedDriverId,
+          origin: effectiveOrigin(member),
+          destination: member.destination,
+        ),
+    ],
+  );
+
+  // --- Changing the setup: every change plans again. ---
+
+  void setDirection(RideDirection direction) {
+    if (direction == _direction) return;
+    _direction = direction;
+    // Overrides were chosen for the other direction.
+    for (final member in members) {
+      member.origin = null;
+      member.destination = null;
+    }
+    _changed();
+  }
+
+  void setMode(RideMode mode) {
+    if (mode == _mode) return;
+    _mode = mode;
+    _changed();
+  }
+
+  void setPlace(Checkpoint place) {
+    if (_place?.id == place.id) return;
+    _place = place;
+    _changed();
+  }
+
+  /// A time in the future, or null for now.
+  void setDepartAt(DateTime? time) {
+    if (time == _departAt) return;
+    _departAt = time;
+    _changed();
+  }
+
+  void addMember(UserProfile user, {bool driver = false}) {
+    if (members.any((member) => member.id == user.id)) return;
+    members.add(RideMember(user, isDriver: driver));
+    _changed();
+  }
+
+  void removeMember(String userId) {
+    final before = members.length;
+    members.removeWhere((member) => member.id == userId);
+    if (members.length == before) return;
+    for (final member in members) {
+      if (member.pinnedDriverId == userId) member.pinnedDriverId = null;
+    }
+    _changed();
+  }
+
+  void setDriver(String userId, bool isDriver) {
+    final member = _member(userId);
+    if (member == null || member.isDriver == isDriver) return;
+    member.isDriver = isDriver;
+    member.pinnedDriverId = null;
+    if (!isDriver) {
+      for (final other in members) {
+        if (other.pinnedDriverId == userId) other.pinnedDriverId = null;
+      }
+    }
+    _changed();
+  }
+
+  void setSeats(String userId, int passengerSeats) {
+    final member = _member(userId);
+    if (member == null) return;
+    final seats = passengerSeats.clamp(0, kMaxPassengerSeats);
+    if (seats == member.passengerSeats) return;
+    member.passengerSeats = seats;
+    _changed();
+  }
+
+  /// Locks a passenger to a driver's car; null goes back to "any car".
+  void pinCar(String passengerId, String? driverId) {
+    final member = _member(passengerId);
+    if (member == null || member.isDriver) return;
+    if (driverId != null && _member(driverId)?.isDriver != true) return;
+    member.pinnedDriverId = driverId;
+    _changed();
+  }
+
+  void setOrigin(String userId, RideLocation? location) {
+    final member = _member(userId);
+    if (member == null) return;
+    member.origin = location;
+    _changed();
+  }
+
+  void setDestination(String userId, RideLocation? location) {
+    final member = _member(userId);
+    if (member == null) return;
+    member.destination = location;
+    _changed();
+  }
+
+  RideMember? _member(String userId) {
+    for (final member in members) {
+      if (member.id == userId) return member;
+    }
+    return null;
+  }
+
+  // --- Planning. ---
+
+  void _changed() {
+    _timer?.cancel();
+    // Whatever was in flight is about an older setup.
+    _sequence++;
+    if (!canPlan) {
+      _plan = null;
+      _error = null;
+      _loading = false;
+      _notify();
+      return;
+    }
+    _loading = true;
+    _notify();
+    if (debounce == Duration.zero) {
+      unawaited(_run(_sequence, refreshStale: false));
+    } else {
+      final sequence = _sequence;
+      _timer = Timer(
+        debounce,
+        () => unawaited(_run(sequence, refreshStale: false)),
+      );
+    }
+  }
+
+  /// Plans again right now, first asking phones with an old position for a
+  /// fresh one. Slower: the server may wait for them.
+  Future<void> refreshPositions() {
+    if (!canPlan) return Future.value();
+    _timer?.cancel();
+    final sequence = ++_sequence;
+    _loading = true;
+    _notify();
+    return _run(sequence, refreshStale: true);
+  }
+
+  /// Tries again after a failure.
+  Future<void> retry() {
+    if (!canPlan) return Future.value();
+    _timer?.cancel();
+    final sequence = ++_sequence;
+    _loading = true;
+    _notify();
+    return _run(sequence, refreshStale: false);
+  }
+
+  Future<void> _run(int sequence, {required bool refreshStale}) async {
+    final token = _getAccessToken();
+    if (token == null) {
+      _finish(sequence, error: ApiException('You are signed out.'));
+      return;
+    }
+    try {
+      final plan = await _service.optimize(
+        token,
+        buildRequest(refreshStale: refreshStale),
+      );
+      _finish(sequence, plan: plan);
+    } catch (error) {
+      _finish(sequence, error: error);
+    }
+  }
+
+  void _finish(int sequence, {RidePlan? plan, Object? error}) {
+    // A newer change started another request: this answer is about the past.
+    if (_disposed || sequence != _sequence) return;
+    _loading = false;
+    _plan = plan;
+    _error = error;
+    _notify();
+  }
+
+  /// A sentence for [error], with names instead of ids.
+  String describeError(Object error) {
+    if (error is! RideRefusal) {
+      return error is ApiException
+          ? error.message
+          : 'Something went wrong. Try again.';
+    }
+    String names(Iterable<String> ids) {
+      final list = ids.toSet().map(nameOf).toList();
+      if (list.length <= 1) return list.join();
+      return '${list.sublist(0, list.length - 1).join(', ')} and ${list.last}';
+    }
+
+    switch (error.kind) {
+      case RideRefusalKind.notSharing:
+        final who = error.userIds.toSet();
+        return '${names(who)} ${who.length == 1 ? 'hides' : 'hide'} their '
+            'location from you. Pick where to collect them, or use their home.';
+      case RideRefusalKind.unresolvable:
+        final parts = <String>[];
+        for (final problem in error.problems) {
+          final name = nameOf(problem.userId);
+          final have = _have(problem.userId);
+          parts.add(switch (problem.reason) {
+            'no_home_set' => '$name $have no home set',
+            'no_live_location' => '$name $have no known position',
+            _ => '${possessiveOf(problem.userId)} place is no longer there',
+          });
+        }
+        return '${parts.join('; ')}. Choose where for them.';
+      case RideRefusalKind.noFeasiblePlan:
+        if (error.warningCodes.contains('pin_infeasible')) {
+          return 'A rider is locked to a car that cannot take them. Unlock '
+              'them or add seats.';
+        }
+        return 'There are not enough seats for everyone. Add seats or another '
+            'driver.';
+      case RideRefusalKind.unknown:
+        return 'Someone in the plan, or the place, no longer exists. Pick '
+            'again.';
+      case RideRefusalKind.invalid:
+        return error.message;
+    }
+  }
+
+  /// A sentence for [warning], with names instead of ids.
+  String describeWarning(RideWarning warning) {
+    final id = warning.userId;
+    switch (warning.code) {
+      case 'stale_gps_location':
+        return '${id == null ? "Someone's" : possessiveOf(id)} position is '
+            'old. Refresh positions, or pick where to collect '
+            '${id == null ? 'them' : objectOf(id)}.';
+      case 'routing_estimated':
+        return 'The road network is not available, so the times are rough '
+            'estimates.';
+      case 'unroutable_location':
+        return '${id == null ? 'A start' : nameOf(id)} '
+            '${id == null ? 'is' : _be(id)} outside the mapped area: that part '
+            'is an estimate.';
+      case 'solver_timeout':
+        return 'This is a good plan, but there may be a slightly better one.';
+      case 'maps_url_truncated':
+        return 'Too many stops for one Google Maps link: some are left out of '
+            'it.';
+      default:
+        return warning.message;
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    super.dispose();
+  }
+}

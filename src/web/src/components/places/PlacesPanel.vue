@@ -50,6 +50,7 @@ const saving = ref(false);
 const pendingDelete = ref<Checkpoint | null>(null);
 const deleting = ref(false);
 const listError = ref<string | null>(null);
+const savingHome = ref(false);
 
 const visible = computed(() => {
     const needle = query.value.trim().toLowerCase();
@@ -123,6 +124,20 @@ async function save() {
         else saveError.value = errorMessage(error);
     } finally {
         saving.value = false;
+    }
+}
+
+/** Makes `checkpoint` the viewer's home (or, when it already is, clears it). The ride planner starts from it. */
+async function toggleHome(checkpoint: Checkpoint) {
+    if (savingHome.value) return;
+    savingHome.value = true;
+    listError.value = null;
+    try {
+        await store.setHome(store.homeId === checkpoint.id ? null : checkpoint.id);
+    } catch (error) {
+        listError.value = errorMessage(error);
+    } finally {
+        savingHome.value = false;
     }
 }
 
@@ -344,6 +359,16 @@ onBeforeUnmount(() => {
                             >
                         </span>
                     </button>
+                    <IconButton
+                        :icon="store.homeId === checkpoint.id ? 'homeFill' : 'home'"
+                        :label="store.homeId === checkpoint.id ? 'Remove as my home' : 'Set as my home'"
+                        :icon-size="22"
+                        :variant="store.homeId === checkpoint.id ? 'primary' : 'muted'"
+                        :aria-pressed="store.homeId === checkpoint.id"
+                        :disabled="savingHome"
+                        data-home
+                        @click="toggleHome(checkpoint)"
+                    />
                     <IconButton
                         v-if="checkpoint.canEdit"
                         icon="trash"

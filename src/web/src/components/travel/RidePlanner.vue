@@ -1,0 +1,489 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted } from 'vue';
+import UserAvatar from '../UserAvatar.vue';
+import Icon from '../ui/Icon.vue';
+import IconButton from '../ui/IconButton.vue';
+import ProgressBar from '../ui/ProgressBar.vue';
+import StateBlock from '../ui/StateBlock.vue';
+import { formatClock, formatDistance, formatTripDuration, plural } from '../../lib/format';
+import {
+    carColorToken,
+    extraMinutes,
+    longestDurationS,
+    totalDurationS,
+    type RideCar,
+    type RideDirection,
+    type RideLocation,
+    type RideMode
+} from '../../lib/ride-plan';
+import { showToast } from '../../lib/toast';
+import { useCheckpointsStore } from '../../stores/checkpoints';
+import { MAX_PASSENGER_SEATS, MAX_PEOPLE, useRidesStore, type RideMember } from '../../stores/rides';
+
+const rides = useRidesStore();
+const checkpoints = useCheckpointsStore();
+
+const DIRECTIONS: { id: RideDirection; label: string }[] = [
+    { id: 'to_place', label: 'To a place' },
+    { id: 'from_place', label: 'Back home' }
+];
+const MODES: { id: RideMode; label: string }[] = [
+    { id: 'fastest_total', label: 'Fastest total' },
+    { id: 'balanced_detours', label: 'Balanced detours' }
+];
+const FIELD =
+    'bg-surface-container-high text-on-surface type-body-md focus-visible:outline-primary h-11 w-full rounded-lg px-3 outline-offset-2';
+
+onMounted(() => rides.begin());
+onBeforeUnmount(() => rides.reset());
+
+const places = computed(() => [...checkpoints.checkpoints].sort((a, b) => a.name.localeCompare(b.name)));
+const placeName = computed(() => rides.place?.name ?? 'the place');
+const departValue = computed(() => (rides.departAt === null ? '' : toLocalInput(rides.departAt)));
+const staleWarning = computed(() => rides.plan?.warnings.some((w) => w.code === 'stale_gps_location') ?? false);
+const seatsLine = computed(
+    () =>
+        `${plural(rides.riders, 'rider')} · ${plural(rides.passengerSeats, 'free seat')} in ${plural(rides.drivers.length, 'car')}`
+);
+
+/** What a `datetime-local` input shows for an epoch time, in the viewer's zone. */
+function toLocalInput(time: number): string {
+    const date = new Date(time);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function onDepart(event: Event) {
+    const value = (event.target as HTMLInputElement).value;
+    const time = value ? new Date(value).getTime() : NaN;
+    rides.setDepartAt(Number.isFinite(time) ? time : null);
+}
+
+// Native selects carry strings: '' is "the default", `cp:<id>` a saved place.
+function locationValue(location: RideLocation | null): string {
+    if (!location) return '';
+    return location.source === 'checkpoint' ? `cp:${location.checkpoint_id}` : location.source;
+}
+
+function parseLocation(value: string): RideLocation | null {
+    if (value === 'live' || value === 'home' || value === 'place') return { source: value };
+    if (value.startsWith('cp:')) return { source: 'checkpoint', checkpoint_id: value.slice(3) };
+    return null;
+}
+
+function originDefault(member: RideMember): string {
+    if (rides.direction === 'from_place') return placeName.value;
+    return rides.effectiveOrigin(member)?.source === 'home' ? 'Home (location hidden)' : 'Live position';
+}
+
+function destinationDefault(): string {
+    return rides.direction === 'from_place' ? 'Their home' : placeName.value;
+}
+
+function onAdd(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    if (select.value) rides.addMember(select.value);
+    select.value = '';
+}
+
+function onPin(member: RideMember, event: Event) {
+    rides.pinCar(member.id, (event.target as HTMLSelectElement).value || null);
+}
+
+function nameFor(member: RideMember): string {
+    return rides.nameOf(member.id);
+}
+
+function openable(url: string): boolean {
+    return /^https:\/\//.test(url);
+}
+
+async function copyLink(car: RideCar) {
+    try {
+        await navigator.clipboard.writeText(car.googleMapsUrl);
+        showToast('Link copied');
+    } catch {
+        showToast('Could not copy the link');
+    }
+}
+
+function tokenColor(index: number): string {
+    return `var(--color-${carColorToken(index)})`;
+}
+
+function carSummary(car: RideCar): string {
+    const extra = extraMinutes(car);
+    return `${car.seatsUsed} of ${car.seatsTotal} seats · ${formatDistance(car.totalDistanceM)}${extra > 0 ? ` · +${extra} min for riders` : ''}`;
+}
+</script>
+
+<template>
+    <div class="space-y-5 px-4 pt-1 pb-8" data-ride-planner>
+        <!-- The trip: which way, and the place. -->
+        <section class="space-y-3" aria-label="Trip">
+            <div class="bg-surface-container flex rounded-full p-1" role="group" aria-label="Direction">
+                <button
+                    v-for="option in DIRECTIONS"
+                    :key="option.id"
+                    class="type-label-lg min-h-11 flex-1 rounded-full py-2 font-semibold transition-colors"
+                    :class="
+                        rides.direction === option.id
+                            ? 'bg-secondary-container text-on-secondary-container'
+                            : 'text-on-surface-variant hover:bg-on-surface/5'
+                    "
+                    :aria-pressed="rides.direction === option.id"
+                    :data-direction="option.id"
+                    @click="rides.setDirection(option.id)"
+                >
+                    {{ option.label }}
+                </button>
+            </div>
+
+            <label class="block">
+                <span class="type-label-md text-on-surface-variant mb-1 block px-1">
+                    {{
+                        rides.direction === 'to_place' ? 'Where is everyone going?' : 'Where is everyone leaving from?'
+                    }}
+                </span>
+                <select
+                    :class="FIELD"
+                    :value="rides.placeId ?? ''"
+                    data-place
+                    @change="rides.setPlace(($event.target as HTMLSelectElement).value)"
+                >
+                    <option value="" disabled>Choose a checkpoint</option>
+                    <option v-for="place in places" :key="place.id" :value="place.id">
+                        {{ place.emoji ? `${place.emoji} ` : '' }}{{ place.name }}
+                    </option>
+                </select>
+            </label>
+            <p v-if="checkpoints.loaded && places.length === 0" class="type-body-sm text-on-surface-variant px-1">
+                There are no checkpoints yet. Add one in the Checkpoints tab and it shows up here.
+            </p>
+
+            <div class="grid grid-cols-2 gap-2">
+                <div class="bg-surface-container-high rounded-lg px-3 py-2">
+                    <span class="type-label-sm text-on-surface-variant block">Mode</span>
+                    <select
+                        class="type-body-md text-on-surface w-full bg-transparent outline-none"
+                        :value="rides.mode"
+                        aria-label="Mode"
+                        data-mode
+                        @change="rides.setMode(($event.target as HTMLSelectElement).value as RideMode)"
+                    >
+                        <option v-for="option in MODES" :key="option.id" :value="option.id">{{ option.label }}</option>
+                    </select>
+                </div>
+                <label class="bg-surface-container-high rounded-lg px-3 py-2">
+                    <span class="type-label-sm text-on-surface-variant block">Leave</span>
+                    <input
+                        type="datetime-local"
+                        class="type-body-md text-on-surface w-full bg-transparent outline-none"
+                        :value="departValue"
+                        :min="toLocalInput(Date.now())"
+                        data-depart
+                        @change="onDepart"
+                    />
+                </label>
+            </div>
+            <button
+                v-if="rides.departAt !== null"
+                class="text-primary type-label-lg hover:bg-on-surface/5 flex items-center gap-1 rounded-full px-3 py-2"
+                data-leave-now
+                @click="rides.setDepartAt(null)"
+            >
+                <Icon name="schedule" :size="18" /> Leave now
+            </button>
+        </section>
+
+        <!-- Who is going, who drives, and where each one starts and ends. -->
+        <section aria-label="Squad and cars">
+            <div class="mb-2 flex items-baseline justify-between px-1">
+                <h3 class="type-title-sm font-bold">Squad &amp; cars</h3>
+                <span class="type-body-sm text-on-surface-variant" data-seats>{{ seatsLine }}</span>
+            </div>
+            <ul class="space-y-2">
+                <li
+                    v-for="member in rides.members"
+                    :key="member.id"
+                    class="bg-surface-container space-y-2 rounded-lg p-3"
+                    data-member
+                >
+                    <div class="flex items-center gap-3">
+                        <UserAvatar :user-id="member.id" :name="nameFor(member)" :size="36" />
+                        <span class="type-title-sm min-w-0 flex-1 truncate">{{ nameFor(member) }}</span>
+                        <div class="bg-surface-container-high flex rounded-full p-0.5" role="group" aria-label="Role">
+                            <button
+                                v-for="driver in [true, false]"
+                                :key="String(driver)"
+                                class="type-label-md min-h-9 rounded-full px-3 font-semibold transition-colors"
+                                :class="
+                                    member.isDriver === driver
+                                        ? 'bg-secondary-container text-on-secondary-container'
+                                        : 'text-on-surface-variant hover:bg-on-surface/5'
+                                "
+                                :aria-pressed="member.isDriver === driver"
+                                :data-role="driver ? 'driver' : 'passenger'"
+                                @click="rides.setDriver(member.id, driver)"
+                            >
+                                {{ driver ? 'Driver' : 'Rider' }}
+                            </button>
+                        </div>
+                        <IconButton
+                            v-if="member.id !== rides.selfId"
+                            icon="close"
+                            :label="`Remove ${nameFor(member)}`"
+                            :icon-size="20"
+                            variant="muted"
+                            data-remove
+                            @click="rides.removeMember(member.id)"
+                        />
+                    </div>
+
+                    <div v-if="member.isDriver" class="flex items-center gap-2 pl-12">
+                        <span class="type-body-sm text-on-surface-variant flex-1">
+                            {{ plural(member.passengerSeats, 'seat') }} for riders
+                        </span>
+                        <IconButton
+                            icon="remove"
+                            :label="`Fewer seats in ${nameFor(member)}'s car`"
+                            :icon-size="20"
+                            variant="muted"
+                            :disabled="member.passengerSeats <= 0"
+                            data-seats-down
+                            @click="rides.setSeats(member.id, member.passengerSeats - 1)"
+                        />
+                        <IconButton
+                            icon="add"
+                            :label="`More seats in ${nameFor(member)}'s car`"
+                            :icon-size="20"
+                            variant="muted"
+                            :disabled="member.passengerSeats >= MAX_PASSENGER_SEATS"
+                            data-seats-up
+                            @click="rides.setSeats(member.id, member.passengerSeats + 1)"
+                        />
+                    </div>
+                    <label v-else-if="rides.drivers.length > 1" class="block pl-12">
+                        <span class="type-label-sm text-on-surface-variant block">Car</span>
+                        <select
+                            :class="FIELD"
+                            :value="member.pinnedDriverId ?? ''"
+                            :aria-label="`Car for ${nameFor(member)}`"
+                            data-pin
+                            @change="onPin(member, $event)"
+                        >
+                            <option value="">Any car</option>
+                            <option v-for="driver in rides.drivers" :key="driver.id" :value="driver.id">
+                                {{ rides.nameOf(driver.id) }}'s car
+                            </option>
+                        </select>
+                    </label>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <label class="block">
+                            <span class="type-label-sm text-on-surface-variant block">From</span>
+                            <select
+                                :class="FIELD"
+                                :value="locationValue(member.origin)"
+                                :aria-label="`Start for ${nameFor(member)}`"
+                                data-origin
+                                @change="
+                                    rides.setOrigin(
+                                        member.id,
+                                        parseLocation(($event.target as HTMLSelectElement).value)
+                                    )
+                                "
+                            >
+                                <option value="">{{ originDefault(member) }}</option>
+                                <option v-if="rides.direction === 'from_place'" value="live">Live position</option>
+                                <option value="home">Home</option>
+                                <option v-for="place in places" :key="place.id" :value="`cp:${place.id}`">
+                                    {{ place.name }}
+                                </option>
+                            </select>
+                        </label>
+                        <label class="block">
+                            <span class="type-label-sm text-on-surface-variant block">To</span>
+                            <select
+                                :class="FIELD"
+                                :value="locationValue(member.destination)"
+                                :aria-label="`End for ${nameFor(member)}`"
+                                data-destination
+                                @change="
+                                    rides.setDestination(
+                                        member.id,
+                                        parseLocation(($event.target as HTMLSelectElement).value)
+                                    )
+                                "
+                            >
+                                <option value="">{{ destinationDefault() }}</option>
+                                <option v-if="rides.direction === 'to_place'" value="home">Home</option>
+                                <option v-for="place in places" :key="place.id" :value="`cp:${place.id}`">
+                                    {{ place.name }}
+                                </option>
+                            </select>
+                        </label>
+                    </div>
+                </li>
+            </ul>
+
+            <label class="mt-2 block">
+                <span class="sr-only">Add someone</span>
+                <select
+                    :class="FIELD"
+                    :disabled="rides.candidates.length === 0 || rides.members.length >= MAX_PEOPLE"
+                    data-add-member
+                    @change="onAdd"
+                >
+                    <option value="">
+                        {{
+                            rides.members.length >= MAX_PEOPLE
+                                ? `At most ${MAX_PEOPLE} people`
+                                : rides.candidates.length === 0
+                                  ? 'Everyone is in'
+                                  : 'Add someone…'
+                        }}
+                    </option>
+                    <option v-for="peer in rides.candidates" :key="peer.id" :value="peer.id">{{ peer.name }}</option>
+                </select>
+            </label>
+        </section>
+
+        <!-- What stops a plan, then the plan. -->
+        <section aria-label="Plan" aria-live="polite">
+            <ul v-if="rides.blockers.length" class="mb-3 space-y-2" data-blockers>
+                <li
+                    v-for="blocker in rides.blockers"
+                    :key="blocker.userId"
+                    class="bg-error-container text-on-error-container type-body-md flex items-start gap-2 rounded-lg px-3 py-2"
+                >
+                    <Icon name="error" :size="20" class="mt-0.5" />
+                    <span>{{ blocker.message }}</span>
+                </li>
+            </ul>
+            <p v-if="rides.missing" class="type-body-md text-on-surface-variant px-1" data-missing>
+                {{ rides.missing }}
+            </p>
+
+            <StateBlock
+                v-if="rides.error"
+                kind="error"
+                :message="rides.describeError(rides.error)"
+                @retry="rides.retry()"
+            />
+
+            <template v-if="rides.plan">
+                <ProgressBar :loading="rides.loading" label="Planning rides" />
+                <div :class="{ 'opacity-50': rides.loading }" data-plan>
+                    <div class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1">
+                        <h3 class="type-title-sm font-bold">
+                            {{ plural(rides.plan.cars.length, 'car') }} ·
+                            {{ formatTripDuration(totalDurationS(rides.plan)) }} driving
+                        </h3>
+                        <span v-if="rides.plan.cars.length > 1" class="type-body-sm text-on-surface-variant">
+                            longest {{ formatTripDuration(longestDurationS(rides.plan)) }}
+                        </span>
+                        <span v-if="rides.plan.estimated" class="type-label-sm text-on-surface-variant">
+                            Estimated times
+                        </span>
+                    </div>
+
+                    <ul v-if="rides.plan.warnings.length" class="mb-3 space-y-2" data-warnings>
+                        <li
+                            v-for="(warning, index) in rides.plan.warnings"
+                            :key="`${warning.code}-${warning.userId ?? ''}-${index}`"
+                            class="bg-surface-container-high type-body-md flex items-start gap-2 rounded-lg px-3 py-2"
+                        >
+                            <Icon name="error" :size="20" class="text-on-surface-variant mt-0.5" />
+                            <span>{{ rides.describeWarning(warning) }}</span>
+                        </li>
+                    </ul>
+                    <button
+                        v-if="staleWarning"
+                        class="text-primary type-label-lg hover:bg-on-surface/5 mb-3 flex items-center gap-1 rounded-full px-3 py-2"
+                        :disabled="rides.loading"
+                        data-refresh-positions
+                        @click="rides.refreshPositions()"
+                    >
+                        <Icon name="refresh" :size="18" /> Refresh positions
+                    </button>
+
+                    <ul class="space-y-3">
+                        <li
+                            v-for="(car, index) in rides.plan.cars"
+                            :key="car.driverId"
+                            class="bg-surface-container overflow-hidden rounded-lg"
+                            :data-car="car.driverId"
+                        >
+                            <div class="flex">
+                                <div class="w-1 shrink-0" :style="{ background: tokenColor(index) }" />
+                                <div class="min-w-0 flex-1 space-y-3 p-3">
+                                    <div class="flex items-center gap-3">
+                                        <UserAvatar
+                                            :user-id="car.driverId"
+                                            :name="rides.nameOf(car.driverId)"
+                                            :size="36"
+                                            :ring-color="tokenColor(index)"
+                                            :ring-width="2"
+                                        />
+                                        <div class="min-w-0 flex-1">
+                                            <p class="type-title-sm truncate">
+                                                {{ rides.nameOf(car.driverId) }} (driver) ·
+                                                {{ formatTripDuration(car.totalDurationS) }}
+                                            </p>
+                                            <p class="type-body-sm text-on-surface-variant">{{ carSummary(car) }}</p>
+                                        </div>
+                                    </div>
+
+                                    <ol class="space-y-2">
+                                        <li
+                                            v-for="(stop, stopIndex) in car.stops"
+                                            :key="stopIndex"
+                                            class="flex items-baseline gap-3"
+                                        >
+                                            <span
+                                                class="type-label-md text-on-surface-variant w-11 shrink-0 tabular-nums"
+                                            >
+                                                {{ formatClock(stop.eta) }}
+                                            </span>
+                                            <span class="type-body-md min-w-0">{{ rides.describeStop(stop) }}</span>
+                                        </li>
+                                    </ol>
+
+                                    <div class="flex flex-wrap gap-2">
+                                        <a
+                                            v-if="openable(car.googleMapsUrl)"
+                                            :href="car.googleMapsUrl"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="bg-primary-container text-on-primary-container type-label-lg flex h-10 items-center gap-1 rounded-full px-4"
+                                            data-open-maps
+                                        >
+                                            <Icon name="openInNew" :size="18" /> Open in Maps
+                                        </a>
+                                        <button
+                                            class="text-primary type-label-lg hover:bg-on-surface/5 flex h-10 items-center gap-1 rounded-full px-3"
+                                            data-copy-link
+                                            @click="copyLink(car)"
+                                        >
+                                            <Icon name="contentCopy" :size="18" /> Copy link
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </li>
+                    </ul>
+                    <p
+                        v-if="!rides.plan.optimal && !rides.plan.warnings.some((w) => w.code === 'solver_timeout')"
+                        class="type-body-sm text-on-surface-variant mt-3 px-1"
+                    >
+                        {{ rides.describeWarning({ code: 'solver_timeout', message: '', userId: null }) }}
+                    </p>
+                </div>
+            </template>
+            <div v-else-if="rides.loading" class="pt-2">
+                <ProgressBar loading label="Planning rides" />
+            </div>
+        </section>
+    </div>
+</template>

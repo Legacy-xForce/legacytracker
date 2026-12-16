@@ -247,6 +247,13 @@ export class Map {
         return this;
     }
 
+    /** Records the new value on the layer's own paint, so a test can read what was last set. */
+    setPaintProperty(id: string, name: string, value: unknown): this {
+        const layer = this.layers.get(id) as { paint?: Record<string, unknown> } | undefined;
+        if (layer) layer.paint = { ...layer.paint, [name]: value };
+        return this;
+    }
+
     removeLayer(id: string): this {
         this.layers.delete(id);
         return this;

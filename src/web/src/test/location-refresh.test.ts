@@ -82,6 +82,7 @@ describe('the refresh button', () => {
         batteryLevel: 80,
         isCharging: false,
         appVersion: null,
+        homeCheckpointId: null,
         trackingIssues: []
     };
 

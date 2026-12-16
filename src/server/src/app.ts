@@ -48,6 +48,15 @@ import {
 } from "./services/dwell-tracker";
 import { isValidCoordinate } from "./services/geo";
 import {
+  latestPositions,
+  loadCheckpoints,
+  loadHomes,
+  memoryIsNewer,
+} from "./services/ride-locations";
+import { planRide } from "./services/ride-planner";
+import { parseRideRequest } from "./services/ride-request";
+import { createRoutingProvider } from "./services/routing";
+import {
   initializeFcm,
   sendAppUpdateNotice,
   sendRefreshCommand,
@@ -76,6 +85,11 @@ import {
   buildStops,
   type HistoryPoint,
 } from "./services/session-builder";
+import {
+  HOME_CHECKPOINT_SCHEMA,
+  parseHomeCheckpointInput,
+  setHomeCheckpoint,
+} from "./services/home-checkpoint";
 import { messageFor, redactedEntry, SharingRegistry } from "./services/sharing";
 import {
   verifyAccessToken,
@@ -422,6 +436,20 @@ async function sendRefreshToUser(userId: string): Promise<void> {
   );
   app.log.info({ userId, ...sent }, "[refresh] sent refresh command");
 }
+
+// Road routing for the group ride planner: OSRM when OSRM_URL is set, straight-
+// line estimates otherwise (and whenever OSRM cannot answer).
+const { provider: routing, osrmConfigured } = createRoutingProvider(
+  process.env,
+  { warn: (message, detail) => app.log.warn({ detail }, message) },
+);
+if (!osrmConfigured) {
+  app.log.warn(
+    "[routing] OSRM_URL is not set; the ride planner will use straight-line estimates",
+  );
+}
+// One plan at a time per user: the planner UI re-asks on every tweak.
+const ridePlans = new KeyedQueue();
 
 const locationRefresh = new LocationRefreshCoordinator({
   timeoutMs: REFRESH_TIMEOUT_MS,
@@ -892,6 +920,7 @@ async function ensureBackendSchema(): Promise<void> {
       `CREATE INDEX IF NOT EXISTS checkpoints_location_gist_idx
        ON checkpoints USING GIST (location)`,
     );
+    await pool.query(HOME_CHECKPOINT_SCHEMA);
     await pool.query(
       `CREATE TABLE IF NOT EXISTS location_share_blocks (
          owner_id text NOT NULL REFERENCES users(id),
@@ -1287,6 +1316,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     is_charging: boolean | null;
     app_version: string | null;
     tracking_issues: string[] | null;
+    home_checkpoint_id: string | null;
     recorded_at: Date | null;
     latitude: number | null;
     longitude: number | null;
@@ -1294,7 +1324,8 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     heading: number | null;
   }>(
     `SELECT u.id, u.name, u.last_seen_at, u.battery_level, u.is_charging,
-            u.app_version, u.tracking_issues, l.recorded_at, l.latitude, l.longitude, l.speed, l.heading
+            u.app_version, u.tracking_issues, u.home_checkpoint_id,
+            l.recorded_at, l.latitude, l.longitude, l.speed, l.heading
      FROM users u
      LEFT JOIN LATERAL (
        SELECT recorded_at,
@@ -1324,14 +1355,18 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
   );
   return allUsers.rows.map((row) => {
     if (sharing.isHidden(row.id, viewerId)) {
-      return redactedEntry(row.id, lastKnownName.get(row.id) ?? row.name);
+      return redactedEntry(
+        row.id,
+        lastKnownName.get(row.id) ?? row.name,
+        row.home_checkpoint_id,
+      );
     }
     const memory = lastKnownLocation.get(row.id);
     const storedAt = row.recorded_at
       ? new Date(row.recorded_at).toISOString()
       : null;
     const useMemory =
-      memory != null && (storedAt == null || memory.recordedAt >= storedAt);
+      memory != null && memoryIsNewer(memory.recordedAt, storedAt);
     return {
       user_id: row.id,
       username: lastKnownName.get(row.id) ?? row.name,
@@ -1346,6 +1381,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
       is_charging: memory?.isCharging ?? row.is_charging,
       app_version: memory?.appVersion ?? row.app_version,
       tracking_issues: row.tracking_issues ?? [],
+      home_checkpoint_id: row.home_checkpoint_id,
       last_seen_at: row.last_seen_at
         ? new Date(row.last_seen_at).toISOString()
         : null,
@@ -1465,6 +1501,51 @@ app.post("/api/v1/users/:userId/location-refresh", async (request, reply) => {
   return reply.send(entry);
 });
 
+// Plans who drives whom, in which order, for a group going to a place or
+// coming back from it. Stateless: it stores nothing and changes nothing, so
+// read-only tokens may call it.
+app.post("/api/v1/rides/optimize", async (request, reply) => {
+  const identity = await authenticate(request, reply);
+  if (!identity) return reply;
+  const parsed = parseRideRequest(request.body, new Date());
+  if (!parsed.ok) {
+    return reply.code(400).send({ error: parsed.error });
+  }
+
+  await ensureUserExists(identity.userId, identity.displayName);
+  const outcome = await ridePlans.run(identity.userId, () =>
+    planRide(
+      {
+        callerId: identity.userId,
+        now: new Date(),
+        routing,
+        loadUsers: async (ids) => {
+          const rows = await latestPositions(pool, ids, lastKnownLocation);
+          for (const row of rows.values()) {
+            row.name = lastKnownName.get(row.id) ?? row.name;
+          }
+          return rows;
+        },
+        loadHomes: (ids) => loadHomes(pool, ids),
+        loadCheckpoints: (ids) => loadCheckpoints(pool, ids),
+        isHidden: (ownerId, viewerId) => sharing.isHidden(ownerId, viewerId),
+        refresh: async (userId, since) => {
+          // A phone with no registered device can never answer: don't wait.
+          const { rows: devices } = await pool.query(
+            "SELECT 1 FROM user_fcm_tokens WHERE user_id = $1 LIMIT 1",
+            [userId],
+          );
+          return devices.length === 0
+            ? null
+            : locationRefresh.request(userId, since);
+        },
+      },
+      parsed.value,
+    ),
+  );
+  return reply.code(outcome.status).send(outcome.body);
+});
+
 app.get("/api/v1/profile", async (request, reply) => {
   const identity = await authenticate(request, reply);
   if (!identity) return reply;
@@ -1472,7 +1553,7 @@ app.get("/api/v1/profile", async (request, reply) => {
   await ensureUserExists(identity.userId, identity.displayName);
 
   const result = await pool.query(
-    "SELECT id, name, role FROM users WHERE id = $1",
+    "SELECT id, name, role, home_checkpoint_id FROM users WHERE id = $1",
     [identity.userId],
   );
 
@@ -1480,6 +1561,27 @@ app.get("/api/v1/profile", async (request, reply) => {
     return reply.code(404).send({ error: "User not found" });
   }
 
+  return reply.send(profileResponse(result.rows[0]));
+});
+
+// Picks (or clears) the caller's home from the shared checkpoints. Only the
+// caller's own row changes, so there is no ownership check to make.
+app.put("/api/v1/profile/home", async (request, reply) => {
+  const identity = await authenticate(request, reply);
+  if (!identity) return reply;
+  const input = parseHomeCheckpointInput(request.body);
+  if (!input.ok) {
+    return reply.code(400).send({ error: input.error });
+  }
+
+  await ensureUserExists(identity.userId, identity.displayName);
+  if (!(await setHomeCheckpoint(pool, identity.userId, input.checkpointId))) {
+    return reply.code(404).send({ error: "Checkpoint not found" });
+  }
+  const result = await pool.query(
+    "SELECT id, name, role, home_checkpoint_id FROM users WHERE id = $1",
+    [identity.userId],
+  );
   return reply.send(profileResponse(result.rows[0]));
 });
 
@@ -1684,11 +1786,13 @@ function profileResponse(user: {
   id: string;
   name: string;
   role: string | null;
+  home_checkpoint_id: string | null;
 }) {
   return {
     id: user.id,
     name: user.name,
     role: user.role ?? "user",
+    home_checkpoint_id: user.home_checkpoint_id ?? null,
   };
 }
 

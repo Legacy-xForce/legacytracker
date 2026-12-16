@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
 import '../../core/widgets.dart';
@@ -6,8 +7,14 @@ import '../../core/periods.dart';
 import '../../data/models/leaderboard_entry.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/leaderboard_service.dart';
+import '../../data/network/mapbox_token_service.dart';
+import '../../data/network/ride_service.dart';
+import '../checkpoints/checkpoints_provider.dart';
+import '../tracking/tracking_controller.dart';
 import '../tracking/widgets/location_history_screen.dart';
 import '../tracking/widgets/user_avatar.dart';
+import 'ride_planner_controller.dart';
+import 'ride_planner_screen.dart';
 import '../../core/tokens.dart';
 import '../../core/palette.dart';
 
@@ -21,6 +28,7 @@ class TravelTab extends StatefulWidget {
     required this.baseUrl,
     required this.getAccessToken,
     @visibleForTesting this.service,
+    @visibleForTesting this.withMap = true,
   });
 
   /// The tab sits in an IndexedStack: it loads when first shown and
@@ -30,6 +38,9 @@ class TravelTab extends StatefulWidget {
   final String baseUrl;
   final String? Function() getAccessToken;
   final LeaderboardService? service;
+
+  /// Tests turn the planner's map off: it is a native platform view.
+  final bool withMap;
 
   @override
   State<TravelTab> createState() => _TravelTabState();
@@ -140,6 +151,41 @@ class _TravelTabState extends State<TravelTab> {
     _load(Period.containing(kind, DateTime.now()));
   }
 
+  void _openRidePlanner() {
+    // The roster and the checkpoints come from the app's providers; without
+    // them (a bare test tree) the planner has no one to plan with.
+    final tracking = context.read<TrackingController?>();
+    final checkpoints = context.read<CheckpointsProvider?>();
+    final service = RideService(baseUrl: widget.baseUrl);
+    final tokens = widget.withMap
+        ? MapboxTokenService(
+            baseUrl: widget.baseUrl,
+            getAccessToken: widget.getAccessToken,
+          )
+        : null;
+    final controller = RidePlannerController(
+      service: service,
+      getAccessToken: widget.getAccessToken,
+      self:
+          tracking?.selfProfile ?? UserProfile(id: widget.selfId, name: 'You'),
+      peers: tracking?.peers ?? const [],
+      checkpoints: checkpoints?.checkpoints ?? const [],
+      selfHomeCheckpointId: checkpoints?.homeCheckpointId,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RidePlannerScreen(
+          controller: controller,
+          tokenService: tokens,
+          onClosed: () {
+            service.close();
+            tokens?.dispose();
+          },
+        ),
+      ),
+    );
+  }
+
   /// A ranked person's own trips: the same history screen the map drawer opens.
   void _openHistory(LeaderboardEntry entry) {
     final accessToken = widget.getAccessToken();
@@ -175,11 +221,35 @@ class _TravelTabState extends State<TravelTab> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
-            Text(
-              'Travel',
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Travel',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.tonalIcon(
+                  onPressed: _openRidePlanner,
+                  // Compact pill so it sits beside the page title.
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: const StadiumBorder(),
+                    textStyle: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(
+                    Icons.directions_car_filled_rounded,
+                    size: 18,
+                  ),
+                  label: const Text('Plan Group Ride'),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             SegmentedButton<PeriodKind>(

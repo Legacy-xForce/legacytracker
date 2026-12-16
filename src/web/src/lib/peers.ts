@@ -21,6 +21,8 @@ export interface Peer {
     isCharging: boolean | null;
     /** Installed app version their phone last reported; null until it says. */
     appVersion: string | null;
+    /** The checkpoint they picked as home, for the ride planner. Kept even when they hide their location. */
+    homeCheckpointId: string | null;
     /** Phone settings that block their location updates, as they last reported them. */
     trackingIssues: TrackingIssue[];
 }
@@ -64,6 +66,7 @@ function applyUpdate(peers: Map<string, Peer>, payload: Record<string, unknown>)
               batteryLevel: null,
               isCharging: null,
               appVersion: null,
+              homeCheckpointId: null,
               trackingIssues: []
           };
     if (incomingName !== null && incomingName !== id) peer.name = incomingName;
@@ -87,6 +90,13 @@ function applyUpdate(peers: Map<string, Peer>, payload: Record<string, unknown>)
     if (typeof payload.is_charging === 'boolean') peer.isCharging = payload.is_charging;
     if (typeof payload.app_version === 'string' && payload.app_version !== '') {
         peer.appVersion = payload.app_version;
+    }
+    // Homes are public like checkpoints, so this is sent (and kept) whether or not they share.
+    if ('home_checkpoint_id' in payload) {
+        peer.homeCheckpointId =
+            typeof payload.home_checkpoint_id === 'string' && payload.home_checkpoint_id !== ''
+                ? payload.home_checkpoint_id
+                : null;
     }
     // An empty list is a report that nothing is wrong; a missing field leaves it as it was.
     if (Array.isArray(payload.tracking_issues)) peer.trackingIssues = parseTrackingIssues(payload.tracking_issues);

@@ -1,0 +1,333 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
+import 'package:provider/provider.dart';
+
+import '../../core/palette.dart';
+import '../../data/models/checkpoint.dart';
+import '../../data/models/ride_plan.dart';
+import '../../data/network/mapbox_token_gate.dart';
+import '../../data/network/mapbox_token_service.dart';
+import '../tracking/map_settings.dart';
+import '../tracking/map_variant.dart';
+import '../tracking/widgets/mapbox_map.dart';
+import '../tracking/widgets/marker_icons.dart';
+import '../tracking/widgets/tracking_map_layer.dart';
+
+/// Where the camera starts before a place or a plan is known: Italy.
+const _fallbackCenter = LatLng(42.5, 12.5);
+
+/// At most this many points of a long road line go into the camera fit; the
+/// result is the same box and the native call stays cheap.
+const _maxFitPointsPerCar = 120;
+
+/// One dot on the map: a stop of a car's route.
+typedef RideStopDot = ({
+  String id,
+  LatLng position,
+  int car,
+  RideStopType type,
+});
+
+/// The route lines: a dark casing under each car's coloured road, as the
+/// replay screen draws them. [opacity] dims them while a new plan loads.
+List<MapPolyline> rideLines(
+  RidePlan? plan,
+  List<Color> colors, {
+  double opacity = 1,
+}) {
+  if (plan == null || colors.isEmpty) return const [];
+  final lines = <MapPolyline>[];
+  for (var i = 0; i < plan.cars.length; i++) {
+    final car = plan.cars[i];
+    final points = car.line.length >= 2
+        ? car.line
+        : [for (final stop in car.stops) stop.position];
+    if (points.length < 2) continue;
+    lines.add(
+      MapPolyline(
+        id: 'casing-${car.driverId}',
+        points: points,
+        color: AppPalette.black,
+        opacity: 0.35 * opacity,
+        width: 9,
+        layer: MapPolylineLayer.casing,
+      ),
+    );
+    lines.add(
+      MapPolyline(
+        id: 'route-${car.driverId}',
+        points: points,
+        color: colors[i % colors.length],
+        opacity: opacity,
+        width: 5,
+        layer: MapPolylineLayer.route,
+      ),
+    );
+  }
+  return lines;
+}
+
+/// Every stop of every car, in order, to be drawn as a dot.
+List<RideStopDot> rideStops(RidePlan? plan) => [
+  if (plan != null)
+    for (var c = 0; c < plan.cars.length; c++)
+      for (var s = 0; s < plan.cars[c].stops.length; s++)
+        (
+          id: '${plan.cars[c].driverId}:$s',
+          position: plan.cars[c].stops[s].position,
+          car: c,
+          type: plan.cars[c].stops[s].type,
+        ),
+];
+
+/// The points the camera has to show: the place, every stop and a thinned
+/// version of each road.
+List<LatLng> rideFitPoints(RidePlan? plan, Checkpoint? place) {
+  final points = <LatLng>[?place?.center];
+  if (plan == null) return points;
+  for (final car in plan.cars) {
+    points.addAll([for (final stop in car.stops) stop.position]);
+    final step = (car.line.length / _maxFitPointsPerCar).ceil();
+    for (var i = 0; i < car.line.length; i += step < 1 ? 1 : step) {
+      points.add(car.line[i]);
+    }
+  }
+  return points;
+}
+
+/// Changes when the routes move, not when they merely dim or reload with the
+/// same shape: the camera refits only then, so a pinch-zoom survives a
+/// re-plan that changed nothing.
+int rideGeometryKey(RidePlan? plan, Checkpoint? place) => Object.hashAll([
+  place?.id,
+  if (plan != null)
+    for (final car in plan.cars) ...[
+      car.driverId,
+      car.line.length,
+      car.line.isEmpty ? null : car.line.first,
+      car.line.isEmpty ? null : car.line.last,
+      for (final stop in car.stops) stop.position,
+    ],
+]);
+
+/// The planned routes on the app's Mapbox map: each car's road, its stops and
+/// the place as a circle. Without a way to get a token (a bare test tree) it
+/// shows a quiet placeholder instead of a map.
+class RideRouteMap extends StatefulWidget {
+  const RideRouteMap({
+    super.key,
+    required this.plan,
+    required this.place,
+    required this.colors,
+    required this.dimmed,
+    this.tokenService,
+    this.devToken = '',
+  });
+
+  final RidePlan? plan;
+  final Checkpoint? place;
+
+  /// One colour per car, matching the route cards.
+  final List<Color> colors;
+
+  /// A new plan is on its way: draw the old one faded.
+  final bool dimmed;
+
+  /// The app's token source. [devToken] stands in for it in a local run.
+  final MapboxTokenService? tokenService;
+  final String devToken;
+
+  @override
+  State<RideRouteMap> createState() => _RideRouteMapState();
+}
+
+class _RideRouteMapState extends State<RideRouteMap> {
+  final MapScene _scene = MapScene();
+  final MarkerIconFactory _icons = MarkerIconFactory();
+  final MarkerImageCache _images = MarkerImageCache();
+  MapboxMap? _map;
+
+  /// The camera is only fitted once the style is up: before that the map has
+  /// no size yet and the fit lands on the starting view.
+  bool _styleReady = false;
+  int _iconEpoch = 0;
+  int? _fittedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _icons.addListener(_iconsChanged);
+    _syncScene();
+  }
+
+  @override
+  void didUpdateWidget(covariant RideRouteMap old) {
+    super.didUpdateWidget(old);
+    _syncScene();
+    if (rideGeometryKey(widget.plan, widget.place) != _fittedKey) {
+      unawaited(_fit());
+    }
+  }
+
+  @override
+  void dispose() {
+    _icons
+      ..removeListener(_iconsChanged)
+      ..dispose();
+    _scene.dispose();
+    super.dispose();
+  }
+
+  void _iconsChanged() {
+    // The icon set was rebuilt: bitmaps rendered before it are stale.
+    _iconEpoch++;
+    _syncScene();
+  }
+
+  MarkerImage? _imageFor(String key, Future<MarkerImage> Function() build) {
+    final cached = _images.get(key);
+    if (cached != null) return cached;
+    if (_images.begin(key)) {
+      final epoch = _iconEpoch;
+      unawaited(
+        build()
+            .then((image) {
+              _images.end(key);
+              if (!mounted || epoch != _iconEpoch) return;
+              _images.put(key, image);
+              _syncScene();
+            })
+            .catchError((_) {
+              _images.end(key);
+            }),
+      );
+    }
+    return null;
+  }
+
+  void _syncScene() {
+    final plan = widget.plan;
+    final place = widget.place;
+    final colors = widget.colors;
+    final fade = widget.dimmed ? 0.45 : 1.0;
+    final markers = <MapMarker>[];
+    if (colors.isNotEmpty) {
+      for (final dot in rideStops(plan)) {
+        final color = dot.type == RideStopType.destination
+            ? AppPalette.arrival
+            : colors[dot.car % colors.length];
+        final image = _imageFor(
+          'stop:${color.toARGB32()}',
+          () => _icons.endpointMarker(color),
+        );
+        if (image == null) continue;
+        markers.add(
+          MapMarker(
+            id: dot.id,
+            position: dot.position,
+            image: image,
+            layer: MapMarkerLayer.base,
+            iconSize: widget.dimmed ? 0.8 : 1,
+          ),
+        );
+      }
+    }
+    _scene
+      ..polylines = rideLines(plan, colors, opacity: fade)
+      ..checkpoints = [
+        if (place != null)
+          MapCheckpointOverlay(
+            id: place.id,
+            center: place.center,
+            radiusMeters: place.radiusM.toDouble(),
+            color: AppPalette.arrival,
+          ),
+      ]
+      ..markers = markers
+      ..markChanged();
+  }
+
+  Future<void> _fit() async {
+    final map = _map;
+    if (map == null || !_styleReady) return;
+    final key = rideGeometryKey(widget.plan, widget.place);
+    final points = rideFitPoints(widget.plan, widget.place);
+    if (points.isEmpty) return;
+    _fittedKey = key;
+    if (points.length == 1) {
+      map.setCamera(
+        CameraOptions(
+          center: Point(
+            coordinates: Position(
+              points.first.longitude,
+              points.first.latitude,
+            ),
+          ),
+          zoom: 14,
+        ),
+      );
+      return;
+    }
+    final camera = await map.cameraForCoordinatesPadding(
+      [
+        for (final point in points)
+          Point(coordinates: Position(point.longitude, point.latitude)),
+      ],
+      CameraOptions(),
+      MbxEdgeInsets(top: 40, left: 40, bottom: 40, right: 40),
+      null,
+      null,
+    );
+    if (!mounted) return;
+    map.setCamera(camera);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (widget.tokenService == null && widget.devToken.isEmpty) {
+      return ColoredBox(
+        color: scheme.surfaceContainerHigh,
+        child: Center(
+          child: Text(
+            'The map needs a connection to the server',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ),
+      );
+    }
+    final settings = context.watch<MapSettings?>();
+    final center = rideFitPoints(widget.plan, widget.place).firstOrNull;
+    return MapboxTokenGate(
+      service: widget.tokenService,
+      devToken: widget.devToken,
+      builder: (context, session) => MapboxMapWidget(
+        key: ValueKey('ride-map-${session.generation}'),
+        accessToken: session.token,
+        initialCenter: center ?? _fallbackCenter,
+        initialZoom: center == null ? 5 : 11,
+        style: settings?.defaultLayer ?? MapLayer.standard,
+        lightPreset: resolveMapPreset(
+          settings?.mapVariant ?? MapVariant.auto,
+          DateTime.now(),
+        ),
+        scene: _scene,
+        onLoadError: (_) => session.recover(),
+        onMapCreated: (map) {
+          _map = map;
+          _styleReady = false;
+        },
+        onStyleLoaded: () {
+          _styleReady = true;
+          _fittedKey = null;
+          unawaited(_fit());
+        },
+      ),
+    );
+  }
+}
