@@ -1456,11 +1456,27 @@ class _RouteTimeline extends StatelessWidget {
     }
   }
 
+  /// One timeline row: a single stop as [_text] words it, several at one
+  /// place as one line, each rider's detour said once on the pickup.
+  String _rowText(List<RideStop> group) {
+    if (group.length == 1) return _text(group.first);
+    final first = group.first;
+    if (first.type == RideStopType.pickup) {
+      final riders = group.map((stop) {
+        final detour = (stop.detourDeltaS / 60).round();
+        return '${objectOf(stop.userId)}${detour >= 1 ? ' (+$detour min)' : ''}';
+      });
+      return 'Pick up ${riders.join(', ')} · ${first.label}';
+    }
+    return 'Drop off ${group.map((stop) => objectOf(stop.userId)).join(', ')}'
+        ' · ${first.label}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final stops = car.stops;
+    final rows = groupRideStops(car.stops);
     return Stack(
       children: [
         Positioned(
@@ -1477,11 +1493,9 @@ class _RouteTimeline extends StatelessWidget {
         ),
         Column(
           children: [
-            for (var i = 0; i < stops.length; i++)
+            for (var i = 0; i < rows.length; i++)
               Padding(
-                padding: EdgeInsets.only(
-                  bottom: i == stops.length - 1 ? 0 : 10,
-                ),
+                padding: EdgeInsets.only(bottom: i == rows.length - 1 ? 0 : 10),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1502,7 +1516,7 @@ class _RouteTimeline extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.only(top: 1),
                         child: Text(
-                          _clock(stops[i].eta),
+                          _clock(rows[i].first.eta),
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: scheme.onSurfaceVariant,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -1515,7 +1529,7 @@ class _RouteTimeline extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.only(top: 1),
                         child: Text(
-                          _text(stops[i]),
+                          _rowText(rows[i]),
                           style: theme.textTheme.bodySmall,
                         ),
                       ),

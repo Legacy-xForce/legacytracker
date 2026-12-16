@@ -174,6 +174,33 @@ class RideRequest {
 
 enum RideStopType { start, pickup, dropoff, destination }
 
+/// Stops this close count as one place (two riders in one building, or
+/// everyone at the start of a return trip).
+const _samePlaceM = 30;
+
+/// A car's stops as timeline rows: consecutive pickups (or consecutive
+/// dropoffs) at one place are one row, because they happen together.
+List<List<RideStop>> groupRideStops(List<RideStop> stops) {
+  const distance = Distance();
+  final groups = <List<RideStop>>[];
+  for (final stop in stops) {
+    final head = groups.isEmpty ? null : groups.last.first;
+    final together =
+        head != null &&
+        (stop.type == RideStopType.pickup ||
+            stop.type == RideStopType.dropoff) &&
+        head.type == stop.type &&
+        distance.as(LengthUnit.Meter, head.position, stop.position) <=
+            _samePlaceM;
+    if (together) {
+      groups.last.add(stop);
+    } else {
+      groups.add([stop]);
+    }
+  }
+  return groups;
+}
+
 /// Where a stop's coordinates came from.
 enum RideSource { live, home, custom, checkpoint, place }
 

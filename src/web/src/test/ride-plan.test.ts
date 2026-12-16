@@ -2,7 +2,14 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { optimizeRide, RideRefusal } from '../api/rides';
 import { ApiError } from '../api/tracker';
-import { decodePolyline, extraMinutes, longestDurationS, parseRidePlan, totalDurationS } from '../lib/ride-plan';
+import {
+    decodePolyline,
+    extraMinutes,
+    groupStops,
+    longestDurationS,
+    parseRidePlan,
+    totalDurationS
+} from '../lib/ride-plan';
 import type { RideRequest } from '../lib/ride-plan';
 import { jsonResponse, startSession } from './helpers';
 
@@ -233,5 +240,36 @@ describe('optimizeRide', () => {
         expect(error).toBeInstanceOf(ApiError);
         expect(error).not.toBeInstanceOf(RideRefusal);
         expect((error as ApiError).message).toContain('500');
+    });
+});
+
+describe('groupStops', () => {
+    const at = (over: Record<string, unknown>) =>
+        parseRidePlan(rawPlan({ routes: [{ ...rawPlan().routes[0], stops: [stop(over)] }] })).cars[0].stops[0];
+
+    it('joins consecutive pickups at one place, and consecutive dropoffs', () => {
+        const stops = [
+            at({ type: 'start', user_id: 'a' }),
+            at({ type: 'pickup', user_id: 'b' }),
+            at({ type: 'pickup', user_id: 'c', latitude: 43.70005 }),
+            at({ type: 'dropoff', user_id: 'b', latitude: 43.8 }),
+            at({ type: 'dropoff', user_id: 'c', latitude: 43.8 }),
+            at({ type: 'destination', user_id: 'a', latitude: 43.8 })
+        ];
+        expect(groupStops(stops).map((group) => group.map((s) => `${s.type}:${s.userId}`))).toEqual([
+            ['start:a'],
+            ['pickup:b', 'pickup:c'],
+            ['dropoff:b', 'dropoff:c'],
+            ['destination:a']
+        ]);
+    });
+
+    it('keeps apart stops that are far away, of another kind, or not next to each other', () => {
+        const far = [at({ user_id: 'b' }), at({ user_id: 'c', latitude: 43.71 })];
+        expect(groupStops(far)).toHaveLength(2);
+        const mixed = [at({ user_id: 'b' }), at({ type: 'dropoff', user_id: 'c' })];
+        expect(groupStops(mixed)).toHaveLength(2);
+        const apart = [at({ user_id: 'b' }), at({ user_id: 'x', latitude: 43.8 }), at({ user_id: 'c' })];
+        expect(groupStops(apart)).toHaveLength(3);
     });
 });
