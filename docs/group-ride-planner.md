@@ -1,6 +1,6 @@
 # Group Ride Planner: backend and integration plan
 
-Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. OSRM is now deployed on the VPS and the server reads it through `OSRM_URL` (reported in the PR by whoever ran the deploy; I could not check it from here). The Flutter planner calls the endpoint (models, service, controller and screen under `src/client/lib/src/features/travel/`) and draws the roads on the app's Mapbox map (`ride_route_map.dart`). The web app has the same planner (`src/web`, see "Web" below). Still open: a run of the whole Flutter planner screen on a phone against a local server (the map alone was checked on an emulator), and a check of the web planner against the production server.
+Status: in progress. The server is feature complete behind `POST /api/v1/rides/optimize` (home checkpoint, location resolution, routing with fallback, exact solver, API, OpenAPI and README), and has been verified end to end against a real OSRM on the centro extract and a real PostGIS. OSRM is now deployed on the VPS and the server reads it through `OSRM_URL` (reported in the PR by whoever ran the deploy; I could not check it from here). The Flutter planner calls the endpoint (models, service, controller and screen under `src/client/lib/src/features/travel/`) and draws the roads on the app's Mapbox map (`ride_route_map.dart`). The web app has the same planner (`src/web`, see "Web" below). The whole Flutter screen (emulator) and the web planner (headless Chromium) have both been run against a local server with a fake sign-in provider, a real PostGIS and a real OSRM. Still open: a check of the web planner against the production server. Same-place stops on return trips were not grouped; that is fixed in #274 (see "Findings").
 
 ## Goal
 
@@ -230,7 +230,7 @@ Pushing to `main` ships the server as `:latest`. Merge M4 only after OSRM runs i
   - [x] Tests: `ride_planner_test.dart` (screen), `ride_planner_controller_test.dart`, `ride_service_test.dart`, `roster_home_test.dart`
   - [x] Checked against a local server with real OSRM and PostGIS (both directions, refusals, live positions, stale warning)
   - [x] Draw the road lines on the native `MapScene` map (`ride_route_map.dart`); scene helpers and the placeholder are unit tested, and the map was checked on an emulator with real OSRM roads
-  - [ ] Try the whole planner screen on an emulator or phone against a local server (needs a fake sign-in, see the local e2e notes)
+  - [x] Try the whole planner screen on an emulator against a local server with a fake sign-in: sign-in, roster, server checkpoints, both directions, stale warnings with Refresh, Balanced detours, Copy link (share sheet) and Open in Maps (hands over to Google Maps)
 - [ ] **M6. Web**
   - [x] `api/rides.ts`, `lib/ride-plan.ts` (polyline6 decoder, parser, car colour tokens), `stores/rides.ts`
   - [x] `RidePlanner.vue` panel and the Travel tab entry
@@ -282,3 +282,9 @@ Other tests:
 - Left-out driver on a return trip: the default `driver_required: true` is a proposal.
 - Plans, sharing and notifications (phase 2) are undecided.
 - Guests (people without an account) are not supported; the roster is real users only. A guest would need a custom pin and a name.
+
+## Findings from the local end-to-end run
+
+- Web and phone were run against the same local stack: PostGIS, OSRM on the centro extract, a fake OpenID provider, and the server with push disabled. Both sign in through the real OIDC flow.
+- Both directions, the stale-position warning with its Refresh button, Balanced detours, Copy link and Open in Maps all worked. The web blocker for a person with no home also worked. The Refresh button was tried with fresh positions posted for the stale people: the warning cleared and the plan was unchanged.
+- **Same-place stops were not grouped (fixed in #274).** On a return trip everyone is picked up at the same place, and both clients list each pickup as its own row at the same time ("Pick up Cy · Lakeside Cabin", "Pick up Bea · Lakeside Cabin"). The plan says consecutive stops at one place should be grouped, and neither client did it. #274 makes both clients show them as one row.
