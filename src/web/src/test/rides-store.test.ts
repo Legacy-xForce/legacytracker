@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RideRefusal } from '../api/rides';
 import type { Peer } from '../lib/peers';
+import type { RideStop } from '../lib/ride-plan';
 import { DEBOUNCE_MS, DEFAULT_PASSENGER_SEATS, MAX_PASSENGER_SEATS, useRidesStore } from '../stores/rides';
 import { parseCheckpoints, useCheckpointsStore } from '../stores/checkpoints';
 import { usePeersStore } from '../stores/peers';
@@ -357,6 +358,29 @@ describe('words', () => {
         expect(rides.possessiveOf(ME)).toBe('Your');
         expect(rides.possessiveOf('b')).toBe("Bea's");
         expect(rides.nameOf('stranger')).toBe('Someone');
+    });
+
+    it('words a row of stops at one place, with each detour said once', async () => {
+        const rides = await ready(peer('b', 'Bea'), peer('c', 'Cy'));
+        const stop = (type: 'pickup' | 'dropoff', userId: string, detourDeltaS: number): RideStop => ({
+            type,
+            userId,
+            label: 'Lakeside Cabin',
+            position: { lat: 43.7, lng: 10.4 },
+            eta: 0,
+            legDurationS: 0,
+            detourDeltaS,
+            source: 'place',
+            fixAgeS: null,
+            passengerIds: []
+        });
+        expect(rides.describeStopGroup([stop('pickup', 'b', 240)])).toBe('Pick up Bea · Lakeside Cabin · +4 min');
+        expect(rides.describeStopGroup([stop('pickup', 'b', 240), stop('pickup', 'c', 0)])).toBe(
+            'Pick up Bea (+4 min), Cy · Lakeside Cabin'
+        );
+        expect(rides.describeStopGroup([stop('dropoff', 'b', 240), stop('dropoff', 'c', 0)])).toBe(
+            'Drop off Bea, Cy · Lakeside Cabin'
+        );
     });
 
     it('explains each refusal with names', async () => {

@@ -86,6 +86,42 @@ RidePlan _plan({List<Map<String, dynamic>> warnings = const [], int? fixAge}) =>
       'warnings': warnings,
     });
 
+/// A return trip: the car starts at the place and collects Bob and Cy there.
+RidePlan _returnPlan() => RidePlan.fromJson({
+  'direction': 'from_place',
+  'mode': 'fastest_total',
+  'depart_at': '2026-10-20T19:30:00.000Z',
+  'place': {'label': 'Cabin'},
+  'optimal': true,
+  'routing': 'osrm',
+  'routes': [
+    {
+      'driver_id': 'me',
+      'seats_used': 2,
+      'seats_total': 3,
+      'total_duration_s': 3120,
+      'total_distance_m': 41800,
+      'direct_duration_s': 2700,
+      'polyline': _line,
+      'polyline_precision': 6,
+      'google_maps_url': 'https://www.google.com/maps/dir/?api=1&x=1',
+      'stops': [
+        _stop('start', 'me', 'Cabin', '2026-10-20T19:30:00.000Z'),
+        _stop(
+          'pickup',
+          'bob',
+          'Cabin',
+          '2026-10-20T19:30:00.000Z',
+          detour: 240,
+        ),
+        _stop('pickup', 'cy', 'Cabin', '2026-10-20T19:30:00.000Z'),
+        _stop('destination', 'me', 'Home', '2026-10-20T20:22:00.000Z'),
+      ],
+    },
+  ],
+  'warnings': const <Map<String, dynamic>>[],
+});
+
 class _FakeRides implements RideService {
   final List<RideRequest> requests = [];
   Object? failure;
@@ -260,6 +296,17 @@ void main() {
       expect(find.text('Arrive · Cabin (with Bob)'), findsOneWidget);
       // A dropoff of the same rider would not add the detour again.
       expect(find.textContaining('+7 min'), findsNWidgets(2));
+    });
+
+    testWidgets('lists pickups at one place as a single row', (tester) async {
+      await pumpPlanner(tester);
+      rides.plan = _returnPlan();
+      await choosePlaceAndAddBob(tester);
+
+      expect(find.text('Pick up Bob (+4 min), Cy · Cabin'), findsOneWidget);
+      expect(find.textContaining('Pick up Bob ·'), findsNothing);
+      expect(find.textContaining('Pick up Cy ·'), findsNothing);
+      expect(find.text('Start · Cabin'), findsOneWidget);
     });
 
     testWidgets('opens the maps link and copies it', (tester) async {

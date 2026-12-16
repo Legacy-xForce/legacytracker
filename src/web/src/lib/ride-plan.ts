@@ -1,5 +1,5 @@
 import { num, time } from './coerce';
-import type { LatLng } from './geo';
+import { metersBetween, type LatLng } from './geo';
 
 /** Which way the group travels: everyone to the place, or everyone from it to their own home. */
 export type RideDirection = 'to_place' | 'from_place';
@@ -110,6 +110,29 @@ export function planGeometryKey(plan: RidePlan): string {
             car.stops.map((stop) => `${stop.position.lat.toFixed(5)},${stop.position.lng.toFixed(5)}`).join('|')
         )
         .join('/');
+}
+
+/** Stops this close count as the same place (two riders in one building, everyone at the start). */
+const SAME_PLACE_M = 30;
+
+/**
+ * A car's stops as timeline rows: consecutive pickups (or consecutive dropoffs) at one place are one
+ * row, because they happen together. On a return trip everyone is collected where the group is.
+ */
+export function groupStops(stops: RideStop[]): RideStop[][] {
+    const groups: RideStop[][] = [];
+    for (const stop of stops) {
+        const last = groups[groups.length - 1];
+        const head = last?.[0];
+        const together =
+            head !== undefined &&
+            (stop.type === 'pickup' || stop.type === 'dropoff') &&
+            head.type === stop.type &&
+            metersBetween(head.position, stop.position) <= SAME_PLACE_M;
+        if (together) last.push(stop);
+        else groups.push([stop]);
+    }
+    return groups;
 }
 
 /** Minutes the riders add to a driver's own trip (never negative). */

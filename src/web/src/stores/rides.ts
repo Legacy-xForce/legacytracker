@@ -447,6 +447,21 @@ export const useRidesStore = defineStore('rides', () => {
         }
     }
 
+    /** One timeline row: a single stop as `describeStop` words it, several at one place as one line. */
+    function describeStopGroup(group: RideStop[]): string {
+        if (group.length === 1) return describeStop(group[0]);
+        const first = group[0];
+        if (first.type === 'pickup') {
+            // Each rider's detour is said once, on the pickup.
+            const riders = group.map((stop) => {
+                const detour = Math.round(stop.detourDeltaS / 60);
+                return `${objectOf(stop.userId)}${detour >= 1 ? ` (+${detour} min)` : ''}`;
+            });
+            return `Pick up ${riders.join(', ')} · ${first.label}`;
+        }
+        return `Drop off ${group.map((stop) => objectOf(stop.userId)).join(', ')} · ${first.label}`;
+    }
+
     /** A sentence for `warning`, with names instead of ids. */
     function describeWarning(warning: RideWarning): string {
         const id = warning.userId;
@@ -510,6 +525,7 @@ export const useRidesStore = defineStore('rides', () => {
         checkpointById,
         describeError,
         describeWarning,
-        describeStop
+        describeStop,
+        describeStopGroup
     };
 });

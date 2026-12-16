@@ -9,6 +9,7 @@ import { formatClock, formatDistance, formatTripDuration, plural } from '../../l
 import {
     carColorToken,
     extraMinutes,
+    groupStops,
     longestDurationS,
     totalDurationS,
     type RideCar,
@@ -437,16 +438,18 @@ function carSummary(car: RideCar): string {
 
                                     <ol class="space-y-2">
                                         <li
-                                            v-for="(stop, stopIndex) in car.stops"
+                                            v-for="(group, stopIndex) in groupStops(car.stops)"
                                             :key="stopIndex"
                                             class="flex items-baseline gap-3"
                                         >
                                             <span
                                                 class="type-label-md text-on-surface-variant w-11 shrink-0 tabular-nums"
                                             >
-                                                {{ formatClock(stop.eta) }}
+                                                {{ formatClock(group[0].eta) }}
                                             </span>
-                                            <span class="type-body-md min-w-0">{{ rides.describeStop(stop) }}</span>
+                                            <span class="type-body-md min-w-0">{{
+                                                rides.describeStopGroup(group)
+                                            }}</span>
                                         </li>
                                     </ol>
 
