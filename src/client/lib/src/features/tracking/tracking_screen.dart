@@ -10,7 +10,6 @@ import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
 import '../auth/auth_provider.dart';
 import '../travel/travel_tab.dart';
-import 'local_avatar_store.dart';
 import 'map_settings.dart';
 import 'map_variant.dart';
 import 'widgets/selection_back_guard.dart';
@@ -31,7 +30,6 @@ class _TrackingScreenState extends State<TrackingScreen>
   static const _mapTab = 0;
   static const _travelTab = 1;
 
-  late final LocalAvatarStore _avatarStore;
   late final MapSettings _mapSettings;
   late final MapboxTokenService _mapboxTokenService;
   bool _initialized = false;
@@ -88,8 +86,6 @@ class _TrackingScreenState extends State<TrackingScreen>
     super.didChangeDependencies();
     if (!_initialized) {
       final controller = context.read<TrackingController>();
-      _avatarStore = LocalAvatarStore();
-      _avatarStore.load(controller.selfProfile.id);
       // Changing the default in the profile applies to the map right away.
       _mapSettings = context.read<MapSettings>()
         ..addListener(_followDefaultLayer);
@@ -116,7 +112,6 @@ class _TrackingScreenState extends State<TrackingScreen>
     _variantTicker?.cancel();
     _mapboxTokenService.dispose();
     _mapSettings.removeListener(_followDefaultLayer);
-    _avatarStore.dispose();
     super.dispose();
   }
 
@@ -158,151 +153,147 @@ class _TrackingScreenState extends State<TrackingScreen>
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
 
-    return ChangeNotifierProvider<LocalAvatarStore>.value(
-      value: _avatarStore,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
       // The map runs edge to edge under the status bar, so its icons have to
       // stay light over the dark scrim there (and dark on a light theme).
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-            .copyWith(
-              statusBarColor: AppPalette.transparent,
-              systemNavigationBarColor: theme.colorScheme.surface,
-              systemNavigationBarIconBrightness: dark
-                  ? Brightness.light
-                  : Brightness.dark,
-            ),
-        child: SelectionBackGuard(
-          consumeBack:
-              _selectedIndex != _mapTab ||
-              _selectedUserId != null ||
-              _selectedGroupIds != null,
-          onBack: () {
-            if (_selectedIndex != _mapTab) {
-              _selectTab(_mapTab);
-            } else {
-              final tab = _mapTabKey.currentState;
-              if (tab != null) {
-                if (_selectedGroupIds != null) {
-                  tab.clearGroupAndCollapse();
-                } else {
-                  tab.clearSelectionAndCollapse();
-                }
+      value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(
+            statusBarColor: AppPalette.transparent,
+            systemNavigationBarColor: theme.colorScheme.surface,
+            systemNavigationBarIconBrightness: dark
+                ? Brightness.light
+                : Brightness.dark,
+          ),
+      child: SelectionBackGuard(
+        consumeBack:
+            _selectedIndex != _mapTab ||
+            _selectedUserId != null ||
+            _selectedGroupIds != null,
+        onBack: () {
+          if (_selectedIndex != _mapTab) {
+            _selectTab(_mapTab);
+          } else {
+            final tab = _mapTabKey.currentState;
+            if (tab != null) {
+              if (_selectedGroupIds != null) {
+                tab.clearGroupAndCollapse();
               } else {
-                _clearGroup();
+                tab.clearSelectionAndCollapse();
               }
+            } else {
+              _clearGroup();
             }
-          },
-          child: Scaffold(
-            // Each tab listens to what it shows: a location fix rebuilds the
-            // map and profile, not the travel leaderboard.
-            body: IndexedStack(
-              index: _selectedIndex,
-              children: [
-                // IndexedStack keeps every tab mounted; without TickerMode the
-                // hidden ones keep their animations running.
-                TickerMode(
-                  enabled: _selectedIndex == _mapTab,
-                  child: Consumer2<TrackingController, MapSettings>(
-                    builder: (context, controller, mapSettings, child) {
-                      return TrackingMapTab(
-                        key: _mapTabKey,
-                        isActive: _selectedIndex == _mapTab,
-                        center: controller.mapCenter,
-                        centerIsKnown: controller.hasKnownLocation,
-                        selectedLayer:
-                            _layerOverride ?? mapSettings.defaultLayer,
-                        lightPreset: resolveMapPreset(
-                          mapSettings.mapVariant,
-                          _now,
-                        ),
-                        peers: controller.peers,
-                        selfProfile: controller.selfProfile,
-                        selfTrackingPaused: !controller.isTracking,
-                        selfMissingPermissions: !controller.permissionGranted,
-                        selfBatterySavingEnabled:
-                            controller.selfProfile.batterySavingEnabled,
-                        viewers: controller.viewers,
-                        selectedUserId: _selectedUserId,
-                        groupMemberIds: _selectedGroupIds,
-                        groupSelectionTick: _groupSelectionTick,
-                        mapboxTokenService: _mapboxTokenService,
-                        onLayerSelected: (layer) =>
-                            setState(() => _layerOverride = layer),
-                        onUserSelected: (user) {
-                          setState(() => _selectedUserId = user.id);
-                        },
-                        onSelectionCleared: _clearSelection,
-                        onGroupSelected: _selectGroup,
-                        onGroupCleared: _clearGroup,
-                      );
-                    },
-                  ),
-                ),
-                TickerMode(
-                  enabled: _selectedIndex == _travelTab,
-                  child: TravelTab(
-                    isActive: _selectedIndex == _travelTab,
-                    selfId: context.read<TrackingController>().selfProfile.id,
-                    baseUrl: context.read<TrackingController>().baseUrl,
-                    getAccessToken: () =>
-                        context.read<AuthProvider>().accessToken,
-                  ),
-                ),
-                TickerMode(
-                  enabled: _selectedIndex == 2,
-                  // Only the fields the profile shows: a location fix (or a
-                  // peer update) no longer rebuilds it.
-                  child:
-                      Selector<
-                        TrackingController,
-                        ({
-                          bool tracking,
-                          TrackingStatus status,
-                          String name,
-                          String role,
-                          int? batteryLevel,
-                          bool? isCharging,
-                          bool batterySavingEnabled,
-                        })
-                      >(
-                        selector: (_, controller) => (
-                          tracking: controller.isTracking,
-                          status: controller.status,
-                          name: controller.selfProfile.name,
-                          role: controller.selfProfile.role,
-                          batteryLevel: controller.selfProfile.batteryLevel,
-                          isCharging: controller.selfProfile.isCharging,
-                          batterySavingEnabled:
-                              controller.selfProfile.batterySavingEnabled,
-                        ),
-                        builder: (context, _, _) => TrackingProfileTab(
-                          controller: context.read<TrackingController>(),
-                        ),
+          }
+        },
+        child: Scaffold(
+          // Each tab listens to what it shows: a location fix rebuilds the
+          // map and profile, not the travel leaderboard.
+          body: IndexedStack(
+            index: _selectedIndex,
+            children: [
+              // IndexedStack keeps every tab mounted; without TickerMode the
+              // hidden ones keep their animations running.
+              TickerMode(
+                enabled: _selectedIndex == _mapTab,
+                child: Consumer2<TrackingController, MapSettings>(
+                  builder: (context, controller, mapSettings, child) {
+                    return TrackingMapTab(
+                      key: _mapTabKey,
+                      isActive: _selectedIndex == _mapTab,
+                      center: controller.mapCenter,
+                      centerIsKnown: controller.hasKnownLocation,
+                      selectedLayer: _layerOverride ?? mapSettings.defaultLayer,
+                      lightPreset: resolveMapPreset(
+                        mapSettings.mapVariant,
+                        _now,
                       ),
+                      peers: controller.peers,
+                      selfProfile: controller.selfProfile,
+                      selfTrackingPaused: !controller.isTracking,
+                      selfMissingPermissions: !controller.permissionGranted,
+                      selfBatterySavingEnabled:
+                          controller.selfProfile.batterySavingEnabled,
+                      viewers: controller.viewers,
+                      selectedUserId: _selectedUserId,
+                      groupMemberIds: _selectedGroupIds,
+                      groupSelectionTick: _groupSelectionTick,
+                      mapboxTokenService: _mapboxTokenService,
+                      onLayerSelected: (layer) =>
+                          setState(() => _layerOverride = layer),
+                      onUserSelected: (user) {
+                        setState(() => _selectedUserId = user.id);
+                      },
+                      onSelectionCleared: _clearSelection,
+                      onGroupSelected: _selectGroup,
+                      onGroupCleared: _clearGroup,
+                    );
+                  },
                 ),
-              ],
-            ),
-            bottomNavigationBar: NavigationBar(
-              selectedIndex: _selectedIndex,
-              onDestinationSelected: _selectTab,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.map_outlined),
-                  selectedIcon: Icon(Icons.map),
-                  label: 'Map',
+              ),
+              TickerMode(
+                enabled: _selectedIndex == _travelTab,
+                child: TravelTab(
+                  isActive: _selectedIndex == _travelTab,
+                  selfId: context.read<TrackingController>().selfProfile.id,
+                  baseUrl: context.read<TrackingController>().baseUrl,
+                  getAccessToken: () =>
+                      context.read<AuthProvider>().accessToken,
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.directions_car_outlined),
-                  selectedIcon: Icon(Icons.directions_car),
-                  label: 'Travel',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: 'Profile',
-                ),
-              ],
-            ),
+              ),
+              TickerMode(
+                enabled: _selectedIndex == 2,
+                // Only the fields the profile shows: a location fix (or a
+                // peer update) no longer rebuilds it.
+                child:
+                    Selector<
+                      TrackingController,
+                      ({
+                        bool tracking,
+                        TrackingStatus status,
+                        String name,
+                        String role,
+                        int? batteryLevel,
+                        bool? isCharging,
+                        bool batterySavingEnabled,
+                      })
+                    >(
+                      selector: (_, controller) => (
+                        tracking: controller.isTracking,
+                        status: controller.status,
+                        name: controller.selfProfile.name,
+                        role: controller.selfProfile.role,
+                        batteryLevel: controller.selfProfile.batteryLevel,
+                        isCharging: controller.selfProfile.isCharging,
+                        batterySavingEnabled:
+                            controller.selfProfile.batterySavingEnabled,
+                      ),
+                      builder: (context, _, _) => TrackingProfileTab(
+                        controller: context.read<TrackingController>(),
+                      ),
+                    ),
+              ),
+            ],
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _selectedIndex,
+            onDestinationSelected: _selectTab,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.map_outlined),
+                selectedIcon: Icon(Icons.map),
+                label: 'Map',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.directions_car_outlined),
+                selectedIcon: Icon(Icons.directions_car),
+                label: 'Travel',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.person_outline),
+                selectedIcon: Icon(Icons.person),
+                label: 'Profile',
+              ),
+            ],
           ),
         ),
       ),

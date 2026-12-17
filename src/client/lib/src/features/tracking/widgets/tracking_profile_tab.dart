@@ -1,7 +1,4 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -14,7 +11,6 @@ import '../../settings/app_icon_card.dart';
 import '../../updates/app_updater.dart';
 import '../../updates/app_updates_card.dart';
 import '../../updates/update_channel_card.dart';
-import '../local_avatar_store.dart';
 import '../map_settings.dart';
 import '../tracking_controller.dart';
 import 'appearance_card.dart';
@@ -34,7 +30,6 @@ class TrackingProfileTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
-    final avatarStore = context.watch<LocalAvatarStore>();
     final self = controller.selfProfile;
     final name = auth.username ?? auth.profile?.name ?? self.name;
     final role = auth.profile?.role ?? self.role;
@@ -55,8 +50,7 @@ class TrackingProfileTab extends StatelessWidget {
             child: _AvatarPicker(
               userId: self.id,
               name: name,
-              avatarBytes: avatarStore.bytes,
-              onTap: () => _showAvatarOptions(context, avatarStore),
+              onTap: _openAccountSettings,
             ),
           ),
           const SizedBox(height: 14),
@@ -96,10 +90,7 @@ class TrackingProfileTab extends StatelessWidget {
               subtitle: const Text('Name, picture, password and passkeys'),
               trailing: const Icon(Icons.open_in_new_rounded),
               // Legacy Auth's own page, for every Legacy app.
-              onTap: () => launchUrl(
-                Uri.parse(AppConstants.accountSettingsUrl),
-                mode: LaunchMode.externalApplication,
-              ),
+              onTap: _openAccountSettings,
             ),
           ),
           const SizedBox(height: 24),
@@ -159,6 +150,15 @@ class TrackingProfileTab extends StatelessWidget {
     );
   }
 
+  /// Profile pictures live in Legacy Auth; open its account page to change
+  /// the name, picture, password or passkeys.
+  Future<void> _openAccountSettings() {
+    return launchUrl(
+      Uri.parse(AppConstants.accountSettingsUrl),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
   Future<void> _confirmSignOut(BuildContext context, AuthProvider auth) async {
     final confirmed = await confirmAction(
       context,
@@ -170,67 +170,6 @@ class TrackingProfileTab extends StatelessWidget {
       destructive: true,
     );
     if (confirmed) await auth.logout();
-  }
-
-  /// A refused permission or a broken picker must not become an uncaught
-  /// error in the tap handler.
-  Future<void> _pickAvatar(
-    BuildContext context,
-    LocalAvatarStore avatarStore,
-    ImageSource source,
-  ) async {
-    try {
-      await avatarStore.pickImage(source);
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Couldn\'t open the photo picker.')),
-      );
-    }
-  }
-
-  Future<void> _showAvatarOptions(
-    BuildContext context,
-    LocalAvatarStore avatarStore,
-  ) {
-    return showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('Choose from gallery'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _pickAvatar(context, avatarStore, ImageSource.gallery);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('Take a photo'),
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  _pickAvatar(context, avatarStore, ImageSource.camera);
-                },
-              ),
-              if (avatarStore.bytes != null)
-                ListTile(
-                  leading: const Icon(Icons.delete_outline),
-                  title: const Text('Remove photo'),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    avatarStore.clear();
-                  },
-                ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
-    );
   }
 }
 
@@ -288,13 +227,11 @@ class _AvatarPicker extends StatelessWidget {
   const _AvatarPicker({
     required this.userId,
     required this.name,
-    required this.avatarBytes,
     required this.onTap,
   });
 
   final String userId;
   final String name;
-  final Uint8List? avatarBytes;
   final VoidCallback onTap;
 
   @override
@@ -308,12 +245,7 @@ class _AvatarPicker extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            UserAvatar(
-              userId: userId,
-              name: name,
-              imageBytes: avatarBytes,
-              size: 104,
-            ),
+            UserAvatar(userId: userId, name: name, size: 104),
             Positioned(
               right: -2,
               bottom: -2,

@@ -268,7 +268,7 @@ class _MapCheckScreenState extends State<_MapCheckScreen> {
         for (final person in persons)
           '${person.id}|${person.name}|${person.isStale}|'
               '${person.isMoving}|${person.speedKmh.round()}|'
-              '${person.batteryLevel}|${identityHashCode(person.avatarBytes)}',
+              '${person.batteryLevel}',
       ].join(',');
       final single = group.members.length == 1;
       final image = _imageFor(

@@ -1,10 +1,28 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:legacytracker/src/features/tracking/avatar_pictures.dart';
 import 'package:legacytracker/src/features/tracking/widgets/marker_icons.dart';
+
+/// A real account id: only those have a Legacy Auth picture URL, so only they
+/// get an avatar key at all.
+const _accountId = 'acc3b458-2b51-4e73-9a48-092450b882ee';
+
+/// Serves fixed picture bytes for any candidate URL, standing in for Legacy
+/// Auth without a network.
+class _FakePictures extends AvatarPictures {
+  _FakePictures(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  Future<AvatarPicture> load(String key, List<String> urls) async =>
+      AvatarPicture.ready(bytes);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -227,9 +245,12 @@ void main() {
 
     test('the map marker moves with the picture', () async {
       var now = DateTime(2026, 1, 1);
-      final factory = MarkerIconFactory(clock: () => now);
+      final factory = MarkerIconFactory(
+        pictures: _FakePictures(gif),
+        clock: () => now,
+      );
       addTearDown(factory.dispose);
-      final person = MarkerPerson(id: 'ada', name: 'Ada', avatarBytes: gif);
+      const person = MarkerPerson(id: _accountId, name: 'Ada');
 
       expect(factory.avatarFrame(person), -1);
       expect(factory.hasAnimatedAvatars, isFalse);
@@ -257,12 +278,16 @@ void main() {
       'a still picture is one bitmap however long it is on screen',
       () async {
         var now = DateTime(2026, 1, 1);
-        final factory = MarkerIconFactory(clock: () => now);
+        final still = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8'
+          'z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        );
+        final factory = MarkerIconFactory(
+          pictures: _FakePictures(still),
+          clock: () => now,
+        );
         addTearDown(factory.dispose);
-        final still = (await factory.personMarker(
-          const MarkerPerson(id: 'bob', name: 'Bob'),
-        )).png;
-        final person = MarkerPerson(id: 'bob', name: 'Bob', avatarBytes: still);
+        const person = MarkerPerson(id: _accountId, name: 'Bob');
 
         await loaded(factory, person);
         expect(factory.hasAnimatedAvatars, isFalse);

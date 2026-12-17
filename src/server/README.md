@@ -171,8 +171,15 @@ precedence over `Authorization`.
 
 | Method  | Path                    | Description |
 |---------|-------------------------|-------------|
-| `GET`   | `/api/v1/profile`       | The current user's profile: `{ "id", "name", "role", "home_checkpoint_id" }`. |
+| `GET`   | `/api/v1/profile`       | The current user's profile: `{ "id", "name", "profile_picture_url", "role", "home_checkpoint_id" }`. |
 | `PUT`   | `/api/v1/profile/home`  | Body `{ "checkpoint_id": "<uuid>" \| null }` picks one of the shared checkpoints as your home, or clears it. Returns the profile. `400` on a missing key or a malformed id, `404` if no checkpoint has that id. Deleting the checkpoint clears the pick. Everyone can see it, also people you hide your location from: checkpoints are public, and the group ride planner needs it to plan a ride home. |
+
+Profile pictures live in Legacy Auth, which is the source of truth: users
+change them on Legacy Auth's settings page, and the tracker stores no image.
+Every user object the API returns — the profile, roster/snapshot entries,
+live and presence updates, history and leaderboard entries — carries
+`profile_picture_url`, the public `<AUTH_ISSUER>/auth/profile-picture/<user_id>`
+URL (it answers `404` when the account has no picture).
 
 ### Sharing
 
@@ -336,14 +343,14 @@ Tokens FCM reports as unregistered are pruned.
 
 | Method | Path              | Description |
 |--------|-------------------|-------------|
-| `GET`  | `/api/v1/history` | Query `user_id` (default: caller), `from`, `to` (ISO 8601). Returns `{ "sessions": [...], "stops": [...] }`: trips with `start_at`, `end_at`, `duration_seconds`, `distance_meters`, `avg_speed`, `top_speed`, `point_count` and `points`, plus the stays between consecutive trips as `stops` with `start_at` (arrival), `end_at` (next departure), `duration_seconds`, `latitude`, `longitude` and `point_count` — a stay is at least 10 minutes at the same spot, so a gap spent travelling unrecorded is not one. With `points=false` the points are left out — the app's trip calendar fetches a month of summaries that way. Windows are capped at 30 days (93 without points) and at 100000 points; when the cap bites, the response carries `"truncated": true` and only the newest points in the window are returned. |
+| `GET`  | `/api/v1/history` | Query `user_id` (default: caller), `from`, `to` (ISO 8601). Returns `{ "user_id", "profile_picture_url", "sessions": [...], "stops": [...] }`: trips with `start_at`, `end_at`, `duration_seconds`, `distance_meters`, `avg_speed`, `top_speed`, `point_count` and `points`, plus the stays between consecutive trips as `stops` with `start_at` (arrival), `end_at` (next departure), `duration_seconds`, `latitude`, `longitude` and `point_count` — a stay is at least 10 minutes at the same spot, so a gap spent travelling unrecorded is not one. With `points=false` the points are left out — the app's trip calendar fetches a month of summaries that way. Windows are capped at 30 days (93 without points) and at 100000 points; when the cap bites, the response carries `"truncated": true` and only the newest points in the window are returned. |
 | `DELETE` | `/api/v1/history` | Query `from`, `to` (ISO 8601, both required, both inclusive). Erases the **caller's own** stored points in that window and returns `{ "deleted": n }`. A trip is deleted with its `start_at`..`end_at`, a day with its whole local day; trips aren't stored, they are derived from the points. There is no `user_id`: nobody can delete someone else's history. Needs a signed-in user (not a device token); windows are capped at 30 days. |
 
 ### Travel leaderboard
 
 | Method | Path | Description |
 |---|---|---|
-| `GET`  | `/api/v1/leaderboard` | Query `from`, `to` (ISO 8601, both required; windows are capped at 366 days). Returns `{ "from", "to", "entries": [...] }`, furthest first: `user_id`, `username`, `rank` (equal distances share one), `distance_meters`, `duration_seconds` (time on trips), `avg_speed` (distance over that time), `top_speed` (m/s) and `trip_count`. Built from the same trips as `/api/v1/history`, so drift while parked doesn't count. Only people with a trip in the window are listed, plus the caller; people who hide their location from the caller are left out. |
+| `GET`  | `/api/v1/leaderboard` | Query `from`, `to` (ISO 8601, both required; windows are capped at 366 days). Returns `{ "from", "to", "entries": [...] }`, furthest first: `user_id`, `username`, `profile_picture_url`, `rank` (equal distances share one), `distance_meters`, `duration_seconds` (time on trips), `avg_speed` (distance over that time), `top_speed` (m/s) and `trip_count`. Built from the same trips as `/api/v1/history`, so drift while parked doesn't count. Only people with a trip in the window are listed, plus the caller; people who hide their location from the caller are left out. |
 
 ### WebSocket stream
 
@@ -360,7 +367,7 @@ Tokens FCM reports as unregistered are pruned.
 {
   "type": "snapshot",
   "users": [
-    { "user_id": "alice", "latitude": 45.07, "longitude": 7.68, "speed": 0, "heading": null, "recorded_at": "...", "here_since": "..." }
+    { "user_id": "alice", "username": "alice", "profile_picture_url": "https://auth.legacy-group.tech/auth/profile-picture/alice", "latitude": 45.07, "longitude": 7.68, "speed": 0, "heading": null, "recorded_at": "...", "here_since": "..." }
   ]
 }
 ```
@@ -383,7 +390,7 @@ someone watches. See `services/dwell-tracker.ts`.
 **Live update** (broadcast on ingest when a user's newest point moved forward):
 
 ```json
-{ "user_id": "alice", "latitude": 45.07, "longitude": 7.68, "speed": 12.5, "heading": 270, "recorded_at": "...", "here_since": "...", "battery_level": 81, "is_charging": false, "app_version": "1.9.2", "tracking_issues": [], "last_seen_at": "..." }
+{ "user_id": "alice", "username": "alice", "profile_picture_url": "https://auth.legacy-group.tech/auth/profile-picture/alice", "latitude": 45.07, "longitude": 7.68, "speed": 12.5, "heading": 270, "recorded_at": "...", "here_since": "...", "battery_level": 81, "is_charging": false, "app_version": "1.9.2", "tracking_issues": [], "last_seen_at": "..." }
 ```
 
 **Presence update** (same position, or an older batch arriving late): the same

@@ -18,7 +18,6 @@ import '../../../data/network/location_refresh_service.dart';
 import '../../../data/network/api_client.dart';
 import '../../auth/auth_provider.dart';
 import '../../checkpoints/checkpoints_screen.dart';
-import '../local_avatar_store.dart';
 import '../sharing_provider.dart';
 import '../tracking_controller.dart';
 import 'location_history_screen.dart';
@@ -277,12 +276,10 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
 
   @override
   Widget build(BuildContext context) {
-    final selfAvatarBytes = context.watch<LocalAvatarStore?>()?.bytes;
     final allUsers = [
       _DrawerUser(
         profile: widget.selfProfile,
         isSelf: true,
-        avatarBytes: selfAvatarBytes,
         trackingPaused: widget.selfTrackingPaused,
         missingPermissions: widget.selfMissingPermissions,
         batterySavingEnabled: widget.selfBatterySavingEnabled,
@@ -685,7 +682,6 @@ class _DrawerUser {
   const _DrawerUser({
     required this.profile,
     this.isSelf = false,
-    this.avatarBytes,
     required this.trackingPaused,
     required this.missingPermissions,
     required this.batterySavingEnabled,
@@ -693,7 +689,6 @@ class _DrawerUser {
 
   final UserProfile profile;
   final bool isSelf;
-  final Uint8List? avatarBytes;
   final bool trackingPaused;
   final bool missingPermissions;
   final bool batterySavingEnabled;
@@ -976,7 +971,6 @@ class _PresenceAvatar extends StatelessWidget {
           UserAvatar(
             userId: user.profile.id,
             name: user.profile.name,
-            imageBytes: user.avatarBytes,
             size: size,
             dimmed: user.isStale,
           ),

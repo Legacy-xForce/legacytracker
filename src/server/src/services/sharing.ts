@@ -55,6 +55,7 @@ export class SharingRegistry {
 export function redactedEntry(
   userId: string,
   username: string,
+  profilePictureUrl: string,
   homeCheckpointId: string | null = null,
 ) {
   // The home is a pick from the shared checkpoints, which everyone can see
@@ -63,6 +64,7 @@ export function redactedEntry(
   return {
     user_id: userId,
     username,
+    profile_picture_url: profilePictureUrl,
     sharing: false,
     home_checkpoint_id: homeCheckpointId,
   };

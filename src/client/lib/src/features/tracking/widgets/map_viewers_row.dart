@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../../../data/models/map_viewer.dart';
@@ -10,12 +8,7 @@ import '../../../core/tokens.dart';
 /// Who has the live map open right now, as overlapping faces in a pill beside
 /// the sharing pill. Nothing shows while nobody does.
 class MapViewersRow extends StatelessWidget {
-  const MapViewersRow({
-    super.key,
-    required this.viewers,
-    required this.selfId,
-    this.selfAvatarBytes,
-  });
+  const MapViewersRow({super.key, required this.viewers, required this.selfId});
 
   /// At most this many circles, so the row never runs into the map controls:
   /// with more viewers, the last circle counts the rest.
@@ -26,9 +19,6 @@ class MapViewersRow extends StatelessWidget {
 
   final List<MapViewer> viewers;
   final String selfId;
-
-  /// Our own locally picked photo, as on our marker.
-  final Uint8List? selfAvatarBytes;
 
   @override
   Widget build(BuildContext context) {
@@ -74,7 +64,6 @@ class MapViewersRow extends StatelessWidget {
           child: UserAvatar(
             userId: viewer.id,
             name: viewer.name,
-            imageBytes: viewer.id == selfId ? selfAvatarBytes : null,
             size: faceSize,
             ringColor: background,
             ringWidth: 2,

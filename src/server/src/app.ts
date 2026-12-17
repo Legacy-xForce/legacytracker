@@ -97,6 +97,7 @@ import {
   type LogoutTokenResult,
 } from "./services/access-token";
 import { getDisplayNameFromToken } from "./services/display-name";
+import { profilePictureUrl } from "./services/profile-picture";
 import {
   parseTrackingIssues,
   type TrackingIssue,
@@ -108,6 +109,9 @@ const AUTH_JWKS_URI =
   process.env.AUTH_JWKS_URI ??
   "https://auth.legacy-group.tech/.well-known/jwks.json";
 const AUTH_ISSUER = process.env.AUTH_ISSUER ?? "https://auth.legacy-group.tech";
+// Legacy Auth owns profile pictures; the tracker only points at them. The
+// endpoint is public and takes the account id, which is the tracker user id.
+const pictureUrl = (userId: string) => profilePictureUrl(AUTH_ISSUER, userId);
 
 const JWKS = createRemoteJWKSet(new URL(AUTH_JWKS_URI), {
   timeoutDuration: 5000,
@@ -1265,6 +1269,7 @@ async function ingestPoints(
       ? {
           user_id: userId,
           username: displayName,
+          profile_picture_url: pictureUrl(userId),
           latitude: newest.latitude,
           longitude: newest.longitude,
           speed: newest.speed,
@@ -1280,6 +1285,7 @@ async function ingestPoints(
       : {
           user_id: userId,
           username: displayName,
+          profile_picture_url: pictureUrl(userId),
           here_since: hereSince,
           battery_level: newest.batteryLevel,
           is_charging: newest.isCharging,
@@ -1358,6 +1364,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
       return redactedEntry(
         row.id,
         lastKnownName.get(row.id) ?? row.name,
+        pictureUrl(row.id),
         row.home_checkpoint_id,
       );
     }
@@ -1370,6 +1377,7 @@ async function buildSnapshot(viewerId: string, onlyUserId?: string) {
     return {
       user_id: row.id,
       username: lastKnownName.get(row.id) ?? row.name,
+      profile_picture_url: pictureUrl(row.id),
       sharing: true,
       latitude: useMemory ? memory.latitude : row.latitude,
       longitude: useMemory ? memory.longitude : row.longitude,
@@ -1791,6 +1799,7 @@ function profileResponse(user: {
   return {
     id: user.id,
     name: user.name,
+    profile_picture_url: pictureUrl(user.id),
     role: user.role ?? "user",
     home_checkpoint_id: user.home_checkpoint_id ?? null,
   };
@@ -2318,6 +2327,7 @@ app.get("/api/v1/history", async (request, reply) => {
 
   return reply.send({
     user_id: userId,
+    profile_picture_url: pictureUrl(userId),
     from: clampedFrom.toISOString(),
     to: to.toISOString(),
     truncated: capped.truncated,
@@ -2503,6 +2513,7 @@ app.get("/api/v1/leaderboard", async (request, reply) => {
     entries: entries.map((entry) => ({
       user_id: entry.userId,
       username: entry.name,
+      profile_picture_url: pictureUrl(entry.userId),
       rank: entry.rank,
       distance_meters: entry.distanceMeters,
       duration_seconds: entry.durationSeconds,

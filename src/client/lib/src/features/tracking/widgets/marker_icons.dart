@@ -91,7 +91,6 @@ class MarkerPerson {
   const MarkerPerson({
     required this.id,
     required this.name,
-    this.avatarBytes,
     this.isStale = false,
     this.isSelected = false,
     this.isSelf = false,
@@ -103,7 +102,6 @@ class MarkerPerson {
 
   final String id;
   final String name;
-  final Uint8List? avatarBytes;
   final bool isStale;
   final bool isSelected;
 
@@ -728,17 +726,11 @@ class MarkerIconFactory extends ChangeNotifier {
   }
 
   String? _avatarKey(MarkerPerson person) {
-    final bytes = person.avatarBytes;
-    if (bytes != null && bytes.isNotEmpty) {
-      return 'local:${person.id}:${identityHashCode(bytes)}';
-    }
     final urls = avatarCandidateUrls(person.id);
     return urls.isEmpty ? null : urls.join('|');
   }
 
   Future<AvatarArt?> _loadAvatar(MarkerPerson person) async {
-    final bytes = person.avatarBytes;
-    if (bytes != null && bytes.isNotEmpty) return _decode(bytes);
     // The same session cache the people list reads, so a picture is fetched
     // once; it walks the candidates and skips ones that aren't images.
     final urls = avatarCandidateUrls(person.id);

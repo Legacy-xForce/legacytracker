@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +19,6 @@ import '../../calendar/calendar_events_provider.dart';
 import '../../calendar/event_marker.dart';
 import '../../checkpoints/checkpoint_editor_screen.dart';
 import '../../checkpoints/checkpoints_provider.dart';
-import '../local_avatar_store.dart';
 import '../map_variant.dart';
 import 'map_geometry.dart';
 import '../map_settings.dart';
@@ -668,17 +666,12 @@ class TrackingMapTabState extends State<TrackingMapTab>
     final topInset = MediaQuery.paddingOf(context).top;
     final events = context.watch<CalendarEventsProvider?>();
     final checkpointsProvider = context.watch<CheckpointsProvider?>();
-    final selfAvatarBytes = context.watch<LocalAvatarStore?>()?.bytes;
     final settings = _settings = context.watch<MapSettings?>();
     final orientationLocked = settings?.orientationLocked ?? true;
 
     // Provider changes flow through this build; marker motion publishes the
     // scene directly so it never rebuilds the drawer or the controls.
-    _refreshScene(
-      events: events,
-      checkpointsProvider: checkpointsProvider,
-      selfAvatarBytes: selfAvatarBytes,
-    );
+    _refreshScene(events: events, checkpointsProvider: checkpointsProvider);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -732,7 +725,6 @@ class TrackingMapTabState extends State<TrackingMapTab>
               child: MapViewersRow(
                 viewers: widget.viewers,
                 selfId: widget.selfProfile.id,
-                selfAvatarBytes: selfAvatarBytes,
               ),
             ),
             Positioned(
@@ -838,19 +830,14 @@ class TrackingMapTabState extends State<TrackingMapTab>
     _refreshScene(
       events: context.read<CalendarEventsProvider?>(),
       checkpointsProvider: context.read<CheckpointsProvider?>(),
-      selfAvatarBytes: context.read<LocalAvatarStore?>()?.bytes,
     );
   }
 
   void _refreshScene({
     required CalendarEventsProvider? events,
     required CheckpointsProvider? checkpointsProvider,
-    required Uint8List? selfAvatarBytes,
   }) {
-    final markers = _buildMarkers(
-      events: events,
-      selfAvatarBytes: selfAvatarBytes,
-    );
+    final markers = _buildMarkers(events: events);
     final checkpoints = (checkpointsProvider?.showOnMap ?? true)
         ? checkpointsProvider?.checkpoints ?? const <Checkpoint>[]
         : const <Checkpoint>[];
@@ -917,10 +904,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
   /// Self plus every peer with a fix, grouped into bubbles at the current
   /// zoom. Positions come from the glide animations, so markers move smoothly
   /// between fixes instead of teleporting.
-  List<MapMarker> _buildMarkers({
-    required CalendarEventsProvider? events,
-    required Uint8List? selfAvatarBytes,
-  }) {
+  List<MapMarker> _buildMarkers({required CalendarEventsProvider? events}) {
     final entries = <ClusterInput<_TrackedUser>>[];
     void add(UserProfile profile, {required bool isSelf}) {
       final location = profile.lastLocation;
@@ -959,7 +943,6 @@ class TrackingMapTabState extends State<TrackingMapTab>
           MarkerPerson(
             id: member.value.profile.id,
             name: member.value.profile.name,
-            avatarBytes: member.value.isSelf ? selfAvatarBytes : null,
             isStale: _isStale(member.value.profile),
             isSelected: widget.selectedUserId == member.value.profile.id,
             isSelf: member.value.isSelf,
@@ -973,7 +956,6 @@ class TrackingMapTabState extends State<TrackingMapTab>
       final signature = [
         for (final person in persons)
           '${person.id}|${person.name}|'
-              '${identityHashCode(person.avatarBytes)}|'
               '${person.isStale}|${person.isSelf}|${person.isMoving}|'
               '${(person.speedKmh / 5).round() * 5}|${person.batteryLevel}|'
               '${person.isCharging}|${_icons.avatarFrame(person)}',

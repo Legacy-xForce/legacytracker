@@ -44,21 +44,26 @@ test("load replaces the registry with the stored rows", () => {
 });
 
 test("a redacted entry carries no location or presence data", () => {
-  assert.deepEqual(redactedEntry("a", "Ann"), {
+  assert.deepEqual(redactedEntry("a", "Ann", "https://auth.example/a"), {
     user_id: "a",
     username: "Ann",
+    profile_picture_url: "https://auth.example/a",
     sharing: false,
     home_checkpoint_id: null,
   });
 });
 
 test("a redacted entry still names the home checkpoint, which is public", () => {
-  assert.deepEqual(redactedEntry("a", "Ann", "cp-1"), {
-    user_id: "a",
-    username: "Ann",
-    sharing: false,
-    home_checkpoint_id: "cp-1",
-  });
+  assert.deepEqual(
+    redactedEntry("a", "Ann", "https://auth.example/a", "cp-1"),
+    {
+      user_id: "a",
+      username: "Ann",
+      profile_picture_url: "https://auth.example/a",
+      sharing: false,
+      home_checkpoint_id: "cp-1",
+    },
+  );
 });
 
 test("an update reaches everyone except the viewers it is hidden from", () => {

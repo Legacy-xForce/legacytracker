@@ -8,7 +8,6 @@ import 'package:legacytracker/src/data/network/oidc_service.dart';
 import 'package:legacytracker/src/data/network/profile_service.dart';
 import 'package:legacytracker/src/features/auth/auth_provider.dart';
 import 'package:legacytracker/src/features/checkpoints/checkpoints_provider.dart';
-import 'package:legacytracker/src/features/tracking/local_avatar_store.dart';
 import 'package:legacytracker/src/features/tracking/widgets/tracking_users_drawer.dart';
 import 'package:provider/provider.dart';
 
@@ -35,25 +34,22 @@ void main() {
     final sizes = <double>[];
 
     await tester.pumpWidget(
-      MultiProvider(
-        providers: [Provider<LocalAvatarStore?>.value(value: null)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              height: 800,
-              child: TrackingUsersDrawer(
-                selfProfile: UserProfile(id: 'me', name: 'Me'),
-                // No fix and sharing with the user: filtered out of the list,
-                // so the detail pane (and its auth providers) never builds.
-                peers: [UserProfile(id: 'bob', name: 'Bob')],
-                selfTrackingPaused: false,
-                selfMissingPermissions: false,
-                selfBatterySavingEnabled: false,
-                selectedUserId: null,
-                onUserSelected: (_) {},
-                onSelectionCleared: () {},
-                onExtentChanged: sizes.add,
-              ),
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 800,
+            child: TrackingUsersDrawer(
+              selfProfile: UserProfile(id: 'me', name: 'Me'),
+              // No fix and sharing with the user: filtered out of the list,
+              // so the detail pane (and its auth providers) never builds.
+              peers: [UserProfile(id: 'bob', name: 'Bob')],
+              selfTrackingPaused: false,
+              selfMissingPermissions: false,
+              selfBatterySavingEnabled: false,
+              selectedUserId: null,
+              onUserSelected: (_) {},
+              onSelectionCleared: () {},
+              onExtentChanged: sizes.add,
             ),
           ),
         ),
@@ -73,26 +69,23 @@ void main() {
     final sizes = <double>[];
 
     Widget build({String? selectedUserId, int tick = 0}) {
-      return MultiProvider(
-        providers: [Provider<LocalAvatarStore?>.value(value: null)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              height: 800,
-              child: TrackingUsersDrawer(
-                selfProfile: UserProfile(id: 'me', name: 'Me'),
-                // No fix and sharing with the user: filtered out of the list,
-                // so the detail pane (with its auth providers) never builds.
-                peers: [UserProfile(id: 'bob', name: 'Bob')],
-                selfTrackingPaused: false,
-                selfMissingPermissions: false,
-                selfBatterySavingEnabled: false,
-                selectedUserId: selectedUserId,
-                selectionTick: tick,
-                onUserSelected: (user) => selected.add(user.id),
-                onSelectionCleared: () {},
-                onExtentChanged: sizes.add,
-              ),
+      return MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 800,
+            child: TrackingUsersDrawer(
+              selfProfile: UserProfile(id: 'me', name: 'Me'),
+              // No fix and sharing with the user: filtered out of the list,
+              // so the detail pane (with its auth providers) never builds.
+              peers: [UserProfile(id: 'bob', name: 'Bob')],
+              selfTrackingPaused: false,
+              selfMissingPermissions: false,
+              selfBatterySavingEnabled: false,
+              selectedUserId: selectedUserId,
+              selectionTick: tick,
+              onUserSelected: (user) => selected.add(user.id),
+              onSelectionCleared: () {},
+              onExtentChanged: sizes.add,
             ),
           ),
         ),
@@ -229,25 +222,22 @@ void main() {
   testWidgets('a group selection opens a folded sheet', (tester) async {
     final sizes = <double>[];
     Widget build(List<String>? ids, int tick) {
-      return MultiProvider(
-        providers: [Provider<LocalAvatarStore?>.value(value: null)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: SizedBox(
-              height: 800,
-              child: TrackingUsersDrawer(
-                selfProfile: UserProfile(id: 'me', name: 'Me'),
-                peers: [UserProfile(id: 'bob', name: 'Bob')],
-                selfTrackingPaused: false,
-                selfMissingPermissions: false,
-                selfBatterySavingEnabled: false,
-                selectedUserId: null,
-                groupMemberIds: ids,
-                groupSelectionTick: tick,
-                onUserSelected: (_) {},
-                onSelectionCleared: () {},
-                onExtentChanged: sizes.add,
-              ),
+      return MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 800,
+            child: TrackingUsersDrawer(
+              selfProfile: UserProfile(id: 'me', name: 'Me'),
+              peers: [UserProfile(id: 'bob', name: 'Bob')],
+              selfTrackingPaused: false,
+              selfMissingPermissions: false,
+              selfBatterySavingEnabled: false,
+              selectedUserId: null,
+              groupMemberIds: ids,
+              groupSelectionTick: tick,
+              onUserSelected: (_) {},
+              onSelectionCleared: () {},
+              onExtentChanged: sizes.add,
             ),
           ),
         ),
@@ -271,7 +261,6 @@ void main() {
     Widget build(String? selected) {
       return MultiProvider(
         providers: [
-          Provider<LocalAvatarStore?>.value(value: null),
           ChangeNotifierProvider<AuthProvider>.value(value: _anonymousAuth()),
         ],
         child: MaterialApp(
@@ -336,7 +325,6 @@ class _DrawerHost {
   Widget build() {
     return MultiProvider(
       providers: [
-        Provider<LocalAvatarStore?>.value(value: null),
         ChangeNotifierProvider<AuthProvider>.value(value: _auth),
         // The header button opens CheckpointsScreen, which reads it.
         ChangeNotifierProvider<CheckpointsProvider>(
@@ -403,7 +391,6 @@ class _GroupDrawerHost {
   Widget build() {
     return MultiProvider(
       providers: [
-        Provider<LocalAvatarStore?>.value(value: null),
         ChangeNotifierProvider<AuthProvider>.value(value: _anonymousAuth()),
         ChangeNotifierProvider<CheckpointsProvider>(
           create: (_) => CheckpointsProvider(

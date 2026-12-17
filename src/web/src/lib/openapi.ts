@@ -5,10 +5,12 @@
 const iso = '2026-10-20T08:15:00.000Z';
 const userId = '01a15968-64aa-707d-8904-a6a408611289';
 const otherUserId = '22222222-2222-4222-8222-222222222222';
+const profilePictureUrl = `https://auth.legacy-group.tech/auth/profile-picture/${userId}`;
 
 const rosterEntry = {
     user_id: userId,
     username: 'alice',
+    profile_picture_url: profilePictureUrl,
     sharing: true,
     latitude: 45.0703,
     longitude: 7.6869,
@@ -280,6 +282,7 @@ export const openApiDocument = {
                                 example: {
                                     id: userId,
                                     name: 'alice',
+                                    profile_picture_url: profilePictureUrl,
                                     role: 'user',
                                     home_checkpoint_id: '6a0c7f7e-3d8b-4a54-9d0e-55f6f1f0c2b1'
                                 }
@@ -644,6 +647,7 @@ export const openApiDocument = {
                                 schema: { $ref: '#/components/schemas/HistoryResponse' },
                                 example: {
                                     user_id: userId,
+                                    profile_picture_url: profilePictureUrl,
                                     from: '2026-10-13T08:15:00.000Z',
                                     to: iso,
                                     truncated: false,
@@ -764,6 +768,7 @@ export const openApiDocument = {
                                         {
                                             user_id: userId,
                                             username: 'alice',
+                                            profile_picture_url: profilePictureUrl,
                                             rank: 1,
                                             distance_meters: 312000,
                                             duration_seconds: 21600,
@@ -1807,10 +1812,16 @@ export const openApiDocument = {
             },
             Profile: {
                 type: 'object',
-                required: ['id', 'name', 'role', 'home_checkpoint_id'],
+                required: ['id', 'name', 'profile_picture_url', 'role', 'home_checkpoint_id'],
                 properties: {
                     id: { type: 'string', format: 'uuid' },
                     name: { type: 'string' },
+                    profile_picture_url: {
+                        type: 'string',
+                        format: 'uri',
+                        description:
+                            'Public Legacy Auth picture URL (`/auth/profile-picture/{id}`); answers 404 when the account has none.'
+                    },
                     role: { type: 'string', enum: ['user', 'admin'] },
                     home_checkpoint_id: {
                         type: ['string', 'null'],
@@ -1821,10 +1832,16 @@ export const openApiDocument = {
             },
             RosterEntry: {
                 type: 'object',
-                required: ['user_id', 'username', 'sharing'],
+                required: ['user_id', 'username', 'profile_picture_url', 'sharing'],
                 properties: {
                     user_id: { type: 'string', format: 'uuid' },
                     username: { type: 'string' },
+                    profile_picture_url: {
+                        type: 'string',
+                        format: 'uri',
+                        description:
+                            'Public Legacy Auth picture URL (`/auth/profile-picture/{user_id}`); answers 404 when the account has none.'
+                    },
                     sharing: {
                         type: 'boolean',
                         description: 'Whether this person shares their location with the caller.'
@@ -1977,9 +1994,14 @@ export const openApiDocument = {
             },
             HistoryResponse: {
                 type: 'object',
-                required: ['user_id', 'from', 'to', 'truncated', 'sessions', 'stops'],
+                required: ['user_id', 'profile_picture_url', 'from', 'to', 'truncated', 'sessions', 'stops'],
                 properties: {
                     user_id: { type: 'string', format: 'uuid' },
+                    profile_picture_url: {
+                        type: 'string',
+                        format: 'uri',
+                        description: 'Public Legacy Auth picture URL for the user.'
+                    },
                     from: { type: 'string', format: 'date-time' },
                     to: { type: 'string', format: 'date-time' },
                     truncated: {
@@ -2002,6 +2024,11 @@ export const openApiDocument = {
                 properties: {
                     user_id: { type: 'string', format: 'uuid' },
                     username: { type: 'string' },
+                    profile_picture_url: {
+                        type: 'string',
+                        format: 'uri',
+                        description: 'Public Legacy Auth picture URL for the user.'
+                    },
                     rank: { type: 'integer' },
                     distance_meters: { type: 'number' },
                     duration_seconds: { type: 'integer' },

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import '../../../core/constants.dart';
@@ -181,7 +180,6 @@ class UserAvatar extends StatelessWidget {
     required this.userId,
     required this.name,
     this.avatarUrl = '',
-    this.imageBytes,
     this.size = 44,
     this.ringColor,
     this.ringWidth = 0,
@@ -192,9 +190,6 @@ class UserAvatar extends StatelessWidget {
   final String userId;
   final String name;
   final String avatarUrl;
-
-  /// A local photo (our own picked avatar) takes precedence over [avatarUrl].
-  final Uint8List? imageBytes;
 
   /// Where remote photos are cached. Defaults to the app's session cache;
   /// tests pass their own with a fake client.
@@ -212,13 +207,11 @@ class UserAvatar extends StatelessWidget {
 
     // The initial always sits underneath, so it shows while the picture loads
     // and stays when there is none (Legacy Auth answers 404).
-    final photo = imageBytes != null
-        ? Image.memory(imageBytes!, fit: BoxFit.cover)
-        : _AvatarPhoto(
-            userId: userId,
-            avatarUrl: avatarUrl,
-            pictures: pictures ?? AvatarPictures.instance,
-          );
+    final photo = _AvatarPhoto(
+      userId: userId,
+      avatarUrl: avatarUrl,
+      pictures: pictures ?? AvatarPictures.instance,
+    );
 
     Widget avatar = Container(
       width: size,
