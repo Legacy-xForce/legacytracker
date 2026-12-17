@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:legacytracker/src/data/models/checkpoint.dart';
 import 'package:legacytracker/src/data/models/ride_plan.dart';
 import 'package:legacytracker/src/data/models/user_model.dart';
@@ -26,6 +27,37 @@ RidePlan _plan({String label = 'Cabin'}) => RidePlan(
   estimated: false,
   cars: const [],
   warnings: const [],
+);
+
+RideStop _stop(
+  RideStopType type,
+  String user,
+  int minute, {
+  int? fixAge,
+  List<String> riders = const [],
+}) => RideStop(
+  type: type,
+  userId: user,
+  label: user,
+  position: const LatLng(43.7, 11.2),
+  eta: DateTime.utc(2026, 10, 20, 19, minute),
+  legDurationS: 60,
+  detourDeltaS: 0,
+  source: RideSource.live,
+  fixAgeS: fixAge,
+  passengerIds: riders,
+);
+
+RideCar _car(String driver, List<RideStop> stops) => RideCar(
+  driverId: driver,
+  seatsUsed: 1,
+  seatsTotal: 3,
+  totalDurationS: 600,
+  totalDistanceM: 1000,
+  directDurationS: 600,
+  line: const [],
+  googleMapsUrl: '',
+  stops: stops,
 );
 
 /// Answers from a script and remembers what it was asked.
@@ -303,7 +335,7 @@ void main() {
       controller.dispose();
     });
 
-    test('forgets per-person choices when the direction flips', () async {
+    test('keeps per-person choices per direction', () async {
       final controller = make()
         ..setPlace(cabin)
         ..addMember(bob)
@@ -317,6 +349,13 @@ void main() {
       await pumpEventQueue();
       expect(rides.requests.last.participants.last.destination, isNull);
       expect(rides.requests.last.direction, RideDirection.fromPlace);
+      // Flipping back brings the choice back.
+      controller.setDirection(RideDirection.toPlace);
+      await pumpEventQueue();
+      expect(
+        rides.requests.last.participants.last.destination,
+        const RideLocation.checkpoint('cabin'),
+      );
       controller.dispose();
     });
 
@@ -564,6 +603,122 @@ void main() {
         ),
         'as sent',
       );
+    });
+  });
+
+  group('reading the plan', () {
+    RidePlan twoCars({List<RideWarning> warnings = const []}) => RidePlan(
+      direction: RideDirection.toPlace,
+      mode: RideMode.fastestTotal,
+      departAt: DateTime.utc(2026, 10, 20, 19),
+      placeLabel: 'Cabin',
+      optimal: true,
+      estimated: false,
+      cars: [
+        _car('me', [
+          _stop(RideStopType.start, 'me', 0),
+          _stop(RideStopType.pickup, 'bob', 10, fixAge: 8 * 3600),
+          _stop(RideStopType.destination, 'me', 40, riders: ['bob']),
+        ]),
+        _car('cy', [
+          _stop(RideStopType.start, 'cy', 0, fixAge: 1800),
+          _stop(RideStopType.destination, 'cy', 55),
+        ]),
+      ],
+      warnings: warnings,
+    );
+
+    test('adds several people with one request', () async {
+      final controller = make()..setPlace(cabin);
+      controller.addMembers([(bob, false), (cy, true)]);
+      await pumpEventQueue();
+      expect(rides.requests, hasLength(1));
+      expect(controller.drivers.map((m) => m.id), ['me', 'cy']);
+      controller.dispose();
+    });
+
+    test('knows who is in which car and when the last one arrives', () async {
+      rides.handler = (_) async => twoCars();
+      final controller = make()
+        ..setPlace(cabin)
+        ..addMembers([(bob, false), (cy, true)]);
+      await pumpEventQueue();
+      expect(controller.carIndexOf('me'), 0);
+      expect(controller.carIndexOf('bob'), 0);
+      expect(controller.carIndexOf('cy'), 1);
+      expect(controller.finishAt, DateTime.utc(2026, 10, 20, 19, 55));
+      expect(controller.idleDrivers, isEmpty);
+      controller.dispose();
+    });
+
+    test('names drivers whose car the plan leaves home', () async {
+      rides.handler = (_) async => twoCars();
+      final controller = make()
+        ..setPlace(cabin)
+        ..addMembers([(bob, true), (cy, true)]);
+      await pumpEventQueue();
+      expect(controller.idleDrivers.map((m) => m.id), ['bob']);
+      controller.dispose();
+    });
+
+    test('words old positions per person', () async {
+      rides.handler = (_) async => twoCars(
+        warnings: const [
+          RideWarning(code: 'stale_gps_location', message: '', userId: 'bob'),
+          RideWarning(code: 'stale_gps_location', message: '', userId: 'cy'),
+        ],
+      );
+      final controller = make()
+        ..setPlace(cabin)
+        ..addMembers([(bob, false), (cy, true)]);
+      await pumpEventQueue();
+      // Half an hour: asking the phone again may help.
+      final cyIssue = controller.issueFor('cy')!;
+      expect(cyIssue.text, 'Position 30 min old');
+      expect(cyIssue.refresh, isTrue);
+      expect(cyIssue.blocking, isFalse);
+      // Eight hours: better to choose a spot.
+      final bobIssue = controller.issueFor('bob')!;
+      expect(bobIssue.text, 'Position 8 h old');
+      expect(bobIssue.refresh, isFalse);
+      expect(bobIssue.fixOrigin, isTrue);
+      expect(controller.issueFor('me'), isNull);
+      controller.dispose();
+    });
+
+    test('marks the people a refusal names', () async {
+      rides.handler = (_) async => throw RideRefusal(
+        RideRefusalKind.unresolvable,
+        'x',
+        problems: const [
+          RideProblem(
+            userId: 'cy',
+            field: 'destination',
+            reason: 'no_home_set',
+          ),
+        ],
+      );
+      final controller = make()
+        ..setPlace(cabin)
+        ..addMember(cy);
+      await pumpEventQueue();
+      final issue = controller.issueFor('cy')!;
+      expect(issue.text, 'No home set');
+      expect(issue.fixOrigin, isFalse);
+      expect(issue.blocking, isTrue);
+      expect(controller.issueFor('me'), isNull);
+      controller.dispose();
+    });
+
+    test('a missing home on the way back blocks the plan', () {
+      final controller = make()
+        ..setPlace(cabin)
+        ..addMember(cy)
+        ..setDirection(RideDirection.fromPlace);
+      final issue = controller.issueFor('cy')!;
+      expect(issue.blocking, isTrue);
+      expect(issue.fixOrigin, isFalse);
+      controller.dispose();
     });
   });
 }
