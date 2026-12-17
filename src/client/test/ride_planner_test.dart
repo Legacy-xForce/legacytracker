@@ -224,25 +224,55 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> choosePlaceAndAddBob(WidgetTester tester) async {
+  /// Opens the add sheet, ticks [ids] (as drivers for [drivers]) and adds.
+  Future<void> addPeople(
+    WidgetTester tester,
+    List<String> ids, {
+    List<String> drivers = const [],
+  }) async {
+    await tapKey(tester, 'add-person');
+    for (final id in ids) {
+      await tapKey(
+        tester,
+        drivers.contains(id) ? 'add-driver-$id' : 'add-member-$id',
+      );
+    }
+    await tapKey(tester, 'add-confirm');
+  }
+
+  Future<void> choosePlace(WidgetTester tester) async {
     await tapKey(tester, 'place-card');
     await tapKey(tester, 'place-option-cabin');
-    await tapKey(tester, 'add-person');
-    await tapKey(tester, 'add-member-bob');
+  }
+
+  Future<void> choosePlaceAndAddBob(WidgetTester tester) async {
+    await choosePlace(tester);
+    await addPeople(tester, ['bob']);
   }
 
   group('setting up the trip', () {
-    testWidgets('starts with you as the driver and says what is missing', (
+    testWidgets('starts with you as the driver and a checklist', (
       tester,
     ) async {
       await pumpPlanner(tester);
       expect(find.text('Group Ride Planner'), findsOneWidget);
       expect(find.text('Choose a place'), findsOneWidget);
-      expect(find.text('Pick where everyone is going.'), findsOneWidget);
-      expect(find.text('1 person · 1 driver · 0 passengers'), findsOneWidget);
+      expect(find.byKey(const Key('plan-missing')), findsOneWidget);
+      expect(find.text('Choose where you are going'), findsOneWidget);
+      expect(find.text('1 car · 3 free seats · 0 riders'), findsOneWidget);
       expect(find.text('Driver'), findsOneWidget);
       expect(find.byKey(const Key('seats-value-me')), findsOneWidget);
       expect(rides.requests, isEmpty);
+    });
+
+    testWidgets('the checklist opens the next step', (tester) async {
+      await pumpPlanner(tester);
+      await tapKey(tester, 'step-place');
+      expect(find.text('Where is everyone going?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('place-option-cabin')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'step-people');
+      expect(find.text("Who's coming?"), findsOneWidget);
     });
 
     testWidgets('picking a place and a person asks for a plan', (tester) async {
@@ -255,47 +285,71 @@ void main() {
       expect(request.direction, RideDirection.toPlace);
       expect(request.placeCheckpointId, 'cabin');
       expect(request.participants.map((p) => p.userId), ['me', 'bob']);
-      expect(find.text('1 person · 1 driver · 0 passengers'), findsNothing);
-      expect(find.text('2 people · 1 driver · 1 passenger'), findsOneWidget);
+      expect(find.byKey(const Key('plan-missing')), findsNothing);
+      expect(find.text('1 car · 3 free seats · 1 rider'), findsOneWidget);
+    });
+
+    testWidgets('adds several people with one plan', (tester) async {
+      await pumpPlanner(tester, cyHasHome: true);
+      await choosePlace(tester);
+      await tapKey(tester, 'add-person');
+      expect(find.text('Choose people'), findsOneWidget);
+      await tapKey(tester, 'add-member-bob');
+      await tapKey(tester, 'add-member-cy');
+      expect(find.text('Add 2 people'), findsOneWidget);
+      // A second tap takes someone out again.
+      await tapKey(tester, 'add-member-cy');
+      await tapKey(tester, 'add-member-cy');
+      await tapKey(tester, 'add-confirm');
+
+      expect(rides.requests, hasLength(1));
+      expect(rides.requests.single.participants.map((p) => p.userId), [
+        'me',
+        'bob',
+        'cy',
+      ]);
     });
 
     testWidgets('lists nobody to add once everyone is in', (tester) async {
       await pumpPlanner(tester);
+      await addPeople(tester, ['bob', 'cy']);
       await tapKey(tester, 'add-person');
-      await tapKey(tester, 'add-member-bob');
-      await tapKey(tester, 'add-person');
-      await tapKey(tester, 'add-member-cy');
-      await tapKey(tester, 'add-person');
-      expect(find.text('Everyone is already in the squad.'), findsOneWidget);
+      expect(find.text('Everyone is already in the ride.'), findsOneWidget);
     });
 
     testWidgets('adds someone as a driver from the sheet', (tester) async {
       await pumpPlanner(tester);
-      await tapKey(tester, 'add-person');
-      await tapKey(tester, 'add-driver-bob');
-      expect(find.text('2 people · 2 drivers · 0 passengers'), findsOneWidget);
+      await addPeople(tester, ['bob'], drivers: ['bob']);
+      expect(find.text('2 cars · 6 free seats · 0 riders'), findsOneWidget);
     });
   });
 
   group('the plan', () {
-    testWidgets('shows the timeline with ETAs, riders and one detour', (
+    testWidgets('shows the timeline with riders and one detour', (
       tester,
     ) async {
       await pumpPlanner(tester);
       await choosePlaceAndAddBob(tester);
 
       expect(find.byKey(const Key('route-me')), findsOneWidget);
-      expect(find.text('You (driver)'), findsOneWidget);
+      expect(find.text('Your car'), findsOneWidget);
+      expect(find.text('Everyone arrives by'), findsOneWidget);
+      expect(find.byKey(const Key('plan-finish')), findsOneWidget);
       expect(find.textContaining('1 of 3 seats'), findsOneWidget);
       expect(find.textContaining('41.8 km'), findsOneWidget);
       expect(find.textContaining('+7 min for riders'), findsOneWidget);
       expect(find.text('52 min'), findsOneWidget);
-      expect(find.textContaining('52 min of driving'), findsOneWidget);
+      expect(find.text('1 car · 52 min of driving'), findsOneWidget);
 
-      expect(find.text("Pick up Bob · Bob's flat · +7 min"), findsOneWidget);
-      expect(find.text('Arrive · Cabin (with Bob)'), findsOneWidget);
+      expect(find.text('Pick up Bob'), findsOneWidget);
+      expect(find.text('Live position · +7 min'), findsOneWidget);
+      expect(find.text('Arrive'), findsOneWidget);
+      expect(find.text('Cabin · with Bob'), findsOneWidget);
       // A dropoff of the same rider would not add the detour again.
       expect(find.textContaining('+7 min'), findsNWidgets(2));
+      // Bob's row says which car he is in.
+      expect(find.text('In your car'), findsOneWidget);
+      expect(find.text('Drives 1 rider'), findsOneWidget);
     });
 
     testWidgets('lists pickups at one place as a single row', (tester) async {
@@ -303,10 +357,22 @@ void main() {
       rides.plan = _returnPlan();
       await choosePlaceAndAddBob(tester);
 
-      expect(find.text('Pick up Bob (+4 min), Cy · Cabin'), findsOneWidget);
-      expect(find.textContaining('Pick up Bob ·'), findsNothing);
-      expect(find.textContaining('Pick up Cy ·'), findsNothing);
-      expect(find.text('Start · Cabin'), findsOneWidget);
+      expect(find.text('Pick up Bob and Cy'), findsOneWidget);
+      expect(find.text('Live position · Bob +4 min'), findsOneWidget);
+      expect(find.text('Pick up Bob'), findsNothing);
+      expect(find.text('Start'), findsOneWidget);
+    });
+
+    testWidgets('says when a driver is not needed', (tester) async {
+      await pumpPlanner(tester);
+      await choosePlace(tester);
+      await addPeople(tester, ['bob'], drivers: ['bob']);
+      // The plan only uses your car.
+      expect(find.byKey(const Key('idle-bob')), findsOneWidget);
+      expect(
+        find.text("Bob's car is not needed: Bob rides along."),
+        findsOneWidget,
+      );
     });
 
     testWidgets('opens the maps link and copies it', (tester) async {
@@ -367,10 +433,16 @@ void main() {
         find.byKey(const Key('warning-stale_gps_location')),
         findsOneWidget,
       );
-      expect(find.textContaining("Bob's position is old"), findsOneWidget);
-      expect(find.textContaining('position 25 min old'), findsOneWidget);
+      expect(
+        find.text('Old position for Bob: the times may be off.'),
+        findsOneWidget,
+      );
+      expect(find.text('Live position · 25 min old'), findsOneWidget);
+      expect(find.byKey(const Key('issue-bob')), findsOneWidget);
 
       await tapKey(tester, 'refresh-positions');
+      expect(rides.requests.last.refreshStale, isTrue);
+      await tapKey(tester, 'issue-bob');
       expect(rides.requests.last.refreshStale, isTrue);
     });
   });
@@ -397,9 +469,14 @@ void main() {
       expect(rides.requests, hasLength(count));
     });
 
-    testWidgets('the mode toggle changes the objective', (tester) async {
+    testWidgets('the mode toggle shows with two cars', (tester) async {
       await pumpPlanner(tester);
       await choosePlaceAndAddBob(tester);
+      expect(find.byKey(const Key('mode-balanced')), findsNothing);
+
+      await tapKey(tester, 'member-bob');
+      await tapKey(tester, 'role-driver-bob');
+      await tapKey(tester, 'person-done');
       await tapKey(tester, 'mode-balanced');
       expect(rides.requests.last.mode, RideMode.balancedDetours);
       await tapKey(tester, 'mode-fastest');
@@ -408,39 +485,45 @@ void main() {
 
     testWidgets('a passenger can be locked to a car', (tester) async {
       await pumpPlanner(tester);
-      await tapKey(tester, 'add-person');
-      await tapKey(tester, 'add-driver-cy');
-      await tapKey(tester, 'place-card');
-      await tapKey(tester, 'place-option-cabin');
-      await tapKey(tester, 'add-person');
-      await tapKey(tester, 'add-member-bob');
+      await choosePlace(tester);
+      await addPeople(tester, ['bob', 'cy'], drivers: ['cy']);
 
-      expect(find.text('Car: Any'), findsOneWidget);
-      await tapKey(tester, 'car-selector-bob');
+      await tapKey(tester, 'member-bob');
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('car-option-any')))
+            .selected,
+        isTrue,
+      );
       await tapKey(tester, 'car-option-cy');
-      expect(find.text('Car: Cy'), findsOneWidget);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('car-option-cy')))
+            .selected,
+        isTrue,
+      );
       final bob = rides.requests.last.participants.firstWhere(
         (p) => p.userId == 'bob',
       );
       expect(bob.preferredDriverId, 'cy');
     });
 
-    testWidgets('the member menu changes the role and removes people', (
+    testWidgets('the person sheet changes the role and removes people', (
       tester,
     ) async {
       await pumpPlanner(tester);
       await choosePlaceAndAddBob(tester);
 
-      await tapKey(tester, 'member-menu-bob');
-      await tester.tap(find.byKey(const Key('member-role-bob')));
-      await tester.pumpAndSettle();
-      expect(find.text('2 people · 2 drivers · 0 passengers'), findsOneWidget);
+      await tapKey(tester, 'member-bob');
+      await tapKey(tester, 'role-driver-bob');
+      expect(find.byKey(const Key('sheet-seats-value-bob')), findsOneWidget);
+      await tapKey(tester, 'person-done');
+      expect(find.text('2 cars · 6 free seats · 0 riders'), findsOneWidget);
 
-      await tapKey(tester, 'member-menu-bob');
-      await tester.tap(find.byKey(const Key('member-remove-bob')));
-      await tester.pumpAndSettle();
-      expect(find.text('1 person · 1 driver · 0 passengers'), findsOneWidget);
-      expect(find.text('Add the people who are riding.'), findsOneWidget);
+      await tapKey(tester, 'member-bob');
+      await tapKey(tester, 'member-remove-bob');
+      expect(find.text('1 car · 3 free seats · 0 riders'), findsOneWidget);
+      expect(find.byKey(const Key('plan-missing')), findsOneWidget);
     });
 
     testWidgets('a time can be set and cleared', (tester) async {
@@ -465,30 +548,34 @@ void main() {
       await choosePlaceAndAddBob(tester);
       await tapKey(tester, 'direction-from');
 
-      expect(find.text('Starting from'), findsOneWidget);
+      expect(find.text('Leaving from'), findsOneWidget);
       expect(
         find.text('Everyone is dropped at their own home'),
         findsOneWidget,
       );
       expect(rides.requests.last.direction, RideDirection.fromPlace);
       // Nobody is asked where to go: homes are the default.
-      expect(find.text('To: Home'), findsWidgets);
-      expect(find.text('From: Cabin'), findsWidgets);
+      await tapKey(tester, 'member-bob');
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Cabin'), findsOneWidget);
     });
 
     testWidgets('asks where to drop someone with no home', (tester) async {
       await pumpPlanner(tester);
-      await choosePlaceAndAddBob(tester);
-      await tapKey(tester, 'add-person');
-      await tapKey(tester, 'add-member-cy');
+      await choosePlace(tester);
+      await addPeople(tester, ['bob', 'cy']);
       await tapKey(tester, 'direction-from');
 
-      expect(find.byKey(const Key('blocker-cy')), findsOneWidget);
-      expect(find.textContaining('Cy has no home set'), findsOneWidget);
+      expect(find.byKey(const Key('plan-blocked')), findsOneWidget);
+      expect(
+        find.text('Choose where to drop Cy to see the plan.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('issue-cy')), findsOneWidget);
       final before = rides.requests.length;
 
       await tapKey(tester, 'blocker-fix-cy');
-      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Drop Cy at'), findsOneWidget);
       // Home is not offered to someone who has none.
       expect(
         tester
@@ -499,7 +586,8 @@ void main() {
       await tester.tap(find.byKey(const Key('location-option-flat')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('blocker-cy')), findsNothing);
+      expect(find.byKey(const Key('plan-blocked')), findsNothing);
+      expect(find.byKey(const Key('issue-cy')), findsNothing);
       expect(rides.requests.length, greaterThan(before));
       final cy = rides.requests.last.participants.firstWhere(
         (p) => p.userId == 'cy',
@@ -512,8 +600,8 @@ void main() {
     ) async {
       await pumpPlanner(tester, bobSharing: false);
       await choosePlaceAndAddBob(tester);
-      expect(find.byKey(const Key('blocker-bob')), findsNothing);
-      expect(find.textContaining('Home · '), findsWidgets);
+      expect(find.byKey(const Key('plan-blocked')), findsNothing);
+      expect(find.text("From Home · Bob's flat"), findsOneWidget);
       final bob = rides.requests.last.participants.firstWhere(
         (p) => p.userId == 'bob',
       );
@@ -538,6 +626,41 @@ void main() {
       await tapKey(tester, 'retry-plan');
       expect(find.byKey(const Key('plan-error')), findsNothing);
       expect(find.byKey(const Key('route-me')), findsOneWidget);
+    });
+
+    testWidgets('marks the person it names and lets you choose', (
+      tester,
+    ) async {
+      rides.failure = RideRefusal(
+        RideRefusalKind.unresolvable,
+        'x',
+        problems: const [
+          RideProblem(
+            userId: 'bob',
+            field: 'origin',
+            reason: 'no_live_location',
+          ),
+        ],
+      );
+      await pumpPlanner(tester);
+      await choosePlaceAndAddBob(tester);
+      expect(find.byKey(const Key('plan-error')), findsNothing);
+      expect(
+        find.text('Choose where to pick up Bob to see the plan.'),
+        findsOneWidget,
+      );
+      expect(find.text('No known position · Choose'), findsOneWidget);
+
+      rides.failure = null;
+      await tapKey(tester, 'issue-bob');
+      expect(find.text('Pick up Bob from'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('location-option-flat')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('route-me')), findsOneWidget);
+      expect(
+        rides.requests.last.participants.last.origin,
+        const RideLocation.checkpoint('flat'),
+      );
     });
 
     testWidgets('a rejected request shows the reason it gives', (tester) async {
@@ -583,7 +706,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(RidePlannerScreen), findsOneWidget);
     expect(find.text('Group Ride Planner'), findsOneWidget);
-    // Without the app's providers there is only you.
-    expect(find.text('1 person · 1 driver · 0 passengers'), findsOneWidget);
+    // Without the app's providers there is only you: no plan yet.
+    expect(find.byKey(const Key('plan-missing')), findsOneWidget);
   });
 }

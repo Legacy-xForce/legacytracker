@@ -34,6 +34,10 @@ class RideMember {
   RideLocation? origin;
   RideLocation? destination;
 
+  /// [origin] and [destination] as chosen for the other direction, put back
+  /// when the trip flips again.
+  (RideLocation?, RideLocation?) otherDirection = (null, null);
+
   String get id => user.id;
   String get name => user.name;
 }
@@ -45,6 +49,33 @@ class RideBlocker {
   final String userId;
   final String message;
 }
+
+/// Something wrong with one person, short enough for their row: what it is
+/// and which end of their trip to choose to fix it.
+class RideIssue {
+  const RideIssue(
+    this.text, {
+    this.fixOrigin,
+    this.refresh = false,
+    this.blocking = false,
+  });
+
+  final String text;
+
+  /// True: choose where they start; false: where they end; null: nothing to
+  /// choose (see [refresh]).
+  final bool? fixOrigin;
+
+  /// An old position: asking their phone again may fix it.
+  final bool refresh;
+
+  /// There is no plan until this is fixed.
+  final bool blocking;
+}
+
+/// A position older than this is not worth asking the phone again for: the
+/// phone has been silent for long, so the row offers to choose a spot.
+const _hopelessFixAgeS = 6 * 3600;
 
 /// Holds the squad, the trip and the mode, and asks the server for a plan
 /// whenever any of them changes: after a short pause, with the newest request
@@ -204,6 +235,114 @@ class RidePlannerController extends ChangeNotifier {
     return blocked;
   }
 
+  /// What is wrong with [userId]'s part of the trip, if anything: a choice
+  /// the plan waits for, the server's refusal naming them, or an old
+  /// position. The most urgent wins.
+  RideIssue? issueFor(String userId) {
+    final going = _direction == RideDirection.toPlace;
+    for (final blocker in blockers) {
+      if (blocker.userId != userId) continue;
+      return going
+          ? const RideIssue(
+              'Location hidden, no home',
+              fixOrigin: true,
+              blocking: true,
+            )
+          : const RideIssue('No home set', fixOrigin: false, blocking: true);
+    }
+    final error = _error;
+    if (error is RideRefusal) {
+      if (error.kind == RideRefusalKind.notSharing &&
+          error.userIds.contains(userId)) {
+        return const RideIssue(
+          'Hides their location',
+          fixOrigin: true,
+          blocking: true,
+        );
+      }
+      for (final problem in error.problems) {
+        if (problem.userId != userId) continue;
+        final origin = problem.field != 'destination';
+        return RideIssue(
+          switch (problem.reason) {
+            'no_home_set' => 'No home set',
+            'no_live_location' => 'No known position',
+            _ => 'Their place is gone',
+          },
+          fixOrigin: origin,
+          blocking: true,
+        );
+      }
+    }
+    for (final warning in _plan?.warnings ?? const <RideWarning>[]) {
+      if (warning.userId != userId) continue;
+      if (warning.code == 'stale_gps_location') {
+        final age = _fixAgeOf(userId);
+        final text = age == null ? 'Old position' : 'Position ${_age(age)} old';
+        return age != null && age > _hopelessFixAgeS
+            ? RideIssue(text, fixOrigin: _direction == RideDirection.toPlace)
+            : RideIssue(text, refresh: true);
+      }
+      if (warning.code == 'unroutable_location') {
+        return const RideIssue('Off the road map: times are rough');
+      }
+    }
+    return null;
+  }
+
+  int? _fixAgeOf(String userId) {
+    for (final car in _plan?.cars ?? const <RideCar>[]) {
+      for (final stop in car.stops) {
+        if (stop.userId == userId && stop.fixAgeS != null) return stop.fixAgeS;
+      }
+    }
+    return null;
+  }
+
+  static String _age(int seconds) {
+    final minutes = (seconds / 60).round();
+    if (minutes < 60) return '$minutes min';
+    final hours = (minutes / 60).round();
+    return hours < 48 ? '$hours h' : '${(hours / 24).round()} days';
+  }
+
+  /// Which of the plan's cars [userId] is in (driving or riding), or null.
+  int? carIndexOf(String userId) {
+    final cars = _plan?.cars ?? const <RideCar>[];
+    for (var i = 0; i < cars.length; i++) {
+      if (cars[i].driverId == userId) return i;
+    }
+    for (var i = 0; i < cars.length; i++) {
+      for (final stop in cars[i].stops) {
+        if (stop.userId == userId && stop.type != RideStopType.start) return i;
+        if (stop.passengerIds.contains(userId)) return i;
+      }
+    }
+    return null;
+  }
+
+  /// Drivers the plan leaves without their own car: they ride with someone.
+  List<RideMember> get idleDrivers {
+    final plan = _plan;
+    if (plan == null) return const [];
+    final driving = {for (final car in plan.cars) car.driverId};
+    return [
+      for (final driver in drivers)
+        if (!driving.contains(driver.id)) driver,
+    ];
+  }
+
+  /// When the last car gets where it is going.
+  DateTime? get finishAt {
+    DateTime? last;
+    for (final car in _plan?.cars ?? const <RideCar>[]) {
+      if (car.stops.isEmpty) continue;
+      final eta = car.stops.last.eta;
+      if (last == null || eta.isAfter(last)) last = eta;
+    }
+    return last;
+  }
+
   /// Whether enough is chosen to ask for a plan.
   bool get canPlan =>
       _place != null &&
@@ -249,10 +388,13 @@ class RidePlannerController extends ChangeNotifier {
   void setDirection(RideDirection direction) {
     if (direction == _direction) return;
     _direction = direction;
-    // Overrides were chosen for the other direction.
+    // Choices were made for the other direction: set them aside, and bring
+    // back what was chosen for this one.
     for (final member in members) {
-      member.origin = null;
-      member.destination = null;
+      final (origin, destination) = member.otherDirection;
+      member.otherDirection = (member.origin, member.destination);
+      member.origin = origin;
+      member.destination = destination;
     }
     _changed();
   }
@@ -276,10 +418,18 @@ class RidePlannerController extends ChangeNotifier {
     _changed();
   }
 
-  void addMember(UserProfile user, {bool driver = false}) {
-    if (members.any((member) => member.id == user.id)) return;
-    members.add(RideMember(user, isDriver: driver));
-    _changed();
+  void addMember(UserProfile user, {bool driver = false}) =>
+      addMembers([(user, driver)]);
+
+  /// Adds several people at once: one new plan, not one per person.
+  void addMembers(Iterable<(UserProfile, bool)> people) {
+    var added = false;
+    for (final (user, driver) in people) {
+      if (members.any((member) => member.id == user.id)) continue;
+      members.add(RideMember(user, isDriver: driver));
+      added = true;
+    }
+    if (added) _changed();
   }
 
   void removeMember(String userId) {

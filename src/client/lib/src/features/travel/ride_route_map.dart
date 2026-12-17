@@ -125,6 +125,9 @@ class RideRouteMap extends StatefulWidget {
     required this.dimmed,
     this.tokenService,
     this.devToken = '',
+    this.fitPadding = const EdgeInsets.all(40),
+    this.fitRequest = 0,
+    this.home,
   });
 
   final RidePlan? plan;
@@ -139,6 +142,17 @@ class RideRouteMap extends StatefulWidget {
   /// The app's token source. [devToken] stands in for it in a local run.
   final MapboxTokenService? tokenService;
   final String devToken;
+
+  /// Room the camera keeps around the routes: whatever covers the map (a
+  /// sheet, a top bar) plus a margin.
+  final EdgeInsets fitPadding;
+
+  /// Changing it fits the camera again even though the routes did not move
+  /// (the sheet over the map changed size).
+  final int fitRequest;
+
+  /// Where to look before there is a place: the user's own position.
+  final LatLng? home;
 
   @override
   State<RideRouteMap> createState() => _RideRouteMapState();
@@ -167,7 +181,8 @@ class _RideRouteMapState extends State<RideRouteMap> {
   void didUpdateWidget(covariant RideRouteMap old) {
     super.didUpdateWidget(old);
     _syncScene();
-    if (rideGeometryKey(widget.plan, widget.place) != _fittedKey) {
+    if (rideGeometryKey(widget.plan, widget.place) != _fittedKey ||
+        widget.fitRequest != old.fitRequest) {
       unawaited(_fit());
     }
   }
@@ -214,6 +229,24 @@ class _RideRouteMapState extends State<RideRouteMap> {
     final colors = widget.colors;
     final fade = widget.dimmed ? 0.45 : 1.0;
     final markers = <MapMarker>[];
+    // The place gets its own pin, so it stands out before there is a plan.
+    if (place != null) {
+      final image = _imageFor(
+        'stop:${AppPalette.arrival.toARGB32()}',
+        () => _icons.endpointMarker(AppPalette.arrival),
+      );
+      if (image != null) {
+        markers.add(
+          MapMarker(
+            id: 'place:${place.id}',
+            position: place.center,
+            image: image,
+            layer: MapMarkerLayer.base,
+            iconSize: 1.25,
+          ),
+        );
+      }
+    }
     if (colors.isNotEmpty) {
       for (final dot in rideStops(plan)) {
         final color = dot.type == RideStopType.destination
@@ -257,7 +290,15 @@ class _RideRouteMapState extends State<RideRouteMap> {
     final points = rideFitPoints(widget.plan, widget.place);
     if (points.isEmpty) return;
     _fittedKey = key;
+    final pad = widget.fitPadding;
+    final insets = MbxEdgeInsets(
+      top: pad.top,
+      left: pad.left,
+      bottom: pad.bottom,
+      right: pad.right,
+    );
     if (points.length == 1) {
+      // One point: centre it in the uncovered part at a street-level zoom.
       map.setCamera(
         CameraOptions(
           center: Point(
@@ -266,7 +307,8 @@ class _RideRouteMapState extends State<RideRouteMap> {
               points.first.latitude,
             ),
           ),
-          zoom: 14,
+          padding: insets,
+          zoom: 13,
         ),
       );
       return;
@@ -277,12 +319,12 @@ class _RideRouteMapState extends State<RideRouteMap> {
           Point(coordinates: Position(point.longitude, point.latitude)),
       ],
       CameraOptions(),
-      MbxEdgeInsets(top: 40, left: 40, bottom: 40, right: 40),
+      insets,
       null,
       null,
     );
     if (!mounted) return;
-    map.setCamera(camera);
+    map.easeTo(camera, MapAnimationOptions(duration: 450));
   }
 
   @override
@@ -309,8 +351,12 @@ class _RideRouteMapState extends State<RideRouteMap> {
       builder: (context, session) => MapboxMapWidget(
         key: ValueKey('ride-map-${session.generation}'),
         accessToken: session.token,
-        initialCenter: center ?? _fallbackCenter,
-        initialZoom: center == null ? 5 : 11,
+        initialCenter: center ?? widget.home ?? _fallbackCenter,
+        initialZoom: center != null
+            ? 11
+            : widget.home != null
+            ? 9
+            : 5,
         style: settings?.defaultLayer ?? MapLayer.standard,
         lightPreset: resolveMapPreset(
           settings?.mapVariant ?? MapVariant.auto,
