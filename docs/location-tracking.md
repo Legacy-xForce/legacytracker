@@ -340,6 +340,8 @@ devices:
 - [ ] Installing a newer build opens the physical activity and battery
       optimization dialogs once (and not again on the next launch of that
       build); on a build whose dialogs were already answered, nothing asks.
+      Dismissing the battery dialog once means no later build asks again
+      (the profile card still offers the manual fix).
 
 ## Known limits
 
