@@ -11,7 +11,8 @@ import 'tracking_engine.dart';
 ///
 /// The physical-activity and battery-optimization dialogs are asked once per
 /// installed build — so a fresh install or an update shows them again, but
-/// relaunching the same build does not.
+/// relaunching the same build does not. Dismissing the battery dialog is the
+/// exception: that answer is final and no later build asks again (#276).
 ///
 /// Notification permission is deliberately *not* requested: on Android 13+
 /// the trip-recording foreground service runs fine without it — its
@@ -22,6 +23,7 @@ class TrackingPermissions {
   static const _alwaysAskedAtKey = 'lt_perm_always_asked_at';
   static const _activityAskedKey = 'lt_perm_activity_asked';
   static const _batteryAskedKey = 'lt_perm_battery_asked';
+  static const _batteryDismissedKey = 'lt_perm_battery_dismissed';
   static const _askedOnBuildKey = 'lt_perm_asked_on_build';
 
   /// Returns whether foreground location is granted (the minimum to track).
@@ -46,11 +48,7 @@ class TrackingPermissions {
       }
       // Some OEMs (Xiaomi, Huawei, Samsung…) otherwise block the background
       // wake-ups tracking relies on.
-      if (!(prefs.getBool(_batteryAskedKey) ?? false) &&
-          !await Permission.ignoreBatteryOptimizations.isGranted) {
-        await prefs.setBool(_batteryAskedKey, true);
-        await Permission.ignoreBatteryOptimizations.request();
-      }
+      await askBatteryOptimization(prefs);
     }
 
     // "Allow all the time" lets the engine record trips while the app is
@@ -68,12 +66,38 @@ class TrackingPermissions {
     return true;
   }
 
+  /// Asks for the battery-optimization exemption at most once per build, and
+  /// never again once the user dismissed the OS dialog.
+  ///
+  /// A dismissal is stored for good: users saw the dialog on every update and
+  /// reported it as nagging (#276). The profile status card still offers a
+  /// manual fix, and a granted exemption that an OEM later resets is asked
+  /// again on the next build because nothing was dismissed.
+  ///
+  /// [isGranted] and [ask] default to the real permission; tests pass fakes.
+  @visibleForTesting
+  static Future<void> askBatteryOptimization(
+    SharedPreferences prefs, {
+    Future<bool> Function()? isGranted,
+    Future<bool> Function()? ask,
+  }) async {
+    if (prefs.getBool(_batteryAskedKey) ?? false) return;
+    if (prefs.getBool(_batteryDismissedKey) ?? false) return;
+    isGranted ??= () => Permission.ignoreBatteryOptimizations.isGranted;
+    ask ??= () async =>
+        (await Permission.ignoreBatteryOptimizations.request()).isGranted;
+    if (await isGranted()) return;
+    await prefs.setBool(_batteryAskedKey, true);
+    if (!await ask()) await prefs.setBool(_batteryDismissedKey, true);
+  }
+
   /// Clears the "already asked" flags when the installed build changed, so
   /// every install and update shows the dialogs once again.
   ///
   /// Without this the flags survive an update forever, and a phone that
   /// dismissed or lost one of them (an OEM resetting battery optimization on
-  /// install is common) never saw the prompt again.
+  /// install is common) never saw the prompt again. The battery dialog is the
+  /// exception: once dismissed it stays quiet (#276).
   @visibleForTesting
   static Future<void> rearmOnNewBuild(SharedPreferences prefs) async {
     // The native self-updater is the only place the build number is known
@@ -82,7 +106,9 @@ class TrackingPermissions {
     if (build == 0 || prefs.getInt(_askedOnBuildKey) == build) return;
     await prefs.setInt(_askedOnBuildKey, build);
     await prefs.remove(_activityAskedKey);
-    await prefs.remove(_batteryAskedKey);
+    if (!(prefs.getBool(_batteryDismissedKey) ?? false)) {
+      await prefs.remove(_batteryAskedKey);
+    }
   }
 
   static Future<void> requestBackgroundLocation() async {
