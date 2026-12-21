@@ -1,8 +1,10 @@
+import { readSavedCache, writeSavedCache } from './cache';
 import { trimOldest } from './lru';
 import { storage } from './storage';
 import { nominatim, Throttle, type ThrottleOptions } from './throttle';
 
 const CACHE_KEY = 'legacytracker.eventGeocode.v1';
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 const MAX_ENTRIES = 500;
 const SAVE_DELAY_MS = 2000;
@@ -26,16 +28,12 @@ export class EventGeocoder {
     constructor(private readonly options: ThrottleOptions & { fetch?: typeof fetch } = {}) {
         const { spacingMs, now, sleep } = options;
         this.throttle = spacingMs !== undefined || now || sleep ? new Throttle({ spacingMs, now, sleep }) : nominatim;
-        try {
-            const stored = JSON.parse(storage.get(CACHE_KEY) ?? '{}') as Record<string, unknown>;
-            for (const [key, value] of Object.entries(stored)) {
-                this.cache.set(
-                    key,
-                    Array.isArray(value) && value.length === 2 ? [Number(value[0]), Number(value[1])] : null
-                );
-            }
-        } catch {
-            this.cache.clear();
+        const stored = readSavedCache<unknown>(storage.get(CACHE_KEY), CACHE_TTL_MS);
+        for (const [key, value] of Object.entries(stored)) {
+            this.cache.set(
+                key,
+                Array.isArray(value) && value.length === 2 ? [Number(value[0]), Number(value[1])] : null
+            );
         }
     }
 
@@ -85,6 +83,6 @@ export class EventGeocoder {
         if (this.saveTimer === null) return;
         clearTimeout(this.saveTimer);
         this.saveTimer = null;
-        storage.set(CACHE_KEY, JSON.stringify(Object.fromEntries(this.cache)));
+        storage.set(CACHE_KEY, writeSavedCache(Object.fromEntries(this.cache)));
     }
 }

@@ -21,6 +21,18 @@ void main() {
     );
   });
 
+  test('the saved street cache expires as a whole', () {
+    final raw = encodeStreetCache({
+      '45.0000,7.0000': 'Via Po',
+    }, now: DateTime(2026, 1, 1));
+    expect(decodeStreetCache(raw, now: DateTime(2026, 1, 10)), {
+      '45.0000,7.0000': 'Via Po',
+    });
+    expect(decodeStreetCache(raw, now: DateTime(2026, 3, 1)), isEmpty);
+    expect(decodeStreetCache('not json'), isEmpty);
+    expect(decodeStreetCache('{"entries":{}}'), isEmpty);
+  });
+
   test('LruMap forgets the oldest entry and refreshes on read', () {
     final map = LruMap<String, int>(2);
     map['a'] = 1;

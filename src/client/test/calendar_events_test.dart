@@ -192,6 +192,24 @@ void main() {
       expect(geocoder.peek('Meeting Room A').known, isTrue);
     });
 
+    test('an expired cache is ignored', () async {
+      SharedPreferences.setMockInitialValues({
+        'event_geocode_cache_v1': jsonEncode({
+          'at': 0,
+          'entries': {
+            'old place': [1.0, 2.0],
+          },
+        }),
+      });
+      final geocoder = EventGeocoder(
+        search: nominatim(() => 0),
+        prefs: SharedPreferences.getInstance(),
+        spacing: Duration.zero,
+      );
+      await geocoder.ready;
+      expect(geocoder.peek('old place').known, isFalse);
+    });
+
     test('a failed lookup is not remembered', () async {
       var fail = true;
       final geocoder = EventGeocoder(

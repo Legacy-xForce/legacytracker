@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeAddress, NO_ADDRESS, StreetNames } from '../lib/streets';
 import { Throttle } from '../lib/throttle';
 import { jsonResponse } from './helpers';
+
+beforeEach(() => localStorage.clear());
 
 function deferred() {
     let release!: () => void;
@@ -59,6 +61,26 @@ describe('StreetNames', () => {
         names.request('b', 45.00001, 7.00001); // same ~11 m cell
         names.request('c', 46, 8);
         names.cancel('c');
+        await new Promise((r) => setTimeout(r, 10));
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('remembers names across instances', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ address: { road: 'Via Po' } }));
+        const names = new StreetNames({
+            fetch: fetchMock as unknown as typeof fetch,
+            throttle: new Throttle({ spacingMs: 0 })
+        });
+        names.request('a', 45, 7);
+        await vi.waitFor(() => expect(names.peek(45, 7)).toBe('Via Po'));
+        names.flush();
+
+        const again = new StreetNames({
+            fetch: fetchMock as unknown as typeof fetch,
+            throttle: new Throttle({ spacingMs: 0 })
+        });
+        expect(again.peek(45, 7)).toBe('Via Po');
+        again.request('a', 45, 7);
         await new Promise((r) => setTimeout(r, 10));
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });

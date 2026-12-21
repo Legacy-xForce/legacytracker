@@ -26,6 +26,8 @@ class EventGeocoder {
   }
 
   static const _prefsKey = 'event_geocode_cache_v1';
+  // Old answers are dropped once they are this old.
+  static const _ttl = Duration(days: 30);
 
   final PlaceSearchService _search;
   late final SharedPreferences _prefs;
@@ -55,6 +57,9 @@ class EventGeocoder {
   /// Null when the place can't be pinpointed, or the lookup failed (which is
   /// not remembered, so it is retried later).
   Future<LatLng?> resolve(String location) {
+    // A remembered answer must not wait behind a lookup already in flight.
+    final key = normalize(location);
+    if (_cache.containsKey(key)) return Future.value(_cache[key]);
     final result = Completer<LatLng?>();
     _queue = _queue.then((_) async {
       try {
@@ -84,7 +89,13 @@ class EventGeocoder {
       final raw = _prefs.getString(_prefsKey);
       if (raw == null) return;
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      decoded.forEach((key, value) {
+      final at = decoded['at'];
+      if (at is! int ||
+          DateTime.now().millisecondsSinceEpoch - at > _ttl.inMilliseconds) {
+        return;
+      }
+      final entries = decoded['entries'] as Map<String, dynamic>;
+      entries.forEach((key, value) {
         _cache[key] = value is List
             ? LatLng((value[0] as num).toDouble(), (value[1] as num).toDouble())
             : null;
@@ -113,10 +124,13 @@ class EventGeocoder {
   Future<void> _save() => _prefs.setString(
     _prefsKey,
     jsonEncode({
-      for (final entry in _cache.entries)
-        entry.key: entry.value == null
-            ? null
-            : [entry.value!.latitude, entry.value!.longitude],
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'entries': {
+        for (final entry in _cache.entries)
+          entry.key: entry.value == null
+              ? null
+              : [entry.value!.latitude, entry.value!.longitude],
+      },
     }),
   );
 }

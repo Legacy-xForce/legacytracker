@@ -21,11 +21,23 @@ class PlaceSearchService {
 
   final http.Client _httpClient;
 
+  // The same text searched again (a backspace, a reopened editor) costs nothing.
+  static const _capacity = 50;
+  static const _ttl = Duration(minutes: 10);
+  final LruMap<String, ({List<PlaceResult> results, DateTime at})> _cache =
+      LruMap(_capacity);
+
   void close() => _httpClient.close();
 
   Future<List<PlaceResult>> search(String query) async {
     final trimmed = query.trim();
     if (trimmed.length < 3) return const [];
+    final key = trimmed.toLowerCase();
+    final cached = _cache[key];
+    if (cached != null) {
+      if (DateTime.now().difference(cached.at) < _ttl) return cached.results;
+      _cache.remove(key);
+    }
     final response = await _httpClient
         .get(
           nominatimUri('/search', {
@@ -40,7 +52,7 @@ class PlaceSearchService {
       throw Exception('Search failed (${response.statusCode})');
     }
     final items = jsonDecode(response.body) as List<dynamic>;
-    return [
+    final results = [
       for (final item in items.cast<Map<String, dynamic>>())
         PlaceResult(
           label: (item['display_name'] as String?)?.trim() ?? trimmed,
@@ -50,5 +62,7 @@ class PlaceSearchService {
           ),
         ),
     ];
+    _cache[key] = (results: results, at: DateTime.now());
+    return results;
   }
 }

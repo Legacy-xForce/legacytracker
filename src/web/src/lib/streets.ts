@@ -1,9 +1,14 @@
 import { onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue';
+import { readSavedCache, writeSavedCache } from './cache';
 import { nominatim, type Throttle } from './throttle';
 import { trimOldest } from './lru';
+import { storage } from './storage';
 
 const REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
+const CACHE_KEY = 'legacytracker.streetNames.v1';
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_NAMES = 500;
+const SAVE_DELAY_MS = 2000;
 
 /** What the app shows when a position has no usable address. */
 export const NO_ADDRESS = 'Location unavailable';
@@ -51,8 +56,14 @@ export class StreetNames {
     private readonly names = reactive(new Map<string, string>());
     private readonly pending = new Map<string, { latitude: number; longitude: number }>();
     private draining = false;
+    private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-    constructor(private readonly options: { fetch?: typeof fetch; throttle?: Throttle } = {}) {}
+    constructor(private readonly options: { fetch?: typeof fetch; throttle?: Throttle } = {}) {
+        for (const [key, name] of Object.entries(readSavedCache<string>(storage.get(CACHE_KEY), CACHE_TTL_MS))) {
+            this.names.set(key, name);
+        }
+        trimOldest(this.names, MAX_NAMES);
+    }
 
     /** The name if it is known. Reactive. */
     peek(latitude: number, longitude: number): string | undefined {
@@ -91,6 +102,7 @@ export class StreetNames {
                 try {
                     this.names.set(key, await this.lookup(at.latitude, at.longitude));
                     trimOldest(this.names, MAX_NAMES);
+                    this.scheduleSave();
                 } catch {
                     // Not remembered: the next request for this place tries again.
                 }
@@ -113,6 +125,19 @@ export class StreetNames {
         });
         if (!response.ok) throw new Error(`Reverse geocoder error (${response.status}).`);
         return describeAddress(await response.json());
+    }
+
+    // A run of names is written once, not once per name.
+    private scheduleSave(): void {
+        this.saveTimer ??= setTimeout(() => this.flush(), SAVE_DELAY_MS);
+    }
+
+    /** Writes any names not yet saved. */
+    flush(): void {
+        if (this.saveTimer === null) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = null;
+        storage.set(CACHE_KEY, writeSavedCache(Object.fromEntries(this.names)));
     }
 }
 
