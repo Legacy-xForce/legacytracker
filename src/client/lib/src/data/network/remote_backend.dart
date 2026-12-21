@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:http/http.dart' as http;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -202,7 +203,8 @@ class RemoteBackend implements Backend {
       return;
     }
 
-    dev.log('[ws] received: $message', name: 'RemoteBackend');
+    // Interpolating the whole frame only to throw it away costs every update.
+    if (kDebugMode) dev.log('[ws] received: $message', name: 'RemoteBackend');
     final Object? decoded;
     try {
       decoded = jsonDecode(message);

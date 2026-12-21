@@ -117,6 +117,9 @@ class _MapboxTokenGateState extends State<MapboxTokenGate>
       if (!mounted) return;
       if (token != null && token.isNotEmpty) {
         final changed = token != _token;
+        // The 30 s poll usually returns the same cached token; rebuilding the
+        // map subtree for it buys nothing.
+        if (!changed && !_failed) return;
         setState(() {
           _token = token;
           _failed = false;
@@ -128,7 +131,7 @@ class _MapboxTokenGateState extends State<MapboxTokenGate>
         // A failed background refresh must not blank an already working map.
         return;
       }
-      setState(() => _failed = true);
+      if (!_failed) setState(() => _failed = true);
     } finally {
       _loadingInFlight = false;
     }

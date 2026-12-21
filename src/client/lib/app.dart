@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'src/core/constants.dart';
+import 'src/core/firebase_bootstrap.dart';
 import 'src/core/theme.dart';
 import 'src/core/theme_settings.dart';
 import 'src/data/network/calendar_service.dart';
@@ -252,6 +253,8 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
 
   Future<void> _registerFcmToken() async {
     try {
+      // Started after the first frame (see main), so wait for it here.
+      await ensureFirebase();
       final token = await FirebaseMessaging.instance.getToken();
       // The widget may be gone (signed out) while Firebase answered.
       if (!mounted || token == null) return;
