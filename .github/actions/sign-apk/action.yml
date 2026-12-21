@@ -1,0 +1,94 @@
+name: Sign APK
+description: >
+  Align and sign an APK with the Android release key, then verify the
+  signature against the certificate the app trusts. Shared by the nightly and
+  PR-build jobs so both publish installable, over-the-top-updatable APKs.
+
+inputs:
+  apk:
+    description: Path to the unsigned APK to sign.
+    required: true
+  output:
+    description: File name of the signed APK.
+    required: true
+  output-dir:
+    description: Directory the signed APK is written to.
+    required: true
+  keystore-base64:
+    description: Base64-encoded release keystore (ANDROID_KEYSTORE_BASE64).
+    required: true
+  keystore-password:
+    description: Keystore password (ANDROID_KEYSTORE_PASSWORD).
+    required: true
+  key-alias:
+    description: Key alias inside the keystore (ANDROID_KEY_ALIAS).
+    required: true
+  key-password:
+    description: Key password (ANDROID_KEY_PASSWORD).
+    required: true
+  expected-cert:
+    description: File holding the expected certificate SHA-256 fingerprint.
+    required: false
+    default: src/client/android/release-signing-cert.sha256
+
+outputs:
+  apk:
+    description: Path to the signed and verified APK.
+    value: ${{ steps.sign.outputs.apk }}
+
+runs:
+  using: composite
+  steps:
+    - name: Restore the Android signing key
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+      run: |
+        set -euo pipefail
+        test -n "$KEYSTORE_BASE64"
+        echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+        chmod 600 "$RUNNER_TEMP/release.jks"
+
+    # apksigner and zipalign are shell scripts; the Android SDK that ships with
+    # the runner (ANDROID_HOME) provides them next to a Java runtime.
+    - name: Align, sign and verify
+      id: sign
+      shell: bash
+      env:
+        APK: ${{ inputs.apk }}
+        OUTPUT_NAME: ${{ inputs.output }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+        KEYSTORE: ${{ runner.temp }}/release.jks
+        KEYSTORE_PASSWORD: ${{ inputs.keystore-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+        EXPECTED_CERT: ${{ inputs.expected-cert }}
+      run: |
+        set -euo pipefail
+        for var in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+          test -n "${!var}"
+        done
+
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+        apksigner="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name apksigner | sort -V | tail -1)"
+        zipalign="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name zipalign | sort -V | tail -1)"
+        test -x "$apksigner" && test -x "$zipalign"
+
+        aligned="$RUNNER_TEMP/aligned.apk"
+        signed="$OUTPUT_DIR/$OUTPUT_NAME"
+        "$zipalign" -f -p 4 "$APK" "$aligned"
+        "$apksigner" sign --ks "$KEYSTORE" \
+          --ks-key-alias "$KEY_ALIAS" \
+          --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD \
+          --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+          --out "$signed" "$aligned"
+        rm -f "$aligned"
+
+        # The published APK must use the same key as stable releases, or
+        # switching channels would leave phones with an un-installable build.
+        certs="$("$apksigner" verify --print-certs "$signed" 2>&1)"
+        fingerprint="$(sed -n -E 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: //p' <<<"$certs" | head -n 1)"
+        expected="$(tr -d '[:space:]' < "$EXPECTED_CERT")"
+        test "$fingerprint" = "$expected"
+
+        echo "apk=$signed" >> "$GITHUB_OUTPUT"
