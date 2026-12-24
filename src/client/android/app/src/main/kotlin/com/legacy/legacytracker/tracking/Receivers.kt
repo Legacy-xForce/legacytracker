@@ -1,8 +1,15 @@
 package com.legacy.legacytracker.tracking
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import com.legacy.legacytracker.MainActivity
+import com.legacy.legacytracker.R
 import com.legacy.legacytracker.updates.AppUpdater
 import com.legacy.legacytracker.updates.UpdateWorker
 
@@ -65,6 +72,10 @@ class BootReceiver : BroadcastReceiver() {
  */
 class PushCommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getStringExtra("type") == "checkpoint_arrival") {
+            showCheckpointArrival(context, intent)
+            return
+        }
         val command = intent.getStringExtra("lt_cmd") ?: return
         if (command == "update") {
             // A new release is out; see updates/AppUpdater.kt.
@@ -75,5 +86,40 @@ class PushCommandReceiver : BroadcastReceiver() {
         val engine = TrackingEngine.get(context)
         val pending = goAsync()
         engine.post({ engine.onCommand(command, ttl) }, { pending.finish() })
+    }
+
+    private fun showCheckpointArrival(context: Context, intent: Intent) {
+        val recipient = intent.getStringExtra("recipient_id") ?: return
+        // A delivery already in flight can arrive after an account switch or
+        // an offline sign-out. The local engine discards its account at logout.
+        if (EngineState(context).userId != recipient) return
+        val title = intent.getStringExtra("arrival_title") ?: return
+        val body = intent.getStringExtra("arrival_body") ?: return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return
+
+        val channelId = "lt_checkpoint_arrivals"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(channelId, "Checkpoint arrivals", NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+        val openApp = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_stat_tracking)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(openApp)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        val messageId = intent.getStringExtra("google.message_id") ?: return
+        manager.notify(messageId, 1, notification)
     }
 }

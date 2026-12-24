@@ -25,6 +25,12 @@ import {
 } from "./services/api-token-requests";
 import { AndroidReleaseSource } from "./services/app-releases";
 import {
+  CHECKPOINT_ARRIVAL_SCHEMA,
+  CheckpointArrivals,
+  parseCheckpointNotificationChange,
+  type CheckpointArrival,
+} from "./services/checkpoint-arrivals";
+import {
   canModifyCheckpoint,
   validateCheckpointInput,
 } from "./services/checkpoints";
@@ -57,8 +63,10 @@ import { planRide } from "./services/ride-planner";
 import { parseRideRequest } from "./services/ride-request";
 import { createRoutingProvider } from "./services/routing";
 import {
+  fcmAvailable,
   initializeFcm,
   sendAppUpdateNotice,
+  sendCheckpointArrival,
   sendRefreshCommand,
   sendTrackingCommand,
   type PushResult,
@@ -223,6 +231,7 @@ if (!mapboxTokens.configured) {
 const sharing = new SharingRegistry();
 const tickets = new Map<string, TicketEntry>();
 const lastKnownLocation = new Map<string, KnownLocation>();
+const checkpointArrivals = new CheckpointArrivals(pool);
 const lastKnownName = new Map<string, string>();
 // Each user's current stay ("here since"), seeded from stored history the
 // first time a user is needed and advanced with every point after that.
@@ -925,6 +934,9 @@ async function ensureBackendSchema(): Promise<void> {
        ON checkpoints USING GIST (location)`,
     );
     await pool.query(HOME_CHECKPOINT_SCHEMA);
+    for (const statement of CHECKPOINT_ARRIVAL_SCHEMA) {
+      await pool.query(statement);
+    }
     await pool.query(
       `CREATE TABLE IF NOT EXISTS location_share_blocks (
          owner_id text NOT NULL REFERENCES users(id),
@@ -1301,7 +1313,45 @@ async function ingestPoints(
   // ignores batches that carry nothing newer (a parked heartbeat, an old backlog).
   locationRefresh.noteUpload(userId, newest.recordedAt);
 
+  try {
+    const arrivals = await checkpointArrivals.observe(userId, points);
+    if (fcmAvailable() && arrivals.length > 0) {
+      void deliverCheckpointArrivals(userId, arrivals);
+    }
+  } catch (err) {
+    app.log.warn({ err }, "[checkpoints] arrival detection failed");
+  }
+
   return { stored: stored.length };
+}
+
+async function deliverCheckpointArrivals(
+  userId: string,
+  arrivals: CheckpointArrival[],
+): Promise<void> {
+  for (const arrival of arrivals) {
+    try {
+      const recipients = await checkpointArrivals.recipients(userId, arrival);
+      await mapLimit(recipients, 5, async (recipient) => {
+        try {
+          await pushAndPrune([recipient.token], (tokens) =>
+            sendCheckpointArrival(tokens, {
+              recipientId: recipient.recipient_id,
+              trackedName: recipient.tracked_name,
+              checkpointName: recipient.checkpoint_name,
+            }),
+          );
+        } catch (err) {
+          app.log.warn({ err }, "[checkpoints] arrival push failed");
+        }
+      });
+    } catch (err) {
+      app.log.warn(
+        { err },
+        "[checkpoints] unable to look up arrival recipients",
+      );
+    }
+  }
 }
 
 /**
@@ -1606,13 +1656,51 @@ app.post("/api/v1/fcm-token", async (request, reply) => {
   await ensureUserExists(identity.userId, identity.displayName);
 
   await pool.query(
-    `INSERT INTO user_fcm_tokens (user_id, token, updated_at)
-     VALUES ($1, $2, now())
-     ON CONFLICT (user_id, token) DO UPDATE SET updated_at = now()`,
-    [identity.userId, token],
+    `WITH active_device AS (
+       UPDATE devices SET last_seen_at = now()
+       WHERE user_id = $1 AND session_sid = $3 AND revoked_at IS NULL
+         AND (last_seen_at IS NULL OR last_seen_at < now() - interval '1 day')
+     )
+     INSERT INTO user_fcm_tokens (user_id, token, updated_at, session_sid)
+     VALUES ($1, $2, clock_timestamp(), $3)
+     ON CONFLICT (user_id, token) DO UPDATE
+       SET updated_at = EXCLUDED.updated_at, session_sid = EXCLUDED.session_sid`,
+    [identity.userId, token, identity.sid],
   );
 
   return reply.send({ ok: true });
+});
+
+app.get("/api/v1/checkpoint-notifications", async (request, reply) => {
+  const identity = await authenticate(request, reply, { sessionOnly: true });
+  if (!identity) return reply;
+  reply.header("Cache-Control", "no-store");
+  return reply.send({
+    ...(await checkpointArrivals.preferences(identity.userId)),
+    push_available: fcmAvailable(),
+  });
+});
+
+app.patch("/api/v1/checkpoint-notifications", async (request, reply) => {
+  const identity = await authenticate(request, reply, { sessionOnly: true });
+  if (!identity) return reply;
+  const change = parseCheckpointNotificationChange(request.body);
+  if (!change) {
+    return reply
+      .code(400)
+      .send({ error: "Invalid checkpoint notification preferences" });
+  }
+  await ensureUserExists(identity.userId, identity.displayName);
+  if (!(await checkpointArrivals.change(identity.userId, change))) {
+    return reply.code(409).send({
+      error: "The selected users or checkpoints changed. Reload and try again.",
+    });
+  }
+  reply.header("Cache-Control", "no-store");
+  return reply.send({
+    ...(await checkpointArrivals.preferences(identity.userId)),
+    push_available: fcmAvailable(),
+  });
 });
 
 // Mints a short-lived Mapbox token for the phone app. Release builds carry no
@@ -1864,8 +1952,10 @@ app.post("/api/v1/checkpoints", async (request, reply) => {
   await ensureUserExists(identity.userId, identity.displayName);
   try {
     const { rows } = await pool.query(
-      `INSERT INTO checkpoints (name, emoji, location, radius_m, created_by)
-       VALUES ($1, $2, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography, $5, $6)
+      `INSERT INTO checkpoints
+         (name, emoji, location, radius_m, created_by, created_at, boundary_updated_at)
+       VALUES ($1, $2, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography,
+               $5, $6, clock_timestamp(), clock_timestamp())
        RETURNING ${CHECKPOINT_COLUMNS}`,
       [name, emoji ?? "", latitude, longitude, radiusM, identity.userId],
     );
@@ -1897,6 +1987,9 @@ app.patch("/api/v1/checkpoints/:id", async (request, reply) => {
       `UPDATE checkpoints
        SET name = $2,
            emoji = COALESCE($3, emoji),
+           boundary_updated_at = CASE
+             WHEN radius_m <> $6 OR ST_X(location::geometry) <> $5 OR ST_Y(location::geometry) <> $4
+             THEN clock_timestamp() ELSE boundary_updated_at END,
            location = ST_SetSRID(ST_MakePoint($5, $4), 4326)::geography,
            radius_m = $6,
            updated_at = now()
@@ -2541,7 +2634,11 @@ app.delete("/api/v1/history", async (request, reply) => {
   }
 
   const result = await pool.query(
-    `DELETE FROM location_history
+    `WITH clear_arrival AS (
+       UPDATE checkpoint_arrival_state SET snapshot = NULL
+       WHERE user_id = $1 AND recorded_at >= $2 AND recorded_at <= $3
+     )
+     DELETE FROM location_history
      WHERE user_id = $1 AND recorded_at >= $2 AND recorded_at <= $3`,
     [identity.userId, range.from.toISOString(), range.to.toISOString()],
   );

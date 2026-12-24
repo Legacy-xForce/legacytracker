@@ -14,9 +14,8 @@ import 'tracking_engine.dart';
 /// relaunching the same build does not. Dismissing the battery dialog is the
 /// exception: that answer is final and no later build asks again (#276).
 ///
-/// Notification permission is deliberately *not* requested: on Android 13+
-/// the trip-recording foreground service runs fine without it — its
-/// notification just isn't shown.
+/// Location sharing works without notification permission. The checkpoint
+/// notifications screen requests it separately when the user turns alerts on.
 class TrackingPermissions {
   TrackingPermissions._();
 

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS devices (
   user_id text NOT NULL REFERENCES users(id),
   token_hash text NOT NULL UNIQUE,
   platform text,
+  session_sid text,
   created_at timestamptz NOT NULL DEFAULT now(),
   last_seen_at timestamptz,
   revoked_at timestamptz,
@@ -168,3 +169,41 @@ CREATE TABLE IF NOT EXISTS location_share_blocks (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (owner_id, viewer_id)
 );
+
+-- Checkpoint arrival subscriptions and the last confirmed observations.
+ALTER TABLE checkpoints ADD COLUMN IF NOT EXISTS boundary_updated_at timestamptz NOT NULL DEFAULT now();
+
+ALTER TABLE user_fcm_tokens ADD COLUMN IF NOT EXISTS session_sid text;
+
+CREATE TABLE IF NOT EXISTS checkpoint_notification_settings (
+     recipient_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     enabled_since timestamptz
+   );
+
+CREATE TABLE IF NOT EXISTS checkpoint_notification_users (
+     recipient_id text NOT NULL REFERENCES checkpoint_notification_settings(recipient_id) ON DELETE CASCADE,
+     tracked_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     include_new_since timestamptz,
+     PRIMARY KEY (recipient_id, tracked_id),
+     CHECK (recipient_id <> tracked_id)
+   );
+
+CREATE INDEX IF NOT EXISTS checkpoint_notification_users_tracked_idx
+     ON checkpoint_notification_users (tracked_id);
+
+CREATE TABLE IF NOT EXISTS checkpoint_notification_choices (
+     recipient_id text NOT NULL,
+     tracked_id text NOT NULL,
+     checkpoint_id uuid NOT NULL REFERENCES checkpoints(id) ON DELETE CASCADE,
+     selected boolean NOT NULL,
+     changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+     PRIMARY KEY (recipient_id, tracked_id, checkpoint_id),
+     FOREIGN KEY (recipient_id, tracked_id)
+       REFERENCES checkpoint_notification_users(recipient_id, tracked_id) ON DELETE CASCADE
+   );
+
+CREATE TABLE IF NOT EXISTS checkpoint_arrival_state (
+     user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     recorded_at timestamptz,
+     snapshot jsonb
+   );

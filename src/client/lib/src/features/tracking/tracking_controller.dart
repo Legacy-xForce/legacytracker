@@ -213,6 +213,9 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     // UI both work without it.
     backend.initialize().catchError((_) {});
 
+    // The device registration also authorizes arrival pushes. It must exist
+    // even when this phone declines to share its own location.
+    final configured = await _configureEngine();
     permissionGranted = await TrackingPermissions.request();
     if (!permissionGranted) {
       _notify();
@@ -220,7 +223,6 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     _engineSubscription ??= TrackingEngine.events.listen(_onEngineEvent);
-    final configured = await _configureEngine();
     if (configured) {
       await TrackingEngine.start();
       await TrackingEngine.setAppVisible(_isAppForeground);
@@ -349,13 +351,19 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     final ({String header, String? deviceId})? cachedCredential = cached == null
         ? null
         : (header: cached.authHeader, deviceId: cached.deviceId);
+    final accessToken = getAccessToken();
     if (!forceRegister && cached != null && cached.userId == selfProfile.id) {
       // Another phone may have signed in since this one last ran: its
       // credential is gone and registering again would take the account back.
-      if (await _wasReplaced(cached.deviceId)) return null;
-      return cachedCredential;
+      final status = accessToken == null
+          ? null
+          : await deviceService.status(accessToken, cached.deviceId);
+      if (status?.replaced == true) {
+        _reportDeviceReplaced();
+        return null;
+      }
+      if (status?.active != false) return cachedCredential;
     }
-    final accessToken = getAccessToken();
     if (accessToken == null) return cachedCredential;
     try {
       final credentials = await deviceService.register(
@@ -387,15 +395,7 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Whether the server has taken [deviceId]'s credential away because the
-  /// account signed in on another phone. Asks the server; offline or a
-  /// refused session answer "no" and leave everything as it is. Reports the
-  /// replacement through [onDeviceReplaced] and returns true when it happened.
-  Future<bool> _wasReplaced(String deviceId) async {
-    final accessToken = getAccessToken();
-    if (accessToken == null) return false;
-    final status = await deviceService.status(accessToken, deviceId);
-    if (status == null || status.active || !status.replaced) return false;
+  void _reportDeviceReplaced() {
     unawaited(
       TrackingEngine.log(
         'auth',
@@ -403,7 +403,6 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
       ),
     );
     onDeviceReplaced?.call();
-    return true;
   }
 
   /// Whether this install's stored device is still the account's. Called when
@@ -413,7 +412,10 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     final cached = await DeviceCredentialStore.load(prefs);
     if (cached == null || cached.userId != selfProfile.id) return;
-    await _wasReplaced(cached.deviceId);
+    final accessToken = getAccessToken();
+    if (accessToken == null) return;
+    final status = await deviceService.status(accessToken, cached.deviceId);
+    if (status?.replaced == true) _reportDeviceReplaced();
   }
 
   void _onEngineEvent(Map<String, dynamic> event) {

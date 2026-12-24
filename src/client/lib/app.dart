@@ -255,13 +255,12 @@ class _AuthenticatedAppState extends State<AuthenticatedApp> {
     try {
       // Started after the first frame (see main), so wait for it here.
       await ensureFirebase();
-      final token = await FirebaseMessaging.instance.getToken();
-      // The widget may be gone (signed out) while Firebase answered.
+      if (!mounted) return;
+      final messaging = FirebaseMessaging.instance;
+      // iOS may issue its first token only after notification permission.
+      _fcmRefresh ??= messaging.onTokenRefresh.listen(_sendFcmToken);
+      final token = await messaging.getToken();
       if (!mounted || token == null) return;
-      // Re-register when the token rotates.
-      _fcmRefresh ??= FirebaseMessaging.instance.onTokenRefresh.listen(
-        _sendFcmToken,
-      );
       await _sendFcmToken(token);
     } catch (_) {
       // Firebase not configured — skip silently.
