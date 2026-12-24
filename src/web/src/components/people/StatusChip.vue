@@ -7,9 +7,10 @@ defineProps<{ icon: IconName; label: string; color: string }>();
 
 <template>
     <span
-        class="type-label-sm text-on-surface inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold"
+        class="type-label-sm text-on-surface inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 font-semibold"
         :style="{ background: `color-mix(in srgb, ${color} 14%, transparent)` }"
     >
-        <Icon :name="icon" :size="13" :style="{ color }" />{{ label }}
+        <Icon :name="icon" :size="13" class="shrink-0" :style="{ color }" />
+        <span class="min-w-0 wrap-break-word">{{ label }}</span>
     </span>
 </template>

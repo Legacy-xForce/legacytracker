@@ -387,10 +387,10 @@ class MarkerIconFactory extends ChangeNotifier {
   }
 
   // ClusterMarker geometry, the same numbers the web client uses.
-  static const _clusterFaceSize = 38.0;
-  static const _clusterFaceStep = 27.0;
+  static const _clusterFaceSize = 46.0;
+  static const _clusterFaceStep = 35.0;
   static const _clusterPadding = 4.0;
-  static const _clusterBubbleHeight = 46.0;
+  static const _clusterBubbleHeight = 54.0;
   static const _clusterTailHeight = 8.0;
   static const _clusterDotSize = 12.0;
   static const _clusterHeight =
@@ -399,8 +399,7 @@ class MarkerIconFactory extends ChangeNotifier {
 
   /// Centres of the faces shown by a bubble of [memberCount] people, in
   /// logical pixels relative to the annotation coordinate (the tail dot).
-  /// The `+N` overflow chip is deliberately not a face: on the web it zooms
-  /// like the rest of the bubble.
+  /// The `+N` overflow chip opens the member list like the rest of the bubble.
   static List<Offset> clusterFaceOffsets(int memberCount) {
     final faces = memberCount > _clusterMaxFaces
         ? _clusterMaxFaces
@@ -451,7 +450,20 @@ class MarkerIconFactory extends ChangeNotifier {
     required ClusterStyle style,
   }) async {
     final allStale = members.every((m) => m.isStale);
-    final id = _liveId(members, allStale, style);
+    final speeds = [
+      for (final member in members)
+        if (member.isMoving && !member.isStale)
+          (member.speedKmh / 5).round() * 5,
+    ];
+    final String? speed;
+    if (speeds.isEmpty) {
+      speed = null;
+    } else {
+      final low = speeds.reduce(math.min);
+      final high = speeds.reduce(math.max);
+      speed = '${low == high ? low : '$low–$high'} km/h';
+    }
+    final id = _liveId(members, allStale, style, speed);
     final cached = _cached(id);
     if (cached != null) return cached;
 
@@ -465,6 +477,7 @@ class MarkerIconFactory extends ChangeNotifier {
     final width =
         _clusterPadding * 2 + _clusterFaceSize + (slots - 1) * _clusterFaceStep;
     final dotCenterY = _clusterHeight - _clusterDotSize / 2;
+    final badgeSpace = speed == null ? 0.0 : _badgeHeight - 3;
 
     final avatarImages = <int, ui.Image?>{
       for (var i = 0; i < faces; i++) i: _avatarFor(members[i]),
@@ -472,8 +485,10 @@ class MarkerIconFactory extends ChangeNotifier {
 
     return _render(
       width,
-      _clusterHeight,
+      _clusterHeight + badgeSpace,
       (canvas) {
+        canvas.save();
+        canvas.translate(0, badgeSpace);
         final path = _bubblePath(
           width: width,
           bubbleHeight: _clusterBubbleHeight,
@@ -517,6 +532,18 @@ class MarkerIconFactory extends ChangeNotifier {
           _clusterDotSize / 2 - 2,
           Paint()..color = allStale ? AppPalette.staleDark : style.accent,
         );
+        canvas.restore();
+        if (speed != null) {
+          _badge(
+            canvas,
+            icon: Icons.speed_rounded,
+            text: speed,
+            top: 0,
+            centerX: width / 2,
+            background: style.chip,
+            foreground: style.chipText,
+          );
+        }
       },
       id: id,
       anchorOffsetY: _clusterHeight - dotCenterY,
@@ -776,8 +803,9 @@ class MarkerIconFactory extends ChangeNotifier {
     List<MarkerPerson> members,
     bool allStale,
     ClusterStyle style,
+    String? speed,
   ) {
-    final buffer = StringBuffer('cluster:${style.id}:$allStale');
+    final buffer = StringBuffer('cluster:${style.id}:$allStale:$speed');
     for (final member in members) {
       buffer
         ..write('|')

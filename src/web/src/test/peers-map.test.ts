@@ -124,6 +124,38 @@ describe('PeersMap', () => {
         wrapper.unmount();
     });
 
+    it('updates live group speed and splits close locations in both zoom directions', async () => {
+        let map!: ShallowRef<MapboxMap | null>;
+        const grabber = defineComponent({
+            setup() {
+                map = useMap();
+                return () => null;
+            }
+        });
+        const ada = { ...peer('a', 'Ada', 45.1, 9.2), speed: 10 };
+        const bob = { ...peer('b', 'Bob', 45.10001, 9.2), speed: 15 };
+        const wrapper = mount(PeersMap, {
+            attachTo: document.body,
+            props: { peers: [ada, bob], selfId: 'a', selectedId: null, now: Date.now() },
+            slots: { default: () => h(grabber) }
+        });
+        const speed = () => document.querySelector('.peer-cluster__speed')?.textContent?.trim();
+        expect(speed()).toBe('36–54 km/h');
+        await wrapper.setProps({ peers: [ada, { ...bob, lastSeenAt: null }] });
+        expect(speed()).toBe('36 km/h');
+
+        map.value!.jumpTo({ zoom: 18 });
+        fire(map.value!, 'zoom');
+        expect(document.querySelector('.peer-cluster')).toBeNull();
+        expect(document.querySelectorAll('.peer-marker')).toHaveLength(2);
+
+        map.value!.jumpTo({ zoom: 16 });
+        fire(map.value!, 'zoom');
+        expect(speed()).toBe('36 km/h');
+        expect(document.querySelectorAll('.peer-marker')).toHaveLength(0);
+        wrapper.unmount();
+    });
+
     it('passes the panel insets to the Mapbox chrome', () => {
         const wrapper = mount(PeersMap, {
             props: {

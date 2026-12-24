@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import UserAvatar from '../UserAvatar.vue';
-import { CLUSTER, clusterWidth } from '../../lib/clusters';
+import Icon from '../ui/Icon.vue';
+import { CLUSTER, clusterSpeed, clusterWidth, type ClusterMember } from '../../lib/clusters';
 
 const props = defineProps<{
-    members: { id: string; name: string; stale: boolean }[];
+    members: ClusterMember[];
 }>();
 
 const width = computed(() => clusterWidth(props.members.length));
 const faces = computed(() => props.members.slice(0, CLUSTER.maxFaces));
 const overflow = computed(() => props.members.length - faces.value.length);
 const allStale = computed(() => props.members.every((m) => m.stale));
+const speed = computed(() => clusterSpeed(props.members));
 
 // A fully rounded pill with a short tail into its bottom edge, as one path so the shadow never
 // doubles up at the seam.
@@ -68,9 +70,10 @@ function left(index: number): string {
         <span
             v-if="overflow > 0"
             class="peer-cluster__face peer-cluster__more lt-hit"
-            :style="{ left: left(faces.length) }"
+            :style="{ left: left(faces.length), width: `${CLUSTER.faceSize}px`, height: `${CLUSTER.faceSize}px` }"
             >+{{ overflow }}</span
         >
+        <span v-if="speed" class="peer-cluster__speed lt-hit"><Icon name="speed" :size="12" />{{ speed }}</span>
         <span class="peer-cluster__dot" :class="{ 'peer-cluster__dot--stale': allStale }" />
     </div>
 </template>
@@ -104,8 +107,6 @@ function left(index: number): string {
 }
 
 .peer-cluster__more {
-    width: 44px;
-    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -114,6 +115,26 @@ function left(index: number): string {
     color: var(--color-surface);
     font-size: 12px;
     font-weight: 700;
+}
+
+.peer-cluster__speed {
+    position: absolute;
+    top: -15px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: var(--radius-full);
+    background: var(--color-on-surface);
+    color: var(--color-surface);
+    box-shadow: var(--shadow-level-1);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 12px;
+    white-space: nowrap;
 }
 
 .peer-cluster__dot {

@@ -91,13 +91,15 @@ class MarkerGroup<T> {
 /// *and* within [maxMeters] of the group centroid. The pixel limit alone would
 /// merge people kilometres apart as the map zooms out, while the metre limit
 /// alone would keep two neighbours split even when their icons collide.
+/// At [splitAtZoom] and closer, every person gets their own marker.
 List<MarkerGroup<T>> clusterMarkers<T>(
   List<ClusterInput<T>> entries, {
   required double zoom,
   double pixelRadius = 96,
   double maxMeters = 100,
+  double splitAtZoom = double.infinity,
 }) {
-  if (entries.length <= 1) {
+  if (entries.length <= 1 || zoom >= splitAtZoom) {
     return [
       for (final entry in entries) MarkerGroup<T>([entry]),
     ];

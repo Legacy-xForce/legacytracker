@@ -48,6 +48,23 @@ void main() {
       expect(groups, hasLength(2));
     });
 
+    test('street-level zoom emits individual markers at their coordinates', () {
+      const entries = [
+        ClusterInput(value: 'a', point: LatLng(45.0700, 7.6860)),
+        ClusterInput(value: 'b', point: LatLng(45.07001, 7.6860)),
+      ];
+
+      expect(
+        clusterMarkers(entries, zoom: 17.5, splitAtZoom: 17.75),
+        hasLength(1),
+      );
+      final groups = clusterMarkers(entries, zoom: 17.75, splitAtZoom: 17.75);
+      expect(
+        groups.map((group) => group.members.single),
+        orderedEquals(entries),
+      );
+    });
+
     test('uses the running centroid for the bubble', () {
       final entries = [
         const ClusterInput(value: 'a', point: LatLng(45.0700, 7.6860)),

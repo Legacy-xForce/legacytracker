@@ -6,7 +6,16 @@ import '../lib/mapbox';
 import ClusterMarker from './map/ClusterMarker.vue';
 import PeerMarker from './map/PeerMarker.vue';
 import { centerShowing, framePadding, holdAt, NO_INSETS, visibleCenter, type Insets } from '../lib/camera';
-import { CLUSTER, clusterAnchor, clusterWidth, groupByDistance, PEER_MARKER_SIZE } from '../lib/clusters';
+import {
+    CLUSTER,
+    CLUSTER_SPLIT_ZOOM,
+    clusterAnchor,
+    clusterSpeed,
+    clusterWidth,
+    groupByDistance,
+    PEER_MARKER_SIZE,
+    type ClusterMember
+} from '../lib/clusters';
 import { boundsOf, centroid as meanLatLng, type LatLng } from '../lib/geo';
 import { msToKmh } from '../lib/format';
 import { insetsKey, mapKey } from '../lib/mapContext';
@@ -65,7 +74,7 @@ interface Entry {
 }
 interface Group {
     ids: string[];
-    view: VueMarker<{ members: { id: string; name: string; stale: boolean }[] }>;
+    view: VueMarker<{ members: ClusterMember[] }>;
 }
 
 const entries = new Map<string, Entry>();
@@ -101,8 +110,9 @@ function markerLabel(peer: Peer): string {
     return isStale(peer, props.now) ? `${name}, not heard from in a while` : name;
 }
 
-function groupLabel(members: { name: string }[]): string {
-    return `${members.length} people together: ${members.map((m) => m.name).join(', ')}. Show everyone in the group`;
+function groupLabel(members: ClusterMember[]): string {
+    const speed = clusterSpeed(members);
+    return `${members.length} people together: ${members.map((m) => m.name).join(', ')}. ${speed ? `Moving at ${speed}. ` : ''}Show everyone in the group`;
 }
 
 function markerProps(peer: Peer) {
@@ -248,13 +258,17 @@ function regroup() {
     }
     const list = [...entries.values()];
     const wanted = new Map<string, Entry[]>();
-    for (const indexes of groupByDistance(
-        list.map((entry) => ({
-            ...map!.project([entry.motion.target.lng, entry.motion.target.lat]),
-            lat: entry.motion.target.lat,
-            lng: entry.motion.target.lng
-        }))
-    )) {
+    const indexesByGroup =
+        map.getZoom() >= CLUSTER_SPLIT_ZOOM
+            ? list.map((_, i) => [i])
+            : groupByDistance(
+                  list.map((entry) => ({
+                      ...map!.project([entry.motion.target.lng, entry.motion.target.lat]),
+                      lat: entry.motion.target.lat,
+                      lng: entry.motion.target.lng
+                  }))
+              );
+    for (const indexes of indexesByGroup) {
         const members = indexes.map((i) => list[i]);
         if (members.length === 1) show(members[0].view);
         else {
@@ -270,10 +284,11 @@ function regroup() {
     for (const [key, members] of wanted) {
         const ids = members.map((member) => member.peer.id);
         const bubble = {
-            members: members.map(({ peer }) => ({
+            members: members.map(({ peer, props: marker }) => ({
                 id: peer.id,
-                name: peer.id === props.selfId ? `${peer.name} (you)` : peer.name,
-                stale: isStale(peer, props.now)
+                name: marker.self ? `${peer.name} (you)` : peer.name,
+                stale: marker.stale,
+                speed: marker.moving && !marker.stale ? Math.round(marker.speedKmh) : null
             }))
         };
         const existing = groups.get(key);
@@ -321,8 +336,11 @@ function zoomToGroup(ids: string[]) {
     following.value = null;
     const points = ids.map((id) => entries.get(id)?.motion.shown).filter((p): p is LatLng => !!p);
     if (points.length === 0) return;
+    const { clientHeight, clientWidth } = map.getContainer();
+    const { top, bottom, left, right } = props.insets;
+    const margin = Math.max(0, Math.min(60, (clientHeight - top - bottom) / 4, (clientWidth - left - right) / 4));
     map.fitBounds(boundsOf(points), {
-        ...framePadding(props.insets, 90),
+        ...framePadding(props.insets, Math.floor(margin)),
         maxZoom: map.getMaxZoom(),
         duration: motion(duration.extraLong)
     });
@@ -425,7 +443,14 @@ onMounted(() => {
         following.value = null;
         emit('deselect');
     });
+    let split = map.getZoom() >= CLUSTER_SPLIT_ZOOM;
     map.on('zoomstart', () => (zooming = true));
+    map.on('zoom', () => {
+        const next = map!.getZoom() >= CLUSTER_SPLIT_ZOOM;
+        if (next === split) return;
+        split = next;
+        regroup();
+    });
     map.on('zoomend', () => {
         zooming = false;
         regroup();

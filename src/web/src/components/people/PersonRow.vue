@@ -4,15 +4,19 @@ import BatteryPill from './BatteryPill.vue';
 import PresenceAvatar from './PresenceAvatar.vue';
 import StatusChip from './StatusChip.vue';
 import PlaceLabel from '../PlaceLabel.vue';
+import { msToKmh } from '../../lib/format';
 import { hasPosition, isMoving, isStale, type Peer } from '../../lib/peers';
 import { presence } from '../../lib/presence';
 
-const props = defineProps<{ peer: Peer; self: boolean; selected: boolean; now: number }>();
+const props = defineProps<{ peer: Peer; self: boolean; selected: boolean; now: number; showSpeed?: boolean }>();
 const emit = defineEmits<{ select: [] }>();
 
 const stale = computed(() => isStale(props.peer, props.now));
 const travelling = computed(() => isMoving(props.peer) && !stale.value);
-const sentence = computed(() => presence(props.peer, props.now).sentence);
+const sentence = computed(() => {
+    const status = presence(props.peer, props.now).sentence;
+    return props.showSpeed && travelling.value ? `${status} · ${Math.round(msToKmh(props.peer.speed))} km/h` : status;
+});
 </script>
 
 <template>

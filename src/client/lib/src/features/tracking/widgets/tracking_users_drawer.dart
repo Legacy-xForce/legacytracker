@@ -302,7 +302,7 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
 
     _DrawerUser? detailUser;
     if (widget.selectedUserId != null) {
-      for (final user in users) {
+      for (final user in allUsers) {
         if (user.profile.id == widget.selectedUserId) {
           detailUser = user;
           break;
@@ -375,7 +375,7 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
                           height: _headerHeight,
                           users: users,
                           showingDetail: detailUser != null && !_isCollapsed,
-                          groupSize: widget.groupMemberIds?.length,
+                          groupSize: groupIds != null ? users.length : null,
                           onBack: _closeDetail,
                           onCheckpoints: _openCheckpoints,
                           onLeaveGroup:
@@ -385,6 +385,8 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
                         ),
                       ),
                     ),
+                    if (groupIds != null && detailUser == null && !_isCollapsed)
+                      const Divider(height: 1),
                     Expanded(
                       // Only this wrapper follows the drag; the list itself is
                       // the builder's child and is not rebuilt per frame.
@@ -412,10 +414,11 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
                                 bottomInset: bottomInset,
                               )
                             : ListView.separated(
+                                key: ValueKey(groupIds?.join('\n')),
                                 controller: scrollController,
                                 padding: EdgeInsets.fromLTRB(
                                   12,
-                                  0,
+                                  groupIds != null ? 8 : 0,
                                   12,
                                   16 + bottomInset,
                                 ),
@@ -424,6 +427,7 @@ class TrackingUsersDrawerState extends State<TrackingUsersDrawer>
                                     const SizedBox(height: 4),
                                 itemBuilder: (context, index) => _UserRow(
                                   user: users[index],
+                                  showSpeed: groupIds != null,
                                   isSelected:
                                       widget.selectedUserId ==
                                       users[index].profile.id,
@@ -499,20 +503,30 @@ class _SheetHeader extends StatelessWidget {
                       onTap: onBack,
                     ),
                   ] else if (inGroup) ...[
-                    _HeaderBackButton(label: 'All people', onTap: onLeaveGroup),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        'Group',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    IconButton(
+                      tooltip: 'All people',
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      onPressed: onLeaveGroup,
                     ),
                     const SizedBox(width: 8),
-                    _countChip(theme, '$groupSize'),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Group',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _countChip(theme, '$groupSize'),
+                        ],
+                      ),
+                    ),
                   ] else ...[
                     Text(
                       'People',
@@ -525,19 +539,14 @@ class _SheetHeader extends StatelessWidget {
                   ],
                   if (showingDetail)
                     const Spacer()
-                  else if (inGroup && onZoomGroup != null)
-                    // The old zoom-to-separate gesture stays one tap away.
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: IconButton(
-                          tooltip: 'Zoom to people',
-                          icon: const Icon(Icons.zoom_in_map_rounded),
-                          onPressed: onZoomGroup,
-                        ),
+                  else if (inGroup) ...[
+                    if (onZoomGroup != null)
+                      IconButton(
+                        tooltip: 'Zoom to people',
+                        icon: const Icon(Icons.zoom_in_map_rounded),
+                        onPressed: onZoomGroup,
                       ),
-                    )
-                  else
+                  ] else
                     // Expanded rather than a Spacer plus a fixed-width button:
                     // the label ellipsizes into whatever the "People" count
                     // leaves, so a large text scale cannot overflow the header.
@@ -853,11 +862,13 @@ class _UserRow extends StatelessWidget {
     required this.user,
     required this.isSelected,
     required this.onSelect,
+    required this.showSpeed,
   });
 
   final _DrawerUser user;
   final bool isSelected;
   final VoidCallback onSelect;
+  final bool showSpeed;
 
   @override
   Widget build(BuildContext context) {
@@ -906,8 +917,16 @@ class _UserRow extends StatelessWidget {
                     _Ticking(
                       builder: (context) {
                         final presence = user.presence(DateTime.now());
+                        final speed =
+                            showSpeed &&
+                                location != null &&
+                                user.profile.sharesWithMe &&
+                                user.profile.isTravelling &&
+                                !user.isStale
+                            ? ' · ${msToKmh(location.speed).round()} km/h'
+                            : '';
                         return Text(
-                          presence.sentence,
+                          '${presence.sentence}$speed',
                           style: muted?.copyWith(
                             color: user.profile.isTravelling && !user.isStale
                                 ? scheme.primary
@@ -1049,11 +1068,13 @@ class _StatusChip extends StatelessWidget {
         children: [
           Icon(status.icon, size: 13, color: color),
           const SizedBox(width: 4),
-          Text(
-            status.label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurface,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              status.label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

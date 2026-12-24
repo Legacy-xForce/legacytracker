@@ -118,31 +118,59 @@ void main() {
 
     // Max three faces plus one "+N" slot.
     expect(overflow.width, greaterThan(cluster.width));
-    // ClusterMarker.vue: 46 bubble + 8 tail + 12 dot - 2, at 2x.
-    expect(cluster.height, 128);
+    // ClusterMarker.vue: 54 bubble + 8 tail + 12 dot - 2, at 2x.
+    expect(cluster.height, 144);
     // The tail dot sits 6 logical px above the image edge.
     expect(cluster.anchorOffsetY, closeTo(6, 1e-9));
     expectPng(cluster);
   });
 
+  test(
+    'cluster speed changes refresh the bitmap and keep the same map anchor',
+    () async {
+      final factory = MarkerIconFactory();
+      addTearDown(factory.dispose);
+      Future<MarkerImage> marker(
+        double speed, {
+        bool moving = true,
+        bool stale = false,
+      }) => factory.clusterMarker([
+        MarkerPerson(
+          id: 'a',
+          name: 'Ada',
+          speedKmh: speed,
+          isMoving: moving,
+          isStale: stale,
+        ),
+        const MarkerPerson(id: 'b', name: 'Bo'),
+      ], style: ClusterStyle.light);
+
+      final parked = await marker(0, moving: false);
+      final moving = await marker(25);
+      expect(moving.height, greaterThan(parked.height));
+      expect(moving.anchorOffsetY, parked.anchorOffsetY);
+      expect((await marker(26)).id, moving.id);
+      expect((await marker(30)).id, isNot(moving.id));
+      expect((await marker(25, stale: true)).height, parked.height);
+    },
+  );
+
   test('cluster face hit areas sit over the faces', () {
-    // Two people: a 73 px bubble, faces centred 13.5 px either side of the
-    // tail dot, and 35 px above it (face centre 23, dot centre 58).
+    // Two people: faces centred 17.5 px either side of the tail dot and
+    // 39 px above it (face centre 27, dot centre 66).
     final two = MarkerIconFactory.clusterFaceOffsets(2);
     expect(two, hasLength(2));
-    expect(two[0], const Offset(-13.5, -35));
-    expect(two[1], const Offset(13.5, -35));
+    expect(two[0], const Offset(-17.5, -39));
+    expect(two[1], const Offset(17.5, -39));
 
-    // Three people: a 100 px bubble, faces centred at -27, 0 and 27.
     final three = MarkerIconFactory.clusterFaceOffsets(3);
-    expect(three.map((o) => o.dx), orderedEquals(<double>[-27, 0, 27]));
+    expect(three.map((o) => o.dx), orderedEquals(<double>[-35, 0, 35]));
 
-    // Four people: 127 px wide, but the "+N" chip is not a person, so the
-    // three faces keep centring themselves at -40.5, -13.5 and 13.5.
+    // The overflow chip occupies the last slot.
     final four = MarkerIconFactory.clusterFaceOffsets(4);
     expect(four, hasLength(3));
-    expect(four.map((o) => o.dx), orderedEquals(<double>[-40.5, -13.5, 13.5]));
-    expect(four.every((o) => o.dy == -35), isTrue);
+    expect(four.map((o) => o.dx), orderedEquals(<double>[-52.5, -17.5, 17.5]));
+    expect(four.every((o) => o.dy == -39), isTrue);
   });
 
   test('the cluster face hit area is one transparent face square', () async {
@@ -150,9 +178,9 @@ void main() {
     addTearDown(factory.dispose);
 
     final hit = await factory.clusterFaceHitArea();
-    // 38 logical px, the ClusterMarker face size, at 2x.
-    expect(hit.width, 76);
-    expect(hit.height, 76);
+    // 46 logical px, the ClusterMarker face size, at 2x.
+    expect(hit.width, 92);
+    expect(hit.height, 92);
     // Centred on its own coordinate offset, no bottom anchor.
     expect(hit.anchorOffsetY, 0);
     expectPng(hit);

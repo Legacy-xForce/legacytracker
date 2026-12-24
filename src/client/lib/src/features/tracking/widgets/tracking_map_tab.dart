@@ -43,6 +43,7 @@ const double _clusterPixelRadius = 96;
 /// limit alone shrinks in metres as the map zooms out, which would merge
 /// people kilometres apart; this keeps a cluster meaning "actually together".
 const double _clusterMaxMeters = 100;
+const double _clusterSplitZoom = 17.75;
 
 class TrackingMapTab extends StatefulWidget {
   const TrackingMapTab({
@@ -164,6 +165,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
   bool _didJumpToInitialFix = false;
   DateTime? _lastMotionBuild;
   DateTime? _lastClusterBuild;
+  double _sceneZoom = AppConstants.defaultZoom;
 
   @override
   void initState() {
@@ -459,6 +461,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
   }
 
   void _focusCluster(List<UserProfile> members) {
+    if (members.isEmpty) return;
     if (members.length == 1) {
       _focusUser(members.first);
       return;
@@ -477,13 +480,21 @@ class TrackingMapTabState extends State<TrackingMapTab>
     final map = _map;
     if (map == null) return;
     final covered = _coveredSheetHeight;
+    final margin = math.min(60.0, math.max(0, _mapHeight - covered) / 4);
     unawaited(
       map
           .cameraForCoordinatesPadding(
             [for (final point in points) _point(point)],
-            CameraOptions(),
-            MbxEdgeInsets(top: 80, left: 60, bottom: 80 + covered, right: 60),
-            null,
+            CameraOptions(
+              padding: MbxEdgeInsets(top: 0, left: 0, bottom: 0, right: 0),
+            ),
+            MbxEdgeInsets(
+              top: margin,
+              left: margin,
+              bottom: margin + covered,
+              right: margin,
+            ),
+            AppConstants.maxZoom,
             null,
           )
           .then((camera) {
@@ -576,8 +587,9 @@ class TrackingMapTabState extends State<TrackingMapTab>
     final turned = state.bearing.abs() > 0.5;
     if (turned != _turned) setState(() => _turned = turned);
     final zoom = state.zoom;
-    final delta = (zoom - _cameraZoom).abs();
-    final labelsBefore = _cameraZoom >= _checkpointLabelsFromZoom;
+    final delta = (zoom - _sceneZoom).abs();
+    final labelsBefore = _sceneZoom >= _checkpointLabelsFromZoom;
+    final splitBefore = _sceneZoom >= _clusterSplitZoom;
     _cameraZoom = zoom;
     _cameraCenter = LatLng(
       state.center.coordinates.lat.toDouble(),
@@ -587,7 +599,8 @@ class TrackingMapTabState extends State<TrackingMapTab>
     // Clusters and checkpoint labels depend on zoom, so a zoom change
     // republishes the scene. The control icons do not, so the rest of the
     // screen stays put.
-    if (labelsBefore != labelsAfter) {
+    if (labelsBefore != labelsAfter ||
+        splitBefore != (zoom >= _clusterSplitZoom)) {
       _publishScene();
       return;
     }
@@ -837,6 +850,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
     required CalendarEventsProvider? events,
     required CheckpointsProvider? checkpointsProvider,
   }) {
+    _sceneZoom = _cameraZoom;
     final markers = _buildMarkers(events: events);
     final checkpoints = (checkpointsProvider?.showOnMap ?? true)
         ? checkpointsProvider?.checkpoints ?? const <Checkpoint>[]
@@ -937,6 +951,7 @@ class TrackingMapTabState extends State<TrackingMapTab>
       zoom: _cameraZoom,
       pixelRadius: _clusterPixelRadius,
       maxMeters: _clusterMaxMeters,
+      splitAtZoom: _clusterSplitZoom,
     )) {
       final persons = [
         for (final member in group.members)

@@ -605,10 +605,34 @@ watch(replaying, (isReplaying) => {
                         </button>
                     </span>
                 </template>
+                <div v-else-if="view === 'group'" class="flex w-full min-w-0 items-center gap-3">
+                    <IconButton icon="arrowBack" label="All people" class="-ml-2" @click="back" />
+                    <h2 id="group-panel-heading" class="type-title-md truncate font-bold">Group</h2>
+                    <span
+                        class="bg-secondary-container text-on-secondary-container type-label-md rounded-full px-2 py-0.5 font-bold"
+                        >{{ listedPeople.length }}</span
+                    >
+                    <IconButton
+                        icon="zoomIn"
+                        label="Zoom to people"
+                        :icon-size="20"
+                        :disabled="!listedPeople.some(hasPosition)"
+                        class="ml-auto"
+                        @click="mapView?.zoomToGroup(groupIds ?? [])"
+                    />
+                </div>
                 <template v-else>
                     <IconButton
                         icon="arrowBack"
-                        :label="view === 'history' ? 'Back' : view === 'ride' ? 'Back to Travel' : 'All people'"
+                        :label="
+                            view === 'history'
+                                ? 'Back'
+                                : view === 'ride'
+                                  ? 'Back to Travel'
+                                  : groupIds
+                                    ? 'Group'
+                                    : 'All people'
+                        "
                         class="-ml-2"
                         @click="view === 'history' ? closeHistory() : view === 'ride' ? showTravel() : back()"
                     />
@@ -617,32 +641,26 @@ watch(replaying, (isReplaying) => {
                         <p class="type-body-sm text-on-surface-variant truncate">{{ history.userName }}</p>
                     </div>
                     <h2 v-else-if="view === 'ride'" class="type-title-md ml-1.5 font-bold">Plan a group ride</h2>
-                    <template v-else-if="view === 'group'">
-                        <h2 class="type-title-md ml-1.5">Group</h2>
-                        <span
-                            class="bg-secondary-container text-on-secondary-container type-label-md ml-2 rounded-full px-2 py-0.5 font-bold"
-                            >{{ groupIds?.length }}</span
-                        >
-                        <IconButton
-                            icon="zoomIn"
-                            label="Zoom to people"
-                            :icon-size="20"
-                            class="ml-auto"
-                            @click="mapView?.zoomToGroup(groupIds ?? [])"
-                        />
-                    </template>
-                    <h2 v-else class="type-title-md ml-1.5">All people</h2>
+                    <h2 v-else class="type-title-md ml-1.5">{{ groupIds ? 'Group' : 'All people' }}</h2>
                 </template>
             </template>
 
             <div
                 id="panel-tabpanel"
                 class="contents"
-                :role="view === 'history' || view === 'ride' ? undefined : 'tabpanel'"
+                :role="
+                    view === 'group'
+                        ? 'region'
+                        : view === 'history' || view === 'ride' || selected
+                          ? undefined
+                          : 'tabpanel'
+                "
                 :aria-labelledby="
-                    view === 'history' || view === 'ride'
-                        ? undefined
-                        : `panel-tab-${tabActive('travel') ? 'travel' : tabActive('places') ? 'places' : 'people'}`
+                    view === 'group'
+                        ? 'group-panel-heading'
+                        : view === 'history' || view === 'ride' || selected
+                          ? undefined
+                          : `panel-tab-${tabActive('travel') ? 'travel' : tabActive('places') ? 'places' : 'people'}`
                 "
             >
                 <LocationHistory v-if="view === 'history'" />
@@ -670,7 +688,7 @@ watch(replaying, (isReplaying) => {
                     :viewer="selfPosition"
                     @history="openHistory"
                 />
-                <div v-else class="px-3 pb-4">
+                <div v-else class="px-3 pb-4" :class="{ 'border-outline-variant border-t pt-2': view === 'group' }">
                     <div v-if="!peers.loaded" class="text-primary flex justify-center p-6"><Spinner :size="28" /></div>
                     <p
                         v-else-if="listedPeople.length === 0"
@@ -685,6 +703,7 @@ watch(replaying, (isReplaying) => {
                             :peer="peer"
                             :self="peer.id === selfId"
                             :selected="peer.id === selectedId"
+                            :show-speed="view === 'group'"
                             :now="now"
                             @select="select(peer.id)"
                         />

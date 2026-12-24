@@ -185,6 +185,8 @@ void main() {
   testWidgets('a group tap lists everyone in the bubble, not everyone', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(280, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final host = _GroupDrawerHost();
     await tester.pumpWidget(host.build());
     await _expand(tester);

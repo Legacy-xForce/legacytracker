@@ -6,17 +6,35 @@ export const PEER_MARKER_SIZE: [number, number] = [152, 168];
 export const CLUSTER = {
     /** At most this many faces are drawn; the rest fold into a "+N" face. */
     maxFaces: 3,
-    /** 44 px so a face is a full-size touch target. */
-    faceSize: 44,
+    faceSize: 46,
     /** Faces overlap by 11 px. */
-    faceStep: 33,
+    faceStep: 35,
     padding: 4,
-    bubbleHeight: 52,
+    bubbleHeight: 54,
     tailHeight: 8,
     tailHalfWidth: 8,
     dotSize: 12,
-    height: 52 + 8 + 12 - 2
+    height: 54 + 8 + 12 - 2
 } as const;
+
+/** Street-level zoom lets each person keep their own pin. */
+export const CLUSTER_SPLIT_ZOOM = 17.75;
+
+export interface ClusterMember {
+    id: string;
+    name: string;
+    stale: boolean;
+    /** Rounded km/h, when moving and online. */
+    speed: number | null;
+}
+
+export function clusterSpeed(members: ClusterMember[]): string | null {
+    const speeds = members.flatMap(({ speed }) => (speed === null ? [] : [speed]));
+    if (!speeds.length) return null;
+    const min = Math.min(...speeds);
+    const max = Math.max(...speeds);
+    return `${min === max ? min : `${min}–${max}`} km/h`;
+}
 
 export function clusterWidth(memberCount: number): number {
     const slots = memberCount > CLUSTER.maxFaces ? CLUSTER.maxFaces + 1 : memberCount;
