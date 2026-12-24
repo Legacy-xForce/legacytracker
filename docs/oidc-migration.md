@@ -5,6 +5,12 @@ PKCE (`tracker-spa`, `tracker-mobile`), the server authorises OP access tokens b
 branches have been removed. Tracks the legacytracker part of
 [legacy-auth#4](https://github.com/Legacy-xForce/legacy-auth/issues/4).
 
+Current Calendar integration: signing in requests optional `calendar.read` alongside Tracker. Clients request
+a separate Calendar token when the grant asked for Calendar. With Tracker configured as the primary resource,
+`invalid_target` leaves the rotation chain available for the next Tracker refresh. Current clients therefore
+use the token endpoint to determine Calendar access. Auth retains the legacy Calendar flag in Tracker tokens
+for older installed clients.
+
 ## Phase 4 (done)
 
 `ANDROID_MIN_SUPPORTED_CODE` defaults to **13** (`1.6.0+13`, 2026-10-22), the first OIDC release; older builds are
@@ -25,7 +31,7 @@ and `REQUIRE_AUDIENCE=true` enabled.
 
 ## Where we were (before the migration)
 
-Historical snapshot. Both clients signed in with ROPC: they post the password (or a passkey assertion) to
+Historical snapshot. The phases below record the original rollout. Both clients signed in with ROPC: they post the password (or a passkey assertion) to
 `auth.legacy-group.tech/auth/login` and get a Legacy Auth access + refresh token.
 
 | Piece | Today |

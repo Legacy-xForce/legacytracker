@@ -3,7 +3,7 @@ import { computed, onScopeDispose, ref, shallowRef } from 'vue';
 import { AuthError, AuthRejectedError } from '../api/auth';
 import * as oidc from '../api/oidc';
 import { CALENDAR_RESOURCE, SignInDeniedError, TRACKER_RESOURCE, type AccessGrant } from '../api/oidc';
-import { decodeJwt, hasScope } from '../lib/jwt';
+import { decodeJwt } from '../lib/jwt';
 import { withRefreshLock } from '../lib/lock';
 import { redirectTo } from '../lib/redirect';
 import { storage } from '../lib/storage';
@@ -90,12 +90,8 @@ export const useSessionStore = defineStore('session', () => {
         const name = claims?.username ?? claims?.preferred_username ?? claims?.sub;
         return typeof name === 'string' ? name : '';
     });
-    // The tracker token's `scopes` claim is read fresh at every issuance, so it says whether a
-    // calendar token can be had *before* asking: a refused refresh spends the refresh token.
-    const hasCalendarScope = computed(() => {
-        if (!tracker.value || !hasScope(tracker.value.accessToken, 'calendar')) return false;
-        return grantHasCalendar.value && !calendarRefused.value;
-    });
+    // The OP can refuse the optional resource without consuming the refresh token.
+    const hasCalendarScope = computed(() => isAuthenticated.value && grantHasCalendar.value && !calendarRefused.value);
 
     function adoptTracker(next: AccessGrant) {
         tracker.value = { accessToken: next.accessToken, expiresAt: next.expiresAt };

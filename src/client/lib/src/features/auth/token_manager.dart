@@ -46,14 +46,10 @@ class TokenManager {
   String? get userId => _grant?.userId ?? _claim(_tracker?.token, 'sub');
   String? get username => _grant?.username;
 
-  /// Whether the account has the calendar, by the tracker token's `scopes`
-  /// claim, which the OP fills in fresh at every issuance. Read *before*
-  /// asking for a calendar token: a refused refresh spends the refresh token.
-  bool get mayUseCalendar {
-    final scopes = jwtClaims(_tracker?.token)?['scopes'];
-    final entitled = scopes is Map && scopes['calendar'] == true;
-    return entitled && (_grant?.calendar ?? false) && !_calendarRefused;
-  }
+  /// Whether to request a Calendar token from the OP. The optional resource
+  /// can be refused without consuming the refresh token.
+  bool get mayUseCalendar =>
+      _tracker != null && (_grant?.calendar ?? false) && !_calendarRefused;
 
   /// A token Legacy Calendar accepts, once one was issued.
   String? get calendarAccessToken => mayUseCalendar ? _calendar?.token : null;

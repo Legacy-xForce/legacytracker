@@ -13,9 +13,3 @@ export function decodeJwt(token: string): JwtPayload | null {
         return null;
     }
 }
-
-/** Legacy Auth puts per-app permissions in `scopes: { tracker: true, calendar: true }`. */
-export function hasScope(token: string, scope: string): boolean {
-    const scopes = decodeJwt(token)?.scopes;
-    return typeof scopes === 'object' && scopes !== null && (scopes as Record<string, unknown>)[scope] === true;
-}

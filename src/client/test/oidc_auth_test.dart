@@ -25,11 +25,11 @@ String _b64(Object value) =>
 String _jwt(Map<String, Object?> claims) =>
     '${_b64({'alg': 'ES256'})}.${_b64(claims)}.sig';
 
-String _access({bool calendar = true, String aud = 'tracker'}) => _jwt({
+String _access({String aud = 'tracker'}) => _jwt({
   'sub': 'user-1',
   'username': 'ada',
   'aud': aud,
-  'scopes': {'tracker': true, 'calendar': calendar},
+  'scope': aud == 'calendar' ? 'calendar.read' : 'tracker.read tracker.write',
 });
 
 String _idToken(String nonce, {String aud = 'tracker-mobile'}) => _jwt({
@@ -49,9 +49,6 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
 /// A fake Legacy Auth: discovery and a token endpoint whose refresh tokens
 /// rotate (only the newest works, like the OP's).
 class _FakeOp {
-  _FakeOp({this.calendar = true});
-
-  bool calendar;
   String current = 'rt-0';
   int issued = 0;
   final List<Map<String, String>> tokenRequests = [];
@@ -87,9 +84,7 @@ class _FakeOp {
     current = 'rt-${++issued}';
     final forCalendar = form['resource'] == calendarResource;
     return _json({
-      'access_token': forCalendar
-          ? _access(aud: 'calendar')
-          : _access(calendar: calendar),
+      'access_token': forCalendar ? _access(aud: 'calendar') : _access(),
       'refresh_token': current,
       'token_type': 'Bearer',
       'expires_in': 900,
@@ -286,7 +281,7 @@ void main() {
       await tokens.load();
       await tokens.adoptSignIn(
         OidcTokens(
-          accessToken: _access(calendar: op.calendar),
+          accessToken: _access(),
           refreshToken: op.current,
           expiresAt: DateTime.now().add(const Duration(minutes: 15)),
           idToken: 'id-token',
@@ -341,17 +336,6 @@ void main() {
       expect(op.tokenRequests, hasLength(1));
     });
 
-    test('does not ask for a calendar the account does not have', () async {
-      final op = _FakeOp(calendar: false);
-      final tokens = await signedIn(op);
-
-      await tokens.refreshCalendar();
-
-      expect(tokens.mayUseCalendar, isFalse);
-      expect(tokens.calendarAccessToken, isNull);
-      expect(op.tokenRequests, isEmpty);
-    });
-
     test('does not ask when the grant left the calendar out', () async {
       final op = _FakeOp();
       final tokens = await signedIn(op, calendar: false);
@@ -371,6 +355,10 @@ void main() {
 
       expect(tokens.mayUseCalendar, isFalse);
       expect(tokens.hasSession, isTrue);
+      expect((await (await _storage()).loadGrant())?.refreshToken, 'rt-0');
+      op.override = null;
+      await tokens.refreshTracker(force: true);
+      expect((await (await _storage()).loadGrant())?.refreshToken, 'rt-1');
     });
 
     test('a network failure keeps the grant', () async {
@@ -492,7 +480,6 @@ void main() {
       browser = (url) => url.queryParametersAll['resource']!.length == 2
           ? _callbackFor(url, error: 'access_denied')
           : accept(url);
-      op.calendar = false;
       final auth = await ready();
 
       await auth.signIn();

@@ -22,8 +22,7 @@ vi.spyOn(crypto.subtle, 'digest').mockImplementation(
 const ISSUER = 'https://auth.legacy-group.tech';
 const ORIGIN = window.location.origin;
 
-const trackerToken = fakeJwt({ sub: 'u1', username: 'ada', aud: 'tracker', scopes: { tracker: true, calendar: true } });
-const noCalendarToken = fakeJwt({ sub: 'u1', username: 'ada', aud: 'tracker', scopes: { tracker: true } });
+const trackerToken = fakeJwt({ sub: 'u1', username: 'ada', aud: 'tracker', scope: 'tracker.read tracker.write' });
 const calendarToken = fakeJwt({ sub: 'u1', aud: 'calendar' });
 
 type TokenHandler = (params: URLSearchParams) => Response | Promise<Response>;
@@ -361,17 +360,6 @@ describe('the calendar token', () => {
         expect(tokenRequests).toHaveLength(2);
     });
 
-    it('is not asked for when the account has no calendar', async () => {
-        storeGrant('rt-0');
-        tokenHandler = rotatingTokenEndpoint('rt-0', noCalendarToken);
-        const session = useSessionStore();
-        await session.restore();
-
-        expect(session.hasCalendarScope).toBe(false);
-        expect(await session.getCalendarToken()).toBeNull();
-        expect(tokenRequests).toHaveLength(1);
-    });
-
     it('is not asked for when the grant left the calendar out', async () => {
         storeGrant('rt-0', false);
         tokenHandler = rotatingTokenEndpoint('rt-0');
@@ -395,6 +383,9 @@ describe('the calendar token', () => {
         expect(session.isAuthenticated).toBe(true);
         expect(await session.getCalendarToken()).toBeNull();
         expect(tokenRequests).toHaveLength(2);
+        expect(storedRefreshToken()).toBe('rt-1');
+        await session.refresh();
+        expect(storedRefreshToken()).toBe('rt-2');
     });
 
     it('a network failure is an error, not a refusal', async () => {
