@@ -78,9 +78,9 @@ launches. Release builds only, and never while an update is required.
 Without that permission, or on Android 8–11, Android needs one confirmation
 tap: the app posts an "Update ready — tap to install" notification if
 notifications are allowed, otherwise the update waits until the user installs
-it from the *App updates* card (or the banner on the sign-in screen). The app
-never asks for notification permission and Android 13+ starts with it off, so
-on those phones it is usually the card.
+it from the *App updates* card (or the banner on the sign-in screen). Android
+13 and later start with notifications off. The app asks for permission when a
+user enables checkpoint arrival alerts.
 
 **Security.** Android only installs an update signed with the same key as the
 installed app. A compromised server, GitHub account or download can therefore

@@ -6,6 +6,7 @@ import '../../../core/constants.dart';
 import '../../auth/api_tokens_screen.dart';
 import '../../auth/auth_provider.dart';
 import '../../debug/debug_log_screen.dart';
+import '../../notifications/checkpoint_notifications_screen.dart';
 import '../../settings/app_icon.dart';
 import '../../settings/app_icon_card.dart';
 import '../../updates/app_updater.dart';
@@ -67,6 +68,20 @@ class TrackingProfileTab extends StatelessWidget {
           const SizedBox(height: 28),
           const _SectionLabel('Location sharing'),
           TrackingStatusCard(controller: controller),
+          const SizedBox(height: 8),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text('Checkpoint notifications'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const CheckpointNotificationsScreen(),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 24),
           const _SectionLabel('Home'),
           const HomeCheckpointCard(),

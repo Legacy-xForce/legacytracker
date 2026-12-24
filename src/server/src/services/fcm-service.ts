@@ -39,6 +39,39 @@ export function initializeFcm(): boolean {
   }
 }
 
+export function fcmAvailable(): boolean {
+  return messaging !== null;
+}
+
+export async function sendCheckpointArrival(
+  tokens: string[],
+  arrival: {
+    recipientId: string;
+    trackedName: string;
+    checkpointName: string;
+  },
+): Promise<PushResult> {
+  const title = "Checkpoint arrival";
+  const body = `${arrival.trackedName} entered ${arrival.checkpointName}`;
+  const ttl = 120;
+  return sendToTokens(tokens, {
+    data: {
+      type: "checkpoint_arrival",
+      recipient_id: arrival.recipientId,
+      arrival_title: title,
+      arrival_body: body,
+    },
+    android: { priority: "high", ttl: ttl * 1000 },
+    apns: {
+      headers: {
+        "apns-push-type": "alert",
+        "apns-expiration": String(Math.floor(Date.now() / 1000) + ttl),
+      },
+      payload: { aps: { alert: { title, body }, sound: "default" } },
+    },
+  });
+}
+
 /**
  * Sends a data-only tracking command to every device. Returns the tokens FCM
  * reported as permanently invalid (for pruning) and any delivery error.
@@ -150,6 +183,9 @@ async function sendToTokens(
         const code = sent.error?.code;
         if (!sent.success && code && INVALID_TOKEN_CODES.has(code)) {
           result.invalidTokens.push(chunk[index]);
+        } else if (!sent.success) {
+          result.error ??=
+            sent.error ?? new Error("FCM did not deliver the message");
         }
       });
     } catch (error) {

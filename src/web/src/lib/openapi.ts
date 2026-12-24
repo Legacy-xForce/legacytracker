@@ -915,6 +915,81 @@ export const openApiDocument = {
                 }
             }
         },
+        '/api/v1/checkpoint-notifications': {
+            get: {
+                tags: ['Checkpoints'],
+                operationId: 'get-checkpoint-notifications',
+                summary: 'Read checkpoint arrival preferences',
+                security: sessionOnly,
+                responses: {
+                    '200': {
+                        description: 'Current preferences and the users who share with the caller.',
+                        content: {
+                            'application/json': { schema: { $ref: '#/components/schemas/CheckpointNotifications' } }
+                        }
+                    },
+                    ...commonErrors
+                }
+            },
+            patch: {
+                tags: ['Checkpoints'],
+                operationId: 'patch-checkpoint-notifications',
+                summary: 'Change checkpoint arrival preferences',
+                description:
+                    'Choose one change shape. Pausing alerts preserves selections. A future-checkpoint toggle applies to one user. A bulk change applies to each combination of user and checkpoint IDs supplied.',
+                security: sessionOnly,
+                requestBody: {
+                    required: true,
+                    content: {
+                        'application/json': {
+                            schema: {
+                                oneOf: [
+                                    {
+                                        type: 'object',
+                                        required: ['enabled'],
+                                        additionalProperties: false,
+                                        properties: { enabled: { type: 'boolean' } }
+                                    },
+                                    {
+                                        type: 'object',
+                                        required: ['user_id', 'include_new_checkpoints'],
+                                        additionalProperties: false,
+                                        properties: {
+                                            user_id: { type: 'string' },
+                                            include_new_checkpoints: { type: 'boolean' }
+                                        }
+                                    },
+                                    {
+                                        type: 'object',
+                                        required: ['user_ids', 'checkpoint_ids', 'selected'],
+                                        additionalProperties: false,
+                                        properties: {
+                                            user_ids: { type: 'array', minItems: 1, items: { type: 'string' } },
+                                            checkpoint_ids: {
+                                                type: 'array',
+                                                minItems: 1,
+                                                items: { type: 'string', format: 'uuid' }
+                                            },
+                                            selected: { type: 'boolean' }
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                },
+                responses: {
+                    '200': {
+                        description: 'Updated preferences.',
+                        content: {
+                            'application/json': { schema: { $ref: '#/components/schemas/CheckpointNotifications' } }
+                        }
+                    },
+                    ...commonErrors,
+                    '409': errorResponse('A selected user or checkpoint is no longer available.')
+                }
+            }
+        },
         '/api/v1/sharing': {
             get: {
                 tags: ['Location sharing'],
@@ -2099,6 +2174,39 @@ export const openApiDocument = {
                     latitude: { type: 'number', minimum: -90, maximum: 90 },
                     longitude: { type: 'number', minimum: -180, maximum: 180 },
                     radius_m: { type: 'integer', minimum: 10, maximum: 250, description: 'Radius in metres.' }
+                }
+            },
+            CheckpointNotifications: {
+                type: 'object',
+                required: ['enabled', 'push_available', 'checkpoints', 'users'],
+                properties: {
+                    enabled: { type: 'boolean', default: false },
+                    push_available: { type: 'boolean', description: 'The server is configured to send mobile pushes.' },
+                    checkpoints: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            required: ['id', 'name', 'emoji'],
+                            properties: {
+                                id: { type: 'string', format: 'uuid' },
+                                name: { type: 'string' },
+                                emoji: { type: 'string' }
+                            }
+                        }
+                    },
+                    users: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            required: ['id', 'name', 'include_new_checkpoints', 'checkpoint_ids'],
+                            properties: {
+                                id: { type: 'string' },
+                                name: { type: 'string' },
+                                include_new_checkpoints: { type: 'boolean' },
+                                checkpoint_ids: { type: 'array', items: { type: 'string', format: 'uuid' } }
+                            }
+                        }
+                    }
                 }
             },
             Sharing: {

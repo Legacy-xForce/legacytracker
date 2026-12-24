@@ -215,6 +215,15 @@ Shared circular places. A person inside one is shown as "at <name>" instead of a
 | `PATCH`  | `/api/v1/checkpoints/:id`  | Same fields; omit `emoji` to keep the stored one. Only the creator may edit: `403` otherwise, `404` if it does not exist, `409` on a name clash. |
 | `DELETE` | `/api/v1/checkpoints/:id`  | Creator only. `{ "deleted": true }`, `403`, or `404`. |
 
+Checkpoint arrival preferences require a signed-in session. Both routes return
+`{ "enabled", "push_available", "checkpoints": [{ "id", "name", "emoji" }], "users": [{ "id", "name", "include_new_checkpoints", "checkpoint_ids" }] }`.
+The user list contains other users who currently share with the caller.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v1/checkpoint-notifications` | Read the caller's preferences. Alerts are off by default. |
+| `PATCH` | `/api/v1/checkpoint-notifications` | Send one change shape. `{ "enabled": boolean }` pauses or resumes alerts. `{ "user_id": string, "include_new_checkpoints": boolean }` controls future checkpoints for one user. `{ "user_ids": string[], "checkpoint_ids": string[], "selected": boolean }` updates all specified pairs. Returns `409` when a user or checkpoint is no longer available. |
+
 ### Health
 
 `GET /health` returns `200 {"status":"ok"}`; it is the container healthcheck and needs no auth.
