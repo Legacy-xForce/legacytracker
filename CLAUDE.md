@@ -81,15 +81,11 @@ Releasing Android: bump the build number after `+` in `src/client/pubspec.yaml`,
 
 ## Database (production)
 
-Production data lives in a self-hosted Postgres container (`legacy-tracker-db`, image `postgis/postgis:18-3.6`) on the VPS `ubuntu@caccabot.duckdns.org`, in the compose project `~/legacy` (volume `legacy_tracker_pgdata`). It replaced Neon; any Neon URL still in a local `.env` is stale.
+Production uses PostgreSQL with PostGIS. Confirm the current database service and access path with the deployment owner before connecting.
 
-- **No published port.** The DB is reachable only inside the Docker network (host `tracker-db`, port 5432, database `legacy_tracker`, user `legacy_tracker`). Reach it by exec'ing into the container over SSH; do not open the port or add a `ports:` entry.
-- **Credentials are never in this repo.** The password is in `~/legacy/.env` on the VPS (`TRACKER_DB_PASSWORD`) and in `~/legacy/tracker/.env` (`DATABASE_URL`). Do not print, log or commit them. SSH access is the user's to grant; ask for it rather than guessing credentials.
-- **Interactive query** (the login shell is fish, so wrap in `bash -c`):
-  `ssh ubuntu@caccabot.duckdns.org 'docker exec legacy-tracker-db psql -U legacy_tracker -d legacy_tracker -c "select count(*) from ..."'`
-- **Read first.** Prefer `select` and `\dt` / `\d <table>`. This is the live production database, so for any `insert/update/delete`, DDL or restore, state the exact statement and get the user's confirmation first, and run it in a transaction you can roll back.
-- **Backup before risky changes:**
-  `ssh ubuntu@caccabot.duckdns.org 'docker exec legacy-tracker-db pg_dump -U legacy_tracker -Fc legacy_tracker' > tracker-$(date +%F).dump`
-  There are no automated backups yet. Never run `docker compose down -v` or `docker volume rm` in `~/legacy`; that deletes the data.
+- **Database access.** Use the approved private access path for the current deployment. Keep the database port private.
+- **Credentials.** Use the deployment's secret store. Do not print, log or commit credentials.
+- **Read first.** Prefer `SELECT` and schema inspection. For manual data changes, DDL or restores, state the exact operation, get the user's confirmation, and use a transaction where supported.
+- **Backup before risky changes.** Verify that a current backup exists and can be restored. Keep production database volumes intact.
 - **Schema:** defined in `src/server/src/db/schema.sql` plus idempotent changes applied at startup by `ensureBackendSchema()` in `src/server/src/app.ts`. The DB needs the PostGIS extension, so use a PostGIS image, not plain Postgres.
 - **Local development must not use the production DB.** Use a throwaway Postgres (e.g. PGlite or a local container) via `DATABASE_URL`.
