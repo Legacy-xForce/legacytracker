@@ -29,7 +29,11 @@ export interface RideParticipant {
 
 /** What `POST /api/v1/rides/optimize` takes. */
 export interface RideRequest {
-    trip: { direction: RideDirection; place: { checkpoint_id: string }; depart_at?: string };
+    trip: {
+        direction: RideDirection;
+        place: { checkpoint_id: string } | { latitude: number; longitude: number; label: string };
+        depart_at?: string;
+    };
     mode: RideMode;
     /** Ask phones with an old position for a fresh one first (slower). */
     refresh_stale?: boolean;

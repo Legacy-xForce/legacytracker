@@ -144,7 +144,10 @@ class RideParticipant {
 class RideRequest {
   const RideRequest({
     required this.direction,
-    required this.placeCheckpointId,
+    this.placeCheckpointId,
+    this.placeLatitude,
+    this.placeLongitude,
+    this.placeLabel,
     required this.mode,
     required this.participants,
     this.departAt,
@@ -152,7 +155,10 @@ class RideRequest {
   });
 
   final RideDirection direction;
-  final String placeCheckpointId;
+  final String? placeCheckpointId;
+  final double? placeLatitude;
+  final double? placeLongitude;
+  final String? placeLabel;
   final RideMode mode;
   final List<RideParticipant> participants;
   final DateTime? departAt;
@@ -163,7 +169,13 @@ class RideRequest {
   Map<String, dynamic> toJson() => {
     'trip': {
       'direction': direction.wire,
-      'place': {'checkpoint_id': placeCheckpointId},
+      'place': placeCheckpointId != null
+          ? {'checkpoint_id': placeCheckpointId}
+          : {
+              'latitude': placeLatitude,
+              'longitude': placeLongitude,
+              'label': placeLabel,
+            },
       if (departAt != null) 'depart_at': departAt!.toUtc().toIso8601String(),
     },
     'mode': mode.wire,

@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { optimizeRide, RideRefusal } from '../api/rides';
 import { ApiError } from '../api/tracker';
 import { decodeJwt } from '../lib/jwt';
+import type { PlaceResult } from '../lib/places';
 import type {
     RideDirection,
     RideLocation,
@@ -72,6 +73,7 @@ export const useRidesStore = defineStore('rides', () => {
     const direction = ref<RideDirection>('to_place');
     const mode = ref<RideMode>('fastest_total');
     const placeId = ref<string | null>(null);
+    const searchedPlace = ref<PlaceResult | null>(null);
     /** Epoch ms the cars leave; null means now. */
     const departAt = ref<number | null>(null);
 
@@ -88,7 +90,21 @@ export const useRidesStore = defineStore('rides', () => {
         return typeof sub === 'string' ? sub : '';
     });
 
-    const place = computed<Checkpoint | null>(() => checkpointById(placeId.value));
+    const place = computed<Checkpoint | null>(
+        () =>
+            checkpointById(placeId.value) ??
+            (searchedPlace.value
+                ? {
+                      id: `search:${searchedPlace.value.latitude},${searchedPlace.value.longitude}`,
+                      name: searchedPlace.value.label,
+                      emoji: '',
+                      latitude: searchedPlace.value.latitude,
+                      longitude: searchedPlace.value.longitude,
+                      radius: 10,
+                      canEdit: false
+                  }
+                : null)
+    );
     const drivers = computed(() => members.value.filter((member) => member.isDriver));
     const passengers = computed(() => members.value.filter((member) => !member.isDriver));
     /** People on the map who are not in the squad yet. */
@@ -191,7 +207,9 @@ export const useRidesStore = defineStore('rides', () => {
         return {
             trip: {
                 direction: direction.value,
-                place: { checkpoint_id: place.value!.id },
+                place: searchedPlace.value
+                    ? { ...searchedPlace.value, label: searchedPlace.value.label.slice(0, 80) }
+                    : { checkpoint_id: place.value!.id },
                 ...(departAt.value !== null ? { depart_at: new Date(departAt.value).toISOString() } : {})
             },
             mode: mode.value,
@@ -285,6 +303,7 @@ export const useRidesStore = defineStore('rides', () => {
         direction.value = 'to_place';
         mode.value = 'fastest_total';
         placeId.value = null;
+        searchedPlace.value = null;
         departAt.value = null;
         plan.value = null;
         error.value = null;
@@ -309,8 +328,15 @@ export const useRidesStore = defineStore('rides', () => {
     }
 
     function setPlace(id: string) {
-        if (placeId.value === id) return;
+        if (placeId.value === id && !searchedPlace.value) return;
+        searchedPlace.value = null;
         placeId.value = id;
+        changed();
+    }
+
+    function setSearchedPlace(place: PlaceResult) {
+        placeId.value = null;
+        searchedPlace.value = place;
         changed();
     }
 
@@ -505,6 +531,7 @@ export const useRidesStore = defineStore('rides', () => {
         setDirection,
         setMode,
         setPlace,
+        setSearchedPlace,
         setDepartAt,
         addMember,
         removeMember,

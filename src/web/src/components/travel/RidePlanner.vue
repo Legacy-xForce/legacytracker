@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UserAvatar from '../UserAvatar.vue';
 import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
@@ -17,6 +17,7 @@ import {
     type RideLocation,
     type RideMode
 } from '../../lib/ride-plan';
+import { searchPlaces, type PlaceResult } from '../../lib/places';
 import { showToast } from '../../lib/toast';
 import { useCheckpointsStore } from '../../stores/checkpoints';
 import { MAX_PASSENGER_SEATS, MAX_PEOPLE, useRidesStore, type RideMember } from '../../stores/rides';
@@ -36,7 +37,40 @@ const FIELD =
     'bg-surface-container-high text-on-surface type-body-md focus-visible:outline-primary h-11 w-full rounded-lg px-3 outline-offset-2';
 
 onMounted(() => rides.begin());
-onBeforeUnmount(() => rides.reset());
+const query = ref('');
+const searchResults = ref<PlaceResult[]>([]);
+const searchError = ref(false);
+const searching = ref(false);
+let searchSequence = 0;
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(query, (value) => {
+    const sequence = ++searchSequence;
+    clearTimeout(searchTimer);
+    searchResults.value = [];
+    searchError.value = false;
+    searching.value = false;
+    if (value.trim().length < 3) return;
+    searching.value = true;
+    searchTimer = setTimeout(async () => {
+        try {
+            const results = await searchPlaces(value);
+            if (sequence === searchSequence) searchResults.value = results;
+        } catch {
+            if (sequence === searchSequence) searchError.value = true;
+        } finally {
+            if (sequence === searchSequence) searching.value = false;
+        }
+    }, 500);
+});
+onBeforeUnmount(() => {
+    searchSequence++;
+    clearTimeout(searchTimer);
+    rides.reset();
+});
+function pickSearchResult(place: PlaceResult) {
+    rides.setSearchedPlace(place);
+    query.value = '';
+}
 
 const places = computed(() => [...checkpoints.checkpoints].sort((a, b) => a.name.localeCompare(b.name)));
 const placeName = computed(() => rides.place?.name ?? 'the place');
@@ -152,15 +186,44 @@ function carSummary(car: RideCar): string {
                     data-place
                     @change="rides.setPlace(($event.target as HTMLSelectElement).value)"
                 >
-                    <option value="" disabled>Choose a checkpoint</option>
+                    <option value="" disabled>{{ rides.place?.name ?? 'Choose a saved place' }}</option>
                     <option v-for="place in places" :key="place.id" :value="place.id">
                         {{ place.emoji ? `${place.emoji} ` : '' }}{{ place.name }}
                     </option>
                 </select>
             </label>
-            <p v-if="checkpoints.loaded && places.length === 0" class="type-body-sm text-on-surface-variant px-1">
-                There are no checkpoints yet. Add one in the Checkpoints tab and it shows up here.
-            </p>
+            <div>
+                <label class="type-label-md text-on-surface-variant mb-1 block px-1" for="ride-place-search"
+                    >Search for a place or address</label
+                >
+                <input
+                    id="ride-place-search"
+                    v-model="query"
+                    :class="FIELD"
+                    type="search"
+                    placeholder="Search places"
+                    autocomplete="off"
+                />
+                <p v-if="searching" class="type-body-sm px-1" role="status">Searching…</p>
+                <p v-else-if="searchError" class="type-body-sm px-1" role="status">Search failed. Please try again.</p>
+                <p
+                    v-else-if="query.trim().length >= 3 && searchResults.length === 0"
+                    class="type-body-sm px-1"
+                    role="status"
+                >
+                    No places found.
+                </p>
+                <ul v-if="searchResults.length" class="bg-surface-container-high rounded-lg">
+                    <li v-for="result in searchResults" :key="`${result.latitude},${result.longitude},${result.label}`">
+                        <button
+                            class="hover:bg-on-surface/5 w-full px-3 py-2 text-left"
+                            @click="pickSearchResult(result)"
+                        >
+                            {{ result.label }}
+                        </button>
+                    </li>
+                </ul>
+            </div>
 
             <div class="grid grid-cols-2 gap-2">
                 <div class="bg-surface-container-high rounded-lg px-3 py-2">

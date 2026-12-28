@@ -104,6 +104,21 @@ async function settle() {
 }
 
 describe('squad and trip', () => {
+    it('plans a searched place by coordinates and switches back to a checkpoint', async () => {
+        const rides = await ready(peer('b', 'Bea'));
+        rides.addMember('b');
+        rides.setSearchedPlace({ label: 'A'.repeat(100), latitude: 43.1, longitude: 10.2 });
+        await settle();
+        expect((optimizeBodies.at(-1)?.trip as { place: unknown }).place).toEqual({
+            label: 'A'.repeat(80),
+            latitude: 43.1,
+            longitude: 10.2
+        });
+        rides.setPlace('cabin');
+        await settle();
+        expect((optimizeBodies.at(-1)?.trip as { place: unknown }).place).toEqual({ checkpoint_id: 'cabin' });
+    });
+
     it('starts with you as the only driver', async () => {
         const rides = await ready();
         expect(rides.members).toHaveLength(1);

@@ -11,6 +11,7 @@ import '../../data/models/checkpoint.dart';
 import '../../data/models/ride_plan.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
+import '../../data/network/place_search_service.dart';
 import '../tracking/widgets/user_avatar.dart';
 import 'ride_planner_controller.dart';
 import 'ride_route_map.dart';
@@ -140,10 +141,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             ? 'Where is everyone going?'
             : 'Where does the ride start?',
         items: _c.checkpoints,
+        searchPlaces: true,
         searchText: (checkpoint) => checkpoint.name,
-        empty:
-            'There are no checkpoints yet. Create one from the map, then '
-            'plan the ride.',
+        empty: 'Search for a place or address.',
         itemBuilder: (context, checkpoint) {
           final scheme = Theme.of(context).colorScheme;
           final selected = checkpoint.id == _c.place?.id;
@@ -2141,9 +2141,7 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                 if (widget.candidates.length > 6)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: _SearchField(
-                      onChanged: (value) => setState(() => _query = value),
-                    ),
+                    child: _SearchField(onChanged: _onQuery),
                   ),
                 Flexible(
                   child: ListView(
@@ -2312,6 +2310,7 @@ class _SearchSheet<T> extends StatefulWidget {
     this.header = const [],
     this.sectionTitle,
     this.empty,
+    this.searchPlaces = false,
   });
 
   final String title;
@@ -2321,6 +2320,7 @@ class _SearchSheet<T> extends StatefulWidget {
   final List<Widget> header;
   final String? sectionTitle;
   final String? empty;
+  final bool searchPlaces;
 
   @override
   State<_SearchSheet<T>> createState() => _SearchSheetState<T>();
@@ -2328,6 +2328,50 @@ class _SearchSheet<T> extends StatefulWidget {
 
 class _SearchSheetState<T> extends State<_SearchSheet<T>> {
   String _query = '';
+  final _placeSearch = PlaceSearchService();
+  Timer? _searchTimer;
+  int _searchSequence = 0;
+  List<PlaceResult> _results = const [];
+  bool _searching = false;
+  bool _searchError = false;
+
+  @override
+  void dispose() {
+    _searchSequence++;
+    _searchTimer?.cancel();
+    _placeSearch.close();
+    super.dispose();
+  }
+
+  void _onQuery(String value) {
+    final sequence = ++_searchSequence;
+    _searchTimer?.cancel();
+    setState(() {
+      _query = value;
+      _results = const [];
+      _searchError = false;
+      _searching = widget.searchPlaces && value.trim().length >= 3;
+    });
+    if (!_searching) return;
+    _searchTimer = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        final results = await _placeSearch.search(value);
+        if (mounted && sequence == _searchSequence) {
+          setState(() {
+            _results = results;
+            _searching = false;
+          });
+        }
+      } catch (_) {
+        if (mounted && sequence == _searchSequence) {
+          setState(() {
+            _searchError = true;
+            _searching = false;
+          });
+        }
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2362,14 +2406,16 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
                   ),
                 ),
               ),
-              if (widget.items.length > 8)
+              if (widget.searchPlaces || widget.items.length > 8)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                   child: _SearchField(
                     onChanged: (value) => setState(() => _query = value),
                   ),
                 ),
-              if (widget.items.isEmpty && widget.empty != null)
+              if (!widget.searchPlaces &&
+                  widget.items.isEmpty &&
+                  widget.empty != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                   child: Text(widget.empty!),
@@ -2394,7 +2440,31 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
                         ),
                       for (final item in shown)
                         widget.itemBuilder(context, item),
-                      if (shown.isEmpty && query.isNotEmpty)
+                      if (widget.searchPlaces && _searching)
+                        const ListTile(title: Text('Searching…')),
+                      if (widget.searchPlaces && _searchError)
+                        const ListTile(
+                          title: Text('Search failed. Please try again.'),
+                        ),
+                      if (widget.searchPlaces)
+                        for (final place in _results)
+                          ListTile(
+                            leading: const Icon(Icons.place_outlined),
+                            title: Text(place.label),
+                            onTap: () => Navigator.of(context).pop(
+                              Checkpoint(
+                                id: '',
+                                name: place.label,
+                                latitude: place.point.latitude,
+                                longitude: place.point.longitude,
+                                radiusM: 10,
+                                canEdit: false,
+                              ),
+                            ),
+                          ),
+                      if (shown.isEmpty &&
+                          query.isNotEmpty &&
+                          (!_searching && _results.isEmpty && !_searchError))
                         Padding(
                           padding: const EdgeInsets.all(20),
                           child: Text(

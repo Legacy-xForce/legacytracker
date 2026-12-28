@@ -103,6 +103,8 @@ List<LatLng> rideFitPoints(RidePlan? plan, Checkpoint? place) {
 /// re-plan that changed nothing.
 int rideGeometryKey(RidePlan? plan, Checkpoint? place) => Object.hashAll([
   place?.id,
+  place?.latitude,
+  place?.longitude,
   if (plan != null)
     for (final car in plan.cars) ...[
       car.driverId,

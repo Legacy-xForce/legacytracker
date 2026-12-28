@@ -366,7 +366,12 @@ class RidePlannerController extends ChangeNotifier {
 
   RideRequest buildRequest({bool refreshStale = false}) => RideRequest(
     direction: _direction,
-    placeCheckpointId: _place!.id,
+    placeCheckpointId: _place!.id.isEmpty ? null : _place!.id,
+    placeLatitude: _place!.id.isEmpty ? _place!.latitude : null,
+    placeLongitude: _place!.id.isEmpty ? _place!.longitude : null,
+    placeLabel: _place!.id.isEmpty
+        ? _place!.name.substring(0, _place!.name.length.clamp(0, 80))
+        : null,
     mode: _mode,
     departAt: _departAt,
     refreshStale: refreshStale,
@@ -406,7 +411,7 @@ class RidePlannerController extends ChangeNotifier {
   }
 
   void setPlace(Checkpoint place) {
-    if (_place?.id == place.id) return;
+    if (_place?.id == place.id && place.id.isNotEmpty) return;
     _place = place;
     _changed();
   }

@@ -172,7 +172,7 @@ describe('ride planner panel', () => {
         expect(wrapper.find('[data-member]').text()).toContain('You');
         expect(wrapper.find('[data-missing]').text()).toBe('Pick where everyone is going.');
         const options = wrapper.findAll('[data-place] option').map((o) => o.text());
-        expect(options).toEqual(['Choose a checkpoint', 'Bea home', 'Lakeside Cabin']);
+        expect(options).toEqual(['Choose a saved place', 'Bea home', 'Lakeside Cabin']);
     });
 
     it('plans once there is a place and a rider, and shows the cars', async () => {
