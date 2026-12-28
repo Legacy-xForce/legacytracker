@@ -34,7 +34,20 @@
 				<string>com.legacy.legacytracker</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.legacy.legacytracker.open</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.legacy.legacytracker.open</string>
+			</array>
+		</dict>
 	</array>
+	<!-- The web link foregrounds the app without pushing a Flutter route. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>

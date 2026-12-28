@@ -39,6 +39,14 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- This URL only opens the app. Flutter keeps its normal navigation state. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.legacy.legacytracker.open" android:host="app" />
+            </intent-filter>
         </activity>
 
         <!-- Launcher entry points. IconChannel.kt enables one and disables the

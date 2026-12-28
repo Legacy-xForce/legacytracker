@@ -44,6 +44,7 @@ import logout from '@material-symbols/svg-400/rounded/logout.svg?raw';
 import locationSearching from '@material-symbols/svg-400/rounded/location_searching.svg?raw';
 import map from '@material-symbols/svg-400/rounded/map.svg?raw';
 import menuBook from '@material-symbols/svg-400/rounded/menu_book.svg?raw';
+import mobile from '@material-symbols/svg-400/rounded/mobile.svg?raw';
 import myLocation from '@material-symbols/svg-400/rounded/my_location-fill.svg?raw';
 import nearMe from '@material-symbols/svg-400/rounded/near_me-fill.svg?raw';
 import openInNew from '@material-symbols/svg-400/rounded/open_in_new.svg?raw';
@@ -116,6 +117,7 @@ const raw = {
     logout,
     map,
     menuBook,
+    mobile,
     myLocation,
     nearMe,
     openInNew,
