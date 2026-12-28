@@ -4,6 +4,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var trackingChannel: TrackingChannel?
+  private var eventNavigationChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -22,6 +23,61 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LegacyTrackingChannel") {
       trackingChannel = TrackingChannel(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LegacyEventNavigation") {
+      let channel = FlutterMethodChannel(
+        name: "legacytracker/event_navigation", binaryMessenger: registrar.messenger()
+      )
+      channel.setMethodCallHandler { [weak self] call, result in
+        guard call.method == "chooseMapApp" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let links = call.arguments as? [String] ?? []
+        result(self?.chooseMapApp(links) ?? false)
+      }
+      eventNavigationChannel = channel
+    }
+  }
+
+  private func chooseMapApp(_ links: [String]) -> Bool {
+    let app = UIApplication.shared
+    let allowedApps = [
+      "maps": "Apple Maps",
+      "comgooglemaps": "Google Maps",
+      "waze": "Waze",
+      "om": "Organic Maps",
+    ]
+    let options = links.compactMap { link -> (name: String, url: URL)? in
+      guard let url = URL(string: link), let scheme = url.scheme,
+            let name = allowedApps[scheme], app.canOpenURL(url) else { return nil }
+      return (name, url)
+    }
+    guard !options.isEmpty,
+          var presenter = app.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .filter({ $0.activationState == .foregroundActive })
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.rootViewController else { return false }
+    while let presented = presenter.presentedViewController {
+      presenter = presented
+    }
+    guard !(presenter is UIAlertController) else { return false }
+
+    let picker = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+    for (name, url) in options {
+      picker.addAction(UIAlertAction(title: name, style: .default) { _ in
+        app.open(url, options: [:], completionHandler: nil)
+      })
+    }
+    picker.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    if let popover = picker.popoverPresentationController {
+      guard let view = presenter.viewIfLoaded else { return false }
+      popover.sourceView = view
+      popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+      popover.permittedArrowDirections = []
+    }
+    presenter.present(picker, animated: true)
+    return true
   }
 
   // Tracking commands from the server arrive as silent (content-available)

@@ -50,8 +50,8 @@ class MainActivity : FlutterActivity() {
         ).apply {
             setMethodCallHandler { call, result ->
                 if (call.method == "chooseMapApp") {
-                    val uri = (call.arguments as? String)?.let(Uri::parse)
-                    result.success(uri != null && uri.scheme == "geo" && chooseMapApp(uri))
+                    val links = (call.arguments as? List<*>)?.filterIsInstance<String>().orEmpty()
+                    result.success(chooseMapApp(links))
                 } else {
                     result.notImplemented()
                 }
@@ -59,11 +59,24 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun chooseMapApp(uri: Uri): Boolean {
-        val viewMap = Intent(Intent.ACTION_VIEW, uri)
-        if (viewMap.resolveActivity(packageManager) == null) return false
+    private fun chooseMapApp(links: List<String>): Boolean {
+        val targets = links.mapNotNull { link ->
+            val uri = Uri.parse(link)
+            val app = when {
+                uri.scheme == "google.navigation" -> "com.google.android.apps.maps"
+                uri.scheme == "https" && uri.host == "waze.com" && uri.path == "/ul" -> "com.waze"
+                uri.scheme == "om" -> "app.organicmaps"
+                else -> return@mapNotNull null
+            }
+            Intent(Intent.ACTION_VIEW, uri).setPackage(app)
+                .takeIf { it.resolveActivity(packageManager) != null }
+        }
+        val first = targets.firstOrNull() ?: return false
+        val chooser = Intent.createChooser(first, null).apply {
+            putExtra(Intent.EXTRA_ALTERNATE_INTENTS, targets.drop(1).toTypedArray())
+        }
         return try {
-            startActivity(Intent.createChooser(viewMap, null))
+            startActivity(chooser)
             true
         } catch (_: ActivityNotFoundException) {
             false
