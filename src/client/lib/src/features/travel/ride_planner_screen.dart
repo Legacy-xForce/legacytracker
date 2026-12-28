@@ -2141,7 +2141,9 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                 if (widget.candidates.length > 6)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: _SearchField(onChanged: _onQuery),
+                    child: _SearchField(
+                      onChanged: (value) => setState(() => _query = value),
+                    ),
                   ),
                 Flexible(
                   child: ListView(
@@ -2409,9 +2411,7 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
               if (widget.searchPlaces || widget.items.length > 8)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: _SearchField(
-                    onChanged: (value) => setState(() => _query = value),
-                  ),
+                  child: _SearchField(onChanged: _onQuery),
                 ),
               if (!widget.searchPlaces &&
                   widget.items.isEmpty &&

@@ -275,6 +275,24 @@ void main() {
       expect(find.text("Who's coming?"), findsOneWidget);
     });
 
+    testWidgets('typing a place starts a lookup in the place picker', (
+      tester,
+    ) async {
+      await pumpPlanner(tester);
+      await tapKey(tester, 'place-card');
+      final search = find.byKey(const Key('sheet-search'));
+      await tester.enterText(search, 'Via Roma');
+      await tester.pump();
+      expect(find.text('Searching…'), findsOneWidget);
+      expect(find.byKey(const Key('place-option-cabin')), findsNothing);
+
+      // Clearing the field cancels the lookup before the debounce expires.
+      await tester.enterText(search, '');
+      await tester.pumpAndSettle();
+      expect(find.text('Searching…'), findsNothing);
+      expect(find.byKey(const Key('place-option-cabin')), findsOneWidget);
+    });
+
     testWidgets('picking a place and a person asks for a plan', (tester) async {
       await pumpPlanner(tester);
       await choosePlaceAndAddBob(tester);
