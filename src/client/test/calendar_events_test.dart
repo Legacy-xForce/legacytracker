@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:legacytracker/src/core/formatters.dart';
 import 'package:legacytracker/src/data/models/calendar_event.dart';
 import 'package:legacytracker/src/data/network/calendar_service.dart';
@@ -344,6 +346,27 @@ void main() {
   });
 
   group('EventDetailsSheet', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const urlLauncher = MethodChannel('plugins.flutter.io/url_launcher');
+    const eventNavigation = MethodChannel('legacytracker/event_navigation');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    tearDown(() {
+      messenger.setMockMethodCallHandler(urlLauncher, null);
+      messenger.setMockMethodCallHandler(eventNavigation, null);
+    });
+
+    void mockMaps(List<Uri> opened, {Set<String> installed = const {}}) {
+      messenger.setMockMethodCallHandler(urlLauncher, (call) async {
+        final uri = Uri.parse(call.arguments['url'] as String);
+        if (call.method == 'canLaunch') return installed.contains(uri.scheme);
+        expect(call.method, 'launch');
+        opened.add(uri);
+        return true;
+      });
+    }
+
     Future<void> show(WidgetTester tester, CalendarEvent event) =>
         tester.pumpWidget(
           MaterialApp(home: Scaffold(body: EventDetailsSheet(event: event))),
@@ -369,6 +392,88 @@ void main() {
       expect(find.byType(TextButton), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('opens Waze at the resolved event coordinates', (tester) async {
+      final opened = <Uri>[];
+      mockMaps(opened);
+      await show(
+        tester,
+        CalendarEvent.tryParse(
+          eventJson(),
+        )!.withPoint(const LatLng(45.1, -9.2)),
+      );
+
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      expect(find.text('Google Maps'), findsOneWidget);
+      expect(find.text('Organic Maps'), findsNothing);
+      expect(find.text('Choose an installed map app'), findsNothing);
+      expect(opened, isEmpty);
+
+      await tester.tap(find.text('Waze'));
+      await tester.pumpAndSettle();
+      expect(opened.single.host, 'waze.com');
+      expect(opened.single.queryParameters, {
+        'll': '45.1,-9.2',
+        'navigate': 'yes',
+      });
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('passes an address to Waze or the Android map chooser', (
+      tester,
+    ) async {
+      const address = 'Caffè & bar, Milano';
+      final opened = <Uri>[];
+      mockMaps(opened, installed: {'geo', 'om'});
+      final choices = <Uri>[];
+      messenger.setMockMethodCallHandler(eventNavigation, (call) async {
+        expect(call.method, 'chooseMapApp');
+        choices.add(Uri.parse(call.arguments as String));
+        return true;
+      });
+      await show(tester, CalendarEvent.tryParse(eventJson(location: address))!);
+
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      expect(find.text('Organic Maps'), findsNothing);
+      await tester.tap(find.text('Waze'));
+      await tester.pumpAndSettle();
+      expect(opened.single.queryParameters, {'q': address, 'navigate': 'yes'});
+
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose an installed map app'));
+      await tester.pumpAndSettle();
+      expect(choices.single.scheme, 'geo');
+      expect(choices.single.queryParameters['q'], address);
+      await tester.pumpWidget(const SizedBox());
+    }, variant: const TargetPlatformVariant({TargetPlatform.android}));
+
+    testWidgets('offers Organic Maps when installed on iOS', (tester) async {
+      final opened = <Uri>[];
+      mockMaps(opened, installed: {'om'});
+      await show(
+        tester,
+        CalendarEvent.tryParse(
+          eventJson(),
+        )!.withPoint(const LatLng(45.1, -9.2)),
+      );
+
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      expect(find.text('Apple Maps'), findsOneWidget);
+      expect(find.text('Choose an installed map app'), findsNothing);
+      await tester.tap(find.text('Organic Maps'));
+      await tester.pumpAndSettle();
+      expect(
+        opened.single,
+        Uri.parse(
+          'om://v2/nav?origin=currentLocation&destination=45.1,-9.2&mode=drive',
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+    }, variant: const TargetPlatformVariant({TargetPlatform.iOS}));
 
     testWidgets('a running event says so', (tester) async {
       final event = CalendarEvent.tryParse(

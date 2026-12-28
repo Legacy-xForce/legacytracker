@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants.dart';
@@ -14,6 +15,10 @@ import '../../core/palette.dart';
 
 /// Fallback when the calendar gives an event no color.
 const eventFallbackColor = AppPalette.eventFallback;
+
+typedef _MapOption = ({String name, Uri uri});
+
+const _eventNavigation = MethodChannel('legacytracker/event_navigation');
 
 Future<void> showEventDetails(BuildContext context, CalendarEvent event) {
   return showModalBottomSheet<void>(
@@ -79,24 +84,99 @@ class _EventDetailsSheetState extends State<EventDetailsSheet> {
     }
   }
 
-  /// Opens the maps app with directions to the event: its resolved point when
-  /// there is one, otherwise the location text.
+  Future<_MapOption?> _availableMap(_MapOption option) async {
+    try {
+      return await canLaunchUrl(option.uri) ? option : null;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<void> _go() async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final event = widget.event;
     final point = event.point;
+    final coordinates = point == null
+        ? null
+        : '${point.latitude},${point.longitude}';
+    final destination = coordinates ?? event.location;
+    if (destination == null) return;
+
     final apple = defaultTargetPlatform == TargetPlatform.iOS;
-    final uri = point != null
-        ? directionsUri(point.latitude, point.longitude, apple: apple)
-        : directionsToUri(event.location!, apple: apple);
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final encoded = Uri.encodeComponent(destination);
+    final wazeParam = coordinates == null ? 'q' : 'll';
+    final installed = await Future.wait([
+      if (coordinates != null)
+        _availableMap((
+          name: 'Organic Maps',
+          uri: Uri.parse(
+            'om://v2/nav?origin=currentLocation&destination=$coordinates&mode=drive',
+          ),
+        )),
+      if (android)
+        _availableMap((
+          name: 'Choose an installed map app',
+          uri: Uri.parse('geo:0,0?q=$encoded'),
+        )),
+    ]);
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+
+    final options = [
+      if (apple)
+        (name: 'Apple Maps', uri: directionsToUri(destination, apple: true)),
+      (name: 'Google Maps', uri: directionsToUri(destination, apple: false)),
+      (
+        name: 'Waze',
+        uri: Uri.parse('https://waze.com/ul?$wazeParam=$encoded&navigate=yes'),
+      ),
+      ...installed.nonNulls,
+    ];
+    final selected = await showModalBottomSheet<_MapOption>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Open directions with',
+                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  ),
+                ),
+              ),
+              for (final option in options)
+                ListTile(
+                  title: Text(option.name),
+                  onTap: () => Navigator.pop(sheetContext, option),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+
     var opened = false;
     try {
-      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      final uri = selected.uri;
+      opened = uri.scheme == 'geo'
+          ? await _eventNavigation.invokeMethod<bool>('chooseMapApp', '$uri') ??
+                false
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
     } on Object {
       // Falls through to the message below.
     }
-    if (!opened) {
-      messenger?.showSnackBar(
+    if (!opened && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(content: Text('Could not open the maps app.')),
       );
     }
