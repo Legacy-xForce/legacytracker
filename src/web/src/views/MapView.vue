@@ -12,7 +12,8 @@ import UserAvatar from '../components/UserAvatar.vue';
 import ApiTokensDialog from '../components/account/ApiTokensDialog.vue';
 import LocationHistory from '../components/history/LocationHistory.vue';
 import RideLayer from '../components/travel/RideLayer.vue';
-import { calendarRideLink } from '../lib/calendar-ride';
+import { calendarRideLink, type CalendarRideLeg } from '../lib/calendar-ride';
+import type { CalendarEvent } from '../lib/events';
 import RidePlanner from '../components/travel/RidePlanner.vue';
 import TravelLeaderboard from '../components/travel/TravelLeaderboard.vue';
 import MapControlButton from '../components/map/MapControlButton.vue';
@@ -239,6 +240,15 @@ function showRide() {
     sheetExpanded.value = true;
 }
 
+/** Open the Calendar carpool for an event from its map popup. */
+function openEventRide(event: CalendarEvent, leg: CalendarRideLeg) {
+    if (route.query.event === event.id && route.query.leg === leg) {
+        showRide();
+        return;
+    }
+    void router.push({ name: 'map', query: { event: event.id, leg } });
+}
+
 // Whether history was opened from travel, so back returns to the board instead of the people list.
 const historyFromTravel = ref(false);
 
@@ -433,7 +443,11 @@ watch(replaying, (isReplaying) => {
                 :dimmed="rides.loading"
                 :people="rides.mapPeople"
             />
-            <EventsLayer v-if="events.available && events.enabled && !replaying" :events="events.events" />
+            <EventsLayer
+                v-if="events.available && events.enabled && !replaying"
+                :events="events.events"
+                @ride="openEventRide"
+            />
             <ReplayLayer
                 v-if="history.playing && history.userId"
                 :key="history.playing.session.startAt"

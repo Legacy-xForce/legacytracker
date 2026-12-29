@@ -181,6 +181,34 @@ describe('map overlays', () => {
         wrapper.unmount();
     });
 
+    it('closes the event popup and starts a Calendar ride from it', async () => {
+        const parsed = parseEvent({
+            id: 42,
+            title: 'Party',
+            startTime: '2030-01-01T10:00:00Z',
+            host: { id: 1, username: 'Ada' }
+        })!;
+        const placed = { ...parsed, point: [45, 9] as [number, number] };
+        const rides: Array<[string, string]> = [];
+        const wrapper = mountMap(() =>
+            h(EventsLayer, {
+                events: [placed],
+                now: Date.now(),
+                onRide: (event: { id: string }, leg: string) => rides.push([event.id, leg])
+            })
+        );
+        await wrapper.vm.$nextTick();
+
+        document.querySelector('.event-marker')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await wrapper.vm.$nextTick();
+        expect(document.querySelector('.mapboxgl-popup')?.textContent).toContain('Party');
+        document.querySelector<HTMLButtonElement>('[data-ride-leg="return"]')!.click();
+        await wrapper.vm.$nextTick();
+        expect(rides).toEqual([['42', 'return']]);
+        expect(document.querySelector('.mapboxgl-popup')).toBeNull();
+        wrapper.unmount();
+    });
+
     it('shows a replay with its controls and lets you scrub', async () => {
         const points: ReplayPoint[] = [0, 1, 2].map((i) => ({
             latitude: 45 + i * 0.001,

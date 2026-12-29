@@ -8,11 +8,17 @@ import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:legacytracker/src/core/formatters.dart';
 import 'package:legacytracker/src/data/models/calendar_event.dart';
+import 'package:legacytracker/src/data/models/user_model.dart';
 import 'package:legacytracker/src/data/network/calendar_service.dart';
+import 'package:legacytracker/src/data/network/checkpoint_service.dart';
 import 'package:legacytracker/src/data/network/event_geocoder.dart';
 import 'package:legacytracker/src/data/network/place_search_service.dart';
+import 'package:legacytracker/src/features/auth/auth_provider.dart';
 import 'package:legacytracker/src/features/calendar/calendar_events_provider.dart';
 import 'package:legacytracker/src/features/calendar/event_marker.dart';
+import 'package:legacytracker/src/features/checkpoints/checkpoints_provider.dart';
+import 'package:legacytracker/src/features/travel/calendar_ride_link_gate.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> eventJson({
@@ -42,6 +48,21 @@ Map<String, dynamic> participant(int id, String status) => {
   'profilePictureUrl': null,
   'status': status,
 };
+
+class _RideTestAuth extends ChangeNotifier implements AuthProvider {
+  @override
+  bool get isAuthenticated => true;
+  @override
+  UserProfile? get profile => UserProfile(id: '9', name: 'Host');
+  @override
+  String? get calendarAccessToken => null;
+  @override
+  String? get accessToken => 'tracker-access';
+  @override
+  Future<String> freshAccessToken() async => 'tracker-access';
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 PlaceSearchService nominatim(
   int Function() calls, {
@@ -376,8 +397,52 @@ void main() {
       expect(find.text('Open in Legacy Calendar'), findsOneWidget);
       // Both actions are filled buttons; the calendar one is the secondary (tonal) variant.
       expect(find.widgetWithText(FilledButton, 'Go'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Ride there'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Ride home'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Open in Legacy Calendar'), findsOneWidget);
       expect(find.byType(TextButton), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Ride buttons open the Calendar planner for each leg', (tester) async {
+      final auth = _RideTestAuth();
+      final checkpoints = CheckpointsProvider(
+        service: CheckpointService(baseUrl: 'https://tracker.test'),
+      );
+      addTearDown(() {
+        checkpoints.dispose();
+        auth.dispose();
+      });
+      final event = CalendarEvent.tryParse(eventJson(id: 42))!;
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<CheckpointsProvider>.value(value: checkpoints),
+          ],
+          child: MaterialApp(home: Scaffold(body: EventDetailsSheet(event: event))),
+        ),
+      );
+
+      await tester.tap(find.byKey(const Key('ride-there')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarRidePage), findsOneWidget);
+      expect(find.text('Plan ride there'), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(CalendarRidePage))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ride-home')));
+      await tester.pumpAndSettle();
+      expect(find.text('Plan ride home'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('hides the Ride buttons for an event without a Calendar id', (tester) async {
+      await show(tester, CalendarEvent.tryParse(eventJson(id: 0))!);
+      expect(find.byKey(const Key('ride-there')), findsNothing);
+      expect(find.byKey(const Key('ride-home')), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 

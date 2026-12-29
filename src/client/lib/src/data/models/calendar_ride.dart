@@ -10,6 +10,10 @@ class CalendarRideLink {
   RideDirection get direction =>
       leg == 'return' ? RideDirection.fromPlace : RideDirection.toPlace;
 
+  static final _eventIdPattern = RegExp(r'^[1-9][0-9]{0,15}$');
+
+  static bool validEventId(String event) => _eventIdPattern.hasMatch(event);
+
   static CalendarRideLink? parse(String? value) {
     final uri = Uri.tryParse(value ?? '');
     if (uri == null ||
@@ -21,7 +25,7 @@ class CalendarRideLink {
     final event = uri.queryParameters['event'];
     final leg = uri.queryParameters['leg'];
     if (event == null ||
-        !RegExp(r'^[1-9][0-9]{0,15}$').hasMatch(event) ||
+        !validEventId(event) ||
         (leg != 'outbound' && leg != 'return')) {
       return null;
     }

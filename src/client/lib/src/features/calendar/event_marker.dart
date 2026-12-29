@@ -8,7 +8,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants.dart';
 import '../../core/formatters.dart';
 import '../../data/models/calendar_event.dart';
+import '../../data/models/calendar_ride.dart';
 import '../tracking/widgets/user_avatar.dart';
+import '../travel/calendar_ride_link_gate.dart';
 import '../../core/tokens.dart';
 import '../../core/palette.dart';
 
@@ -79,6 +81,12 @@ class _EventDetailsSheetState extends State<EventDetailsSheet> {
         const SnackBar(content: Text('Could not open Legacy Calendar.')),
       );
     }
+  }
+
+  void _openRide(String leg) {
+    unawaited(
+      openCalendarRide(context, CalendarRideLink(widget.event.id, leg)),
+    );
   }
 
   Future<void> _go() async {
@@ -189,24 +197,42 @@ class _EventDetailsSheetState extends State<EventDetailsSheet> {
               ),
             ],
             const SizedBox(height: 12),
-            // Both buttons are full width (the theme's minimumSize), so they
-            // stack and the gap between them is the wrap's run spacing.
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (event.point != null || event.location != null)
-                  FilledButton.icon(
-                    onPressed: _go,
-                    icon: const Icon(Icons.directions_rounded, size: 18),
-                    label: const Text('Go'),
+            if (event.point != null || event.location != null) ...[
+              FilledButton.icon(
+                onPressed: _go,
+                icon: const Icon(Icons.directions_rounded, size: 18),
+                label: const Text('Go'),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (CalendarRideLink.validEventId(event.id)) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      key: const Key('ride-there'),
+                      onPressed: () => _openRide('outbound'),
+                      icon: const Icon(Icons.directions_car_rounded, size: 18),
+                      label: const Text('Ride there'),
+                    ),
                   ),
-                FilledButton.tonalIcon(
-                  onPressed: _openInCalendar,
-                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                  label: const Text('Open in Legacy Calendar'),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      key: const Key('ride-home'),
+                      onPressed: () => _openRide('return'),
+                      icon: const Icon(Icons.directions_car_rounded, size: 18),
+                      label: const Text('Ride home'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+            FilledButton.tonalIcon(
+              onPressed: _openInCalendar,
+              icon: const Icon(Icons.open_in_new_rounded, size: 18),
+              label: const Text('Open in Legacy Calendar'),
             ),
           ],
         ),

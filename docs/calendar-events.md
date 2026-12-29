@@ -2,7 +2,8 @@
 
 Upcoming Legacy Calendar events with a location that can be pinpointed are
 drawn on the tracker map. Tapping a pin shows the event's name, the time
-until it starts (or ends, once running) and who is coming.
+until it starts (or ends, once running) and who is coming. On the web the
+people list folds away and each attendee is shown as a pill.
 
 ## Who sees it
 
@@ -44,15 +45,24 @@ simply not shown.
   coordinates on the event in Legacy Calendar would avoid that and make
   placement reliable.
 
-## Link to the event
+## Actions in the details
 
-The details (sheet in the app, popup on the web) end with "Open in Legacy
-Calendar", which opens `{calendar web app}/event/{id}` in the browser (a new
-tab on the web). The base is the Legacy Calendar *web app*, not the API above:
-`https://legacy-calendar.pages.dev` by default. Change it in one place:
-`AppConstants.calendarWebUrl` in the app (debug builds:
-`--dart-define=CALENDAR_WEB_URL=...`) and `calendarWebUrl` in
-`src/web/src/config.ts` (`VITE_CALENDAR_WEB_URL`).
+The sheet in the app and the popup on the web offer the same actions:
+
+- **Go** opens directions in a navigation app. The phone uses its native app
+  picker (Google/Waze/Organic Maps, or Apple Maps/Waze/Google Maps on iOS);
+  the web opens Apple Maps on Apple devices and Google Maps elsewhere, using
+  the event's coordinates when it has them and the location text otherwise.
+- **Ride there** / **Ride home** open the group ride planner with the event's
+  Legacy Calendar carpool imported for the outbound or return leg. On the web
+  this is `/ride?event={id}&leg=outbound|return`; the phone uses the same
+  planner as the ride deep link, without needing to be signed in twice.
+- **Open in Legacy Calendar** opens `{calendar web app}/event/{id}` in the
+  browser (a new tab on the web). The base is the Legacy Calendar *web app*,
+  not the API above: `https://legacy-calendar.pages.dev` by default. Change
+  it in one place: `AppConstants.calendarWebUrl` in the app (debug builds:
+  `--dart-define=CALENDAR_WEB_URL=...`) and `calendarWebUrl` in
+  `src/web/src/config.ts` (`VITE_CALENDAR_WEB_URL`).
 
 ## Code
 

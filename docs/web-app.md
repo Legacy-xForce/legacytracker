@@ -102,8 +102,9 @@ reload its tiles.
 - **Events** from Legacy Calendar (yesterday to +60 days, refreshed every five
   minutes and when the tab returns). Locations are geocoded with Nominatim and
   every answer is cached in `localStorage`. An event shows until it ends (or
-  until midnight of its day without an end). The overlay, and its toggle, are
-  absent for accounts without calendar access.
+  until midnight of its day without an end). Its popup folds the attendee
+  pills and offers Go, Ride there/Ride home and Open in Legacy Calendar. The
+  overlay, and its toggle, are absent for accounts without calendar access.
 
 ## API tokens and docs
 

@@ -343,6 +343,14 @@ html[data-theme='catppuccin-latte'] {
     z-index: 1001;
 }
 
+/* Mapbox promotes markers and popups with will-change: transform. That keeps
+   them at a fixed raster scale, so profile pictures and popup text look soft
+   when a marker is scaled or the popup moves. Let the browser repaint them. */
+.mapboxgl-marker,
+.mapboxgl-popup {
+    will-change: auto;
+}
+
 .mapboxgl-popup-content {
     background: var(--color-surface-container-high);
     color: var(--color-on-surface);
@@ -384,10 +392,19 @@ html[data-theme='catppuccin-latte'] {
 
 .mapboxgl-popup-close-button {
     color: var(--color-on-surface-variant);
+    background-color: transparent;
     top: 6px;
     right: 6px;
     padding: 0 6px;
     font-size: 20px;
+}
+
+/* Mapbox's default hover is a white-ish #eee block, which washes the theme's
+   light close glyph out. Use a subtle themed tint instead. */
+.mapboxgl-popup-close-button:hover,
+.mapboxgl-popup-close-button:focus-visible {
+    color: var(--color-on-surface-variant);
+    background-color: color-mix(in srgb, var(--color-on-surface) 12%, transparent);
 }
 
 /* Marker boxes are larger than what they draw (beams, badges); only the drawn parts take clicks. */

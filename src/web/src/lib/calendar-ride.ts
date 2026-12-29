@@ -1,13 +1,21 @@
 import type { RidePlan } from './ride-plan';
 
+export type CalendarRideLeg = 'outbound' | 'return';
+
 export interface CalendarRideLink {
     event: string;
-    leg: 'outbound' | 'return';
+    leg: CalendarRideLeg;
+}
+
+const CALENDAR_EVENT_ID = /^[1-9][0-9]{0,15}$/;
+
+export function isCalendarEventId(value: string): boolean {
+    return CALENDAR_EVENT_ID.test(value);
 }
 
 export function calendarRideLink(query: Record<string, unknown>): CalendarRideLink | null {
     const { event, leg } = query;
-    return typeof event === 'string' && /^[1-9][0-9]{0,15}$/.test(event) && (leg === 'outbound' || leg === 'return')
+    return typeof event === 'string' && isCalendarEventId(event) && (leg === 'outbound' || leg === 'return')
         ? { event, leg }
         : null;
 }

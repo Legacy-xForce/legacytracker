@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PersonDetail from '../components/people/PersonDetail.vue';
-import { directionsUrl, prefersAppleMaps } from '../lib/navigation';
+import { directionsToUrl, directionsUrl, prefersAppleMaps } from '../lib/navigation';
 import type { Peer } from '../lib/peers';
 import { jsonResponse } from './helpers';
 
@@ -15,6 +15,15 @@ describe('directionsUrl', () => {
 
     it('opens Apple Maps directions on Apple devices', () => {
         expect(directionsUrl(45.1, -9.2, true)).toBe('https://maps.apple.com/?daddr=45.1,-9.2&dirflg=d');
+    });
+
+    it('opens directions to an address with the same maps choice', () => {
+        expect(directionsToUrl('Caffè & bar, Milano', false)).toBe(
+            'https://www.google.com/maps/dir/?api=1&destination=Caff%C3%A8%20%26%20bar%2C%20Milano&travelmode=driving'
+        );
+        expect(directionsToUrl('Caffè & bar, Milano', true)).toBe(
+            'https://maps.apple.com/?daddr=Caff%C3%A8%20%26%20bar%2C%20Milano&dirflg=d'
+        );
     });
 
     it('picks Apple Maps only for iPhone, iPad and Mac', () => {

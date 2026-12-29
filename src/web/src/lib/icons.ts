@@ -36,6 +36,7 @@ import history from '@material-symbols/svg-400/rounded/history.svg?raw';
 import home from '@material-symbols/svg-400/rounded/home.svg?raw';
 import homeFill from '@material-symbols/svg-400/rounded/home-fill.svg?raw';
 import key from '@material-symbols/svg-400/rounded/key-fill.svg?raw';
+import keyboardArrowDown from '@material-symbols/svg-400/rounded/keyboard_arrow_down.svg?raw';
 import layers from '@material-symbols/svg-400/rounded/layers.svg?raw';
 import lightMode from '@material-symbols/svg-400/rounded/light_mode.svg?raw';
 import locationOff from '@material-symbols/svg-400/rounded/location_off.svg?raw';
@@ -109,6 +110,7 @@ const raw = {
     home,
     homeFill,
     key,
+    keyboardArrowDown,
     layers,
     lightMode,
     locationOff,

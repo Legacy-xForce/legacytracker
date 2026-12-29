@@ -2,12 +2,14 @@
 import { Marker, Popup } from 'mapbox-gl';
 import { h, onBeforeUnmount, render, watch } from 'vue';
 import EventDetails from './map/EventDetails.vue';
+import type { CalendarRideLeg } from '../lib/calendar-ride';
 import { EVENT_FALLBACK_COLOR, type CalendarEvent } from '../lib/events';
 import { escapeHtml } from '../lib/format';
 import { icons } from '../lib/icons';
 import { useMap } from '../lib/mapContext';
 
 const props = defineProps<{ events: CalendarEvent[] }>();
+const emit = defineEmits<{ ride: [event: CalendarEvent, leg: CalendarRideLeg] }>();
 const map = useMap();
 // Below the people, so an event never hides someone's marker.
 const Z_INDEX = 1;
@@ -60,7 +62,18 @@ function openDetailsFor(event: CalendarEvent) {
     openEventId = event.id;
     openDetails = document.createElement('div');
     // Popups read the clock when opened.
-    render(h(EventDetails, { event, now: Date.now() }), openDetails);
+    render(
+        h(EventDetails, {
+            event,
+            now: Date.now(),
+            onRide: (leg: CalendarRideLeg) => {
+                const current = markers.get(event.id)?.event ?? event;
+                closeDetails();
+                emit('ride', current, leg);
+            }
+        }),
+        openDetails
+    );
     // Clear the pin (36px tall, centred on the point) rather than clipping its tip.
     popup = new Popup({ maxWidth: '320px', offset: 24, closeButton: true })
         .setLngLat([event.point[1], event.point[0]])

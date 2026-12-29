@@ -94,7 +94,7 @@ class _CalendarRideLinkGateState extends State<CalendarRideLinkGate> {
         navigator.removeRoute(previous);
       }
       final route = MaterialPageRoute<void>(
-        builder: (_) => _CalendarRidePage(
+        builder: (_) => CalendarRidePage(
           link: link,
           tracking: widget.tracking,
           createClient: widget.createClient,
@@ -120,8 +120,16 @@ class _CalendarRideLinkGateState extends State<CalendarRideLinkGate> {
   Widget build(BuildContext context) => widget.child;
 }
 
-class _CalendarRidePage extends StatefulWidget {
-  const _CalendarRidePage({
+/// Opens the Calendar carpool planner for [link], e.g. from an event's details.
+Future<void> openCalendarRide(BuildContext context, CalendarRideLink link) {
+  return Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => CalendarRidePage(link: link)));
+}
+
+class CalendarRidePage extends StatefulWidget {
+  const CalendarRidePage({
+    super.key,
     required this.link,
     this.tracking,
     this.createClient,
@@ -132,10 +140,10 @@ class _CalendarRidePage extends StatefulWidget {
   final http.Client Function()? createClient;
 
   @override
-  State<_CalendarRidePage> createState() => _CalendarRidePageState();
+  State<CalendarRidePage> createState() => _CalendarRidePageState();
 }
 
-class _CalendarRidePageState extends State<_CalendarRidePage> {
+class _CalendarRidePageState extends State<CalendarRidePage> {
   late final _calendar = CalendarService(
     baseUrl: AppConstants.calendarBaseUrl,
     httpClient: widget.createClient?.call(),
