@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
@@ -17,9 +18,14 @@ import 'ride_planner_screen.dart';
 
 /// Keeps the most recent ride link while the app restores or starts a session.
 class CalendarRideLinkGate extends StatefulWidget {
-  const CalendarRideLinkGate({super.key, required this.child});
+  const CalendarRideLinkGate({
+    super.key,
+    required this.child,
+    @visibleForTesting this.createClient,
+  });
 
   final Widget child;
+  final http.Client Function()? createClient;
 
   @override
   State<CalendarRideLinkGate> createState() => _CalendarRideLinkGateState();
@@ -85,7 +91,8 @@ class _CalendarRideLinkGateState extends State<CalendarRideLinkGate> {
         navigator.removeRoute(previous);
       }
       final route = MaterialPageRoute<void>(
-        builder: (_) => _CalendarRidePage(link: link),
+        builder: (_) =>
+            _CalendarRidePage(link: link, createClient: widget.createClient),
       );
       _route = route;
       unawaited(
@@ -108,17 +115,24 @@ class _CalendarRideLinkGateState extends State<CalendarRideLinkGate> {
 }
 
 class _CalendarRidePage extends StatefulWidget {
-  const _CalendarRidePage({required this.link});
+  const _CalendarRidePage({required this.link, this.createClient});
 
   final CalendarRideLink link;
+  final http.Client Function()? createClient;
 
   @override
   State<_CalendarRidePage> createState() => _CalendarRidePageState();
 }
 
 class _CalendarRidePageState extends State<_CalendarRidePage> {
-  final _calendar = CalendarService(baseUrl: AppConstants.calendarBaseUrl);
-  final _rides = RideService(baseUrl: AppConstants.backendBaseUrl);
+  late final _calendar = CalendarService(
+    baseUrl: AppConstants.calendarBaseUrl,
+    httpClient: widget.createClient?.call(),
+  );
+  late final _rides = RideService(
+    baseUrl: AppConstants.backendBaseUrl,
+    httpClient: widget.createClient?.call(),
+  );
   RidePlannerController? _controller;
   MapboxTokenService? _mapTokens;
   String? _error;
@@ -157,6 +171,7 @@ class _CalendarRidePageState extends State<_CalendarRidePage> {
       _mapTokens = MapboxTokenService(
         baseUrl: AppConstants.backendBaseUrl,
         getAccessToken: () => auth.accessToken,
+        httpClient: widget.createClient?.call(),
       );
       setState(() => _controller = controller);
     } catch (error) {
