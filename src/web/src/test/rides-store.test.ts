@@ -119,6 +119,37 @@ describe('squad and trip', () => {
         expect((optimizeBodies.at(-1)?.trip as { place: unknown }).place).toEqual({ checkpoint_id: 'cabin' });
     });
 
+    it('prefills the outbound trip from home, then waits for a guest pickup', async () => {
+        const rides = useRidesStore();
+        rides.beginCalendar(
+            { event: '2', leg: 'outbound' },
+            {
+                title: 'Dinner',
+                address: 'Venue',
+                point: { latitude: 43.1, longitude: 10.2 },
+                participants: [
+                    { id: 1, authId: ME, name: 'Ada', role: 'driver', passengerSeats: 3, driverId: null },
+                    { id: -2, authId: null, name: 'Guest', role: 'passenger', passengerSeats: 0, driverId: 1 }
+                ]
+            },
+            new Map([[ME, 'home1']])
+        );
+        await settle();
+        expect(rides.blockers[0]?.message).toContain('Guest');
+        expect(optimizeBodies).toHaveLength(0);
+        rides.setOrigin('calendar:-2', { source: 'checkpoint', checkpoint_id: 'home1' });
+        await settle();
+        expect(optimizeBodies.at(-1)?.participants).toEqual([
+            { user_id: ME, role: 'driver', passenger_seats: 3, origin: { source: 'home' } },
+            {
+                user_id: 'calendar:-2',
+                manual_name: 'Guest',
+                role: 'passenger',
+                origin: { source: 'checkpoint', checkpoint_id: 'home1' }
+            }
+        ]);
+    });
+
     it('starts with you as the only driver', async () => {
         const rides = await ready();
         expect(rides.members).toHaveLength(1);

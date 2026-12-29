@@ -1,10 +1,17 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { calendarRideLink } from '../lib/calendar-ride';
 import { useSessionStore } from '../stores/session';
 
 export const router = createRouter({
     history: createWebHistory(),
     routes: [
         { path: '/', name: 'map', component: () => import('../views/MapView.vue') },
+        {
+            path: '/ride',
+            name: 'ride-link',
+            component: () => import('../views/RideLinkView.vue'),
+            meta: { public: true }
+        },
         { path: '/login', name: 'login', component: () => import('../views/LoginView.vue') },
         // Legacy Auth sends the browser back here with the authorization code (see api/oidc.ts).
         {
@@ -22,6 +29,8 @@ export const router = createRouter({
 router.beforeEach((to) => {
     if (to.meta.public) return true;
     const session = useSessionStore();
-    if (!session.isAuthenticated) return to.name === 'login' ? true : { name: 'login' };
-    return to.name === 'login' ? { name: 'map' } : true;
+    const link = calendarRideLink(to.query);
+    const query = link ? { ...link } : undefined;
+    if (!session.isAuthenticated) return to.name === 'login' ? true : { name: 'login', query };
+    return to.name === 'login' ? { name: 'map', query } : true;
 });

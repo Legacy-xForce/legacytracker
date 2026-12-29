@@ -31,6 +31,7 @@ import 'src/features/tracking/sharing_provider.dart';
 import 'src/features/tracking/tracking_controller.dart';
 import 'src/features/tracking/tracking_screen.dart';
 import 'src/features/updates/app_updater.dart';
+import 'src/features/travel/calendar_ride_link_gate.dart';
 import 'src/features/updates/auto_update_setup_gate.dart';
 import 'src/features/updates/update_channel.dart';
 import 'src/features/updates/update_required_gate.dart';
@@ -203,7 +204,7 @@ class App extends StatelessWidget {
       builder: (context, child) =>
           ConnectionBannerOverlay(child: child ?? const SizedBox.shrink()),
       // Blocks builds the server no longer supports, signed in or not.
-      home: UpdateRequiredGate(child: _home(auth)),
+      home: UpdateRequiredGate(child: CalendarRideLinkGate(child: _home(auth))),
     );
   }
 

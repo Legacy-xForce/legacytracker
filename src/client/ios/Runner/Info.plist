@@ -45,7 +45,7 @@
 			</array>
 		</dict>
 	</array>
-	<!-- The web link foregrounds the app without pushing a Flutter route. -->
+	<!-- Ride URLs are handled by SceneDelegate. -->
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
 	<key>CFBundleVersion</key>

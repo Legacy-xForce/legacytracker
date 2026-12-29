@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:legacytracker/src/data/models/checkpoint.dart';
+import 'package:legacytracker/src/data/models/calendar_ride.dart';
 import 'package:legacytracker/src/data/models/ride_plan.dart';
 import 'package:legacytracker/src/data/models/user_model.dart';
 import 'package:legacytracker/src/data/network/api_client.dart';
@@ -105,6 +106,52 @@ void main() {
     me = UserProfile(id: 'me', name: 'Me');
     bob = UserProfile(id: 'bob', name: 'Bob', homeCheckpointId: 'flat');
     cy = UserProfile(id: 'cy', name: 'Cy');
+  });
+
+  test('loads the return leg and waits for a guest drop-off', () async {
+    final link = CalendarRideLink.parse(
+      'com.legacy.legacytracker.open://app/ride?event=42&leg=return',
+    )!;
+    final draft = CalendarRideDraft.fromJson({
+      'title': 'Dinner',
+      'address': 'The venue',
+      'point': {'latitude': 43.5, 'longitude': 11},
+      'participants': [
+        {
+          'id': 1,
+          'authId': 'me',
+          'name': 'Me',
+          'role': 'driver',
+          'passengerSeats': 2,
+          'driverId': null,
+        },
+        {
+          'id': -2,
+          'authId': null,
+          'name': 'Guest',
+          'role': 'passenger',
+          'passengerSeats': 0,
+          'driverId': 1,
+        },
+      ],
+    });
+    final controller = make()..importCalendar(link, draft, {'me': 'yours'});
+    addTearDown(controller.dispose);
+    expect(controller.direction, RideDirection.fromPlace);
+    expect(controller.issueFor('calendar:-2')?.fixOrigin, false);
+    expect(rides.requests, isEmpty);
+    controller.setDestination(
+      'calendar:-2',
+      const RideLocation.checkpoint('flat'),
+    );
+    await Future<void>.delayed(Duration.zero);
+    var request = rides.requests.single;
+    expect(request.participants.last.manualName, 'Guest');
+    expect(request.participants.last.preferredDriverId, isNull);
+    controller.setDriverRequired('me', false);
+    await Future<void>.delayed(Duration.zero);
+    request = rides.requests.last;
+    expect(request.participants.first.driverRequired, false);
   });
 
   group('the squad', () {

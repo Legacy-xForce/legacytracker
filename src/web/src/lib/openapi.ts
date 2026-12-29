@@ -1684,12 +1684,18 @@ export const openApiDocument = {
                     participants: {
                         type: 'array',
                         minItems: 1,
-                        maxItems: 15,
-                        description: 'At most 15 people and 6 drivers, at least one driver, each user once.',
+                        maxItems: 25,
+                        description: 'At most 25 people and 6 drivers, at least one driver, each user once.',
                         items: {
                             type: 'object',
                             required: ['user_id', 'role'],
                             properties: {
+                                manual_name: {
+                                    type: 'string',
+                                    maxLength: 80,
+                                    description:
+                                        'Name of a plan-local Calendar participant. Requires a calendar-prefixed user id and a custom location or checkpoint on the home side.'
+                                },
                                 user_id: { type: 'string' },
                                 role: { type: 'string', enum: ['driver', 'passenger'] },
                                 passenger_seats: {

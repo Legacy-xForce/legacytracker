@@ -122,6 +122,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           return choice.label ?? 'A pin';
       }
     }
+    if (_c.calendarRide && origin == _going) {
+      return member.manualName == null ? 'Home' : 'Choose a location';
+    }
     if (origin) return _going ? 'Live location' : _placeName;
     return _going ? _placeName : 'Home';
   }
@@ -142,6 +145,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             : 'Where does the ride start?',
         items: _c.checkpoints,
         searchPlaces: true,
+        initialQuery: _c.venueQuery ?? '',
         searchText: (checkpoint) => checkpoint.name,
         empty: 'Search for a place or address.',
         itemBuilder: (context, checkpoint) {
@@ -232,18 +236,29 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           title: origin
               ? 'Pick up ${_c.objectOf(member.id)} from'
               : 'Drop ${_c.objectOf(member.id)} at',
+          searchPlaces: _c.calendarRide,
+          searchResult: (result) => RideLocation.custom(
+            latitude: result.point.latitude,
+            longitude: result.point.longitude,
+            label: result.label.substring(0, result.label.length.clamp(0, 80)),
+          ),
           header: [
-            option(
-              key: 'location-option-default',
-              icon: Icons.auto_awesome_rounded,
-              title: 'Automatic',
-              subtitle: origin
-                  ? (_going ? 'Their live location' : 'Where the ride starts')
-                  : (_going ? 'Where the ride ends' : 'Their home'),
-              selected: current == null,
-              value: noChoice,
-            ),
-            if (origin && _going)
+            if (member.manualName == null)
+              option(
+                key: 'location-option-default',
+                icon: Icons.auto_awesome_rounded,
+                title: 'Automatic',
+                subtitle: origin
+                    ? (_going
+                          ? (_c.calendarRide
+                                ? 'Their home'
+                                : 'Their live location')
+                          : 'Where the ride starts')
+                    : (_going ? 'Where the ride ends' : 'Their home'),
+                selected: current == null,
+                value: noChoice,
+              ),
+            if (origin && _going && !_c.calendarRide)
               option(
                 key: 'location-option-live',
                 icon: Icons.my_location_rounded,
@@ -253,23 +268,27 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 selected: current?.kind == RideLocationKind.live,
                 value: const RideLocation.live(),
               ),
-            option(
-              key: 'location-option-home',
-              icon: Icons.home_rounded,
-              title: 'Home',
-              subtitle: home == null ? 'No home checkpoint chosen' : home.name,
-              enabled: home != null,
-              selected: current?.kind == RideLocationKind.home,
-              value: const RideLocation.home(),
-            ),
-            option(
-              key: 'location-option-place',
-              icon: Icons.flag_rounded,
-              title: _placeName,
-              subtitle: "The trip's place",
-              selected: current?.kind == RideLocationKind.place,
-              value: const RideLocation.place(),
-            ),
+            if (member.manualName == null)
+              option(
+                key: 'location-option-home',
+                icon: Icons.home_rounded,
+                title: 'Home',
+                subtitle: home == null
+                    ? 'No home checkpoint chosen'
+                    : home.name,
+                enabled: home != null,
+                selected: current?.kind == RideLocationKind.home,
+                value: const RideLocation.home(),
+              ),
+            if (!_c.calendarRide)
+              option(
+                key: 'location-option-place',
+                icon: Icons.flag_rounded,
+                title: _placeName,
+                subtitle: "The trip's place",
+                selected: current?.kind == RideLocationKind.place,
+                value: const RideLocation.place(),
+              ),
           ],
           sectionTitle: 'Checkpoints',
           items: _c.checkpoints,
@@ -331,8 +350,16 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             onRole: (driver) => _c.setDriver(member.id, driver),
             onSeats: (seats) => _c.setSeats(member.id, seats),
             onCar: (driverId) => _c.pinCar(member.id, driverId),
-            onPickFrom: () => _pickLocation(current.first, origin: true),
-            onPickTo: () => _pickLocation(current.first, origin: false),
+            onPickFrom: !_c.calendarRide || _going
+                ? () => _pickLocation(current.first, origin: true)
+                : null,
+            onPickTo: !_c.calendarRide || !_going
+                ? () => _pickLocation(current.first, origin: false)
+                : null,
+            onDriverRequired:
+                _c.calendarRide && !_going && current.first.isDriver
+                ? (required) => _c.setDriverRequired(member.id, required)
+                : null,
             onRemove: () {
               Navigator.of(sheetContext).pop();
               _c.removeMember(member.id);
@@ -540,24 +567,27 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Segmented(
-          options: const [
-            _Segment(
-              key: Key('direction-to'),
-              icon: Icons.near_me_rounded,
-              label: 'Going there',
+        if (_c.calendarRide)
+          Text(_c.eventTitle!, style: theme.textTheme.titleLarge)
+        else
+          _Segmented(
+            options: const [
+              _Segment(
+                key: Key('direction-to'),
+                icon: Icons.near_me_rounded,
+                label: 'Going there',
+              ),
+              _Segment(
+                key: Key('direction-from'),
+                icon: Icons.home_rounded,
+                label: 'Heading home',
+              ),
+            ],
+            selected: _going ? 0 : 1,
+            onSelected: (index) => _c.setDirection(
+              index == 0 ? RideDirection.toPlace : RideDirection.fromPlace,
             ),
-            _Segment(
-              key: Key('direction-from'),
-              icon: Icons.home_rounded,
-              label: 'Heading home',
-            ),
-          ],
-          selected: _going ? 0 : 1,
-          onSelected: (index) => _c.setDirection(
-            index == 0 ? RideDirection.toPlace : RideDirection.fromPlace,
           ),
-        ),
         const SizedBox(height: 12),
         Material(
           color: scheme.surfaceContainerHigh,
@@ -605,7 +635,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                             ),
                             Text(
                               _going
-                                  ? 'Everyone is picked up where they are'
+                                  ? (_c.calendarRide
+                                        ? 'Pickup defaults to home'
+                                        : 'Everyone is picked up where they are')
                                   : 'Everyone is dropped at their own home',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -686,6 +718,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
+    if (_c.aboveLimits) {
+      return [_Banner(icon: Icons.group_outlined, text: _c.missing!)];
+    }
     if (_c.missing != null) {
       final nobodyDrives = _c.members.length >= 2 && _c.drivers.isEmpty;
       return [
@@ -865,6 +900,26 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 ),
               ),
             ],
+            if (_c.assignmentChanges case final changes?) ...[
+              Text('Changes from Calendar', style: theme.textTheme.titleSmall),
+              if (changes.isEmpty) const Text('No assignment changes'),
+              for (final change in changes)
+                Semantics(
+                  label: "${change.added ? 'Added' : 'Removed'} ${change.text}",
+                  excludeSemantics: true,
+                  child: Text(
+                    "${change.added ? '+' : '−'} ${change.text}",
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: change.added
+                          ? (theme.brightness == Brightness.dark
+                                ? Colors.greenAccent.shade100
+                                : Colors.green.shade900)
+                          : scheme.error,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+            ],
             for (var i = 0; i < plan.cars.length; i++) ...[
               _CarCard(
                 car: plan.cars[i],
@@ -969,7 +1024,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             ),
             FilledButton.tonalIcon(
               key: const Key('add-person'),
-              onPressed: _showAddSheet,
+              onPressed: _c.members.length >= kMaxRidePeople
+                  ? null
+                  : _showAddSheet,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 40),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1869,6 +1926,7 @@ class _PersonSheet extends StatelessWidget {
     required this.onPickFrom,
     required this.onPickTo,
     required this.onRemove,
+    this.onDriverRequired,
   });
 
   final RideMember member;
@@ -1881,8 +1939,9 @@ class _PersonSheet extends StatelessWidget {
   final ValueChanged<bool> onRole;
   final ValueChanged<int> onSeats;
   final ValueChanged<String?> onCar;
-  final VoidCallback onPickFrom;
-  final VoidCallback onPickTo;
+  final VoidCallback? onPickFrom;
+  final VoidCallback? onPickTo;
+  final ValueChanged<bool>? onDriverRequired;
   final VoidCallback onRemove;
 
   @override
@@ -2025,6 +2084,12 @@ class _PersonSheet extends StatelessWidget {
                 ],
               ),
             ],
+            if (onDriverRequired != null)
+              SwitchListTile(
+                title: const Text('Keep this car on the return trip'),
+                value: member.driverRequired != false,
+                onChanged: onDriverRequired,
+              ),
             label('Route'),
             Material(
               color: scheme.surfaceContainerHigh,
@@ -2032,21 +2097,28 @@ class _PersonSheet extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
-                  place(
-                    'from-selector-$id',
-                    Icons.trip_origin_rounded,
-                    member.isDriver ? 'Starts from' : 'Picked up from',
-                    from,
-                    onPickFrom,
-                  ),
-                  Divider(height: 1, indent: 64, color: scheme.outlineVariant),
-                  place(
-                    'to-selector-$id',
-                    Icons.flag_outlined,
-                    member.isDriver ? 'Ends at' : 'Dropped at',
-                    to,
-                    onPickTo,
-                  ),
+                  if (onPickFrom != null)
+                    place(
+                      'from-selector-$id',
+                      Icons.trip_origin_rounded,
+                      member.isDriver ? 'Starts from' : 'Picked up from',
+                      from,
+                      onPickFrom!,
+                    ),
+                  if (onPickFrom != null && onPickTo != null)
+                    Divider(
+                      height: 1,
+                      indent: 64,
+                      color: scheme.outlineVariant,
+                    ),
+                  if (onPickTo != null)
+                    place(
+                      'to-selector-$id',
+                      Icons.flag_outlined,
+                      member.isDriver ? 'Ends at' : 'Dropped at',
+                      to,
+                      onPickTo!,
+                    ),
                 ],
               ),
             ),
@@ -2274,14 +2346,17 @@ class _CandidateTile extends StatelessWidget {
 }
 
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.onChanged});
+  const _SearchField({required this.onChanged, this.initialValue = ''});
+
+  final String initialValue;
 
   final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return TextField(
+    return TextFormField(
+      initialValue: initialValue,
       key: const Key('sheet-search'),
       onChanged: onChanged,
       textInputAction: TextInputAction.search,
@@ -2313,6 +2388,8 @@ class _SearchSheet<T> extends StatefulWidget {
     this.sectionTitle,
     this.empty,
     this.searchPlaces = false,
+    this.initialQuery = '',
+    this.searchResult,
   });
 
   final String title;
@@ -2323,6 +2400,8 @@ class _SearchSheet<T> extends StatefulWidget {
   final String? sectionTitle;
   final String? empty;
   final bool searchPlaces;
+  final String initialQuery;
+  final Object Function(PlaceResult)? searchResult;
 
   @override
   State<_SearchSheet<T>> createState() => _SearchSheetState<T>();
@@ -2336,6 +2415,12 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
   List<PlaceResult> _results = const [];
   bool _searching = false;
   bool _searchError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialQuery.isNotEmpty) _onQuery(widget.initialQuery);
+  }
 
   @override
   void dispose() {
@@ -2411,7 +2496,10 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
               if (widget.searchPlaces || widget.items.length > 8)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: _SearchField(onChanged: _onQuery),
+                  child: _SearchField(
+                    onChanged: _onQuery,
+                    initialValue: widget.initialQuery,
+                  ),
                 ),
               if (!widget.searchPlaces &&
                   widget.items.isEmpty &&
@@ -2452,14 +2540,15 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
                             leading: const Icon(Icons.place_outlined),
                             title: Text(place.label),
                             onTap: () => Navigator.of(context).pop(
-                              Checkpoint(
-                                id: '',
-                                name: place.label,
-                                latitude: place.point.latitude,
-                                longitude: place.point.longitude,
-                                radiusM: 10,
-                                canEdit: false,
-                              ),
+                              widget.searchResult?.call(place) ??
+                                  Checkpoint(
+                                    id: '',
+                                    name: place.label,
+                                    latitude: place.point.latitude,
+                                    longitude: place.point.longitude,
+                                    radiusM: 10,
+                                    canEdit: false,
+                                  ),
                             ),
                           ),
                       if (shown.isEmpty &&

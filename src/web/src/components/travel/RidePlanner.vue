@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import UserAvatar from '../UserAvatar.vue';
 import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
@@ -19,6 +19,9 @@ import {
 } from '../../lib/ride-plan';
 import { searchPlaces, type PlaceResult } from '../../lib/places';
 import { showToast } from '../../lib/toast';
+import { fetchRideDraft, fetchRideProfiles } from '../../api/calendar';
+import type { CalendarRideLink } from '../../lib/calendar-ride';
+import RideLocationSearch from './RideLocationSearch.vue';
 import { useCheckpointsStore } from '../../stores/checkpoints';
 import { MAX_PASSENGER_SEATS, MAX_PEOPLE, useRidesStore, type RideMember } from '../../stores/rides';
 
@@ -36,7 +39,36 @@ const MODES: { id: RideMode; label: string }[] = [
 const FIELD =
     'bg-surface-container-high text-on-surface type-body-md focus-visible:outline-primary h-11 w-full rounded-lg px-3 outline-offset-2';
 
-onMounted(() => rides.begin());
+const props = defineProps<{ calendarLink?: CalendarRideLink | null }>();
+const importing = ref(false);
+const importError = ref('');
+let importSequence = 0;
+async function loadDraft() {
+    const sequence = ++importSequence;
+    importError.value = '';
+    const link = props.calendarLink;
+    if (!link) {
+        importing.value = false;
+        rides.begin();
+        return;
+    }
+    rides.reset();
+    query.value = '';
+    importing.value = true;
+    try {
+        const draft = await fetchRideDraft(link);
+        const ids = draft.participants.flatMap((person) => (person.authId ? [person.authId] : []));
+        const profiles = await fetchRideProfiles(ids);
+        if (sequence !== importSequence) return;
+        rides.beginCalendar(link, draft, profiles);
+        query.value = draft.point ? '' : (draft.address ?? '');
+    } catch (error) {
+        if (sequence !== importSequence) return;
+        importError.value = error instanceof Error ? error.message : 'Could not load the event ride.';
+    } finally {
+        if (sequence === importSequence) importing.value = false;
+    }
+}
 const query = ref('');
 const searchResults = ref<PlaceResult[]>([]);
 const searchError = ref(false);
@@ -62,7 +94,15 @@ watch(query, (value) => {
         }
     }, 500);
 });
+watch(() => props.calendarLink, loadDraft, { immediate: true });
+
+function changeHomeSide(member: RideMember, location: RideLocation | null) {
+    if (rides.direction === 'to_place') rides.setOrigin(member.id, location);
+    else rides.setDestination(member.id, location);
+}
+
 onBeforeUnmount(() => {
+    importSequence++;
     searchSequence++;
     clearTimeout(searchTimer);
     rides.reset();
@@ -95,6 +135,10 @@ function onDepart(event: Event) {
 }
 
 // Native selects carry strings: '' is "the default", `cp:<id>` a saved place.
+function customLabel(location: RideLocation | null) {
+    return location?.source === 'custom' ? location.label : undefined;
+}
+
 function locationValue(location: RideLocation | null): string {
     if (!location) return '';
     return location.source === 'checkpoint' ? `cp:${location.checkpoint_id}` : location.source;
@@ -153,12 +197,19 @@ function carSummary(car: RideCar): string {
 </script>
 
 <template>
-    <div class="space-y-5 px-4 pt-1 pb-8" data-ride-planner>
+    <div v-if="importing || importError" class="space-y-4 p-4" aria-live="polite">
+        <p>{{ importing ? 'Loading the Calendar carpool…' : importError }}</p>
+        <button v-if="importError" type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
+    </div>
+    <div v-else class="space-y-5 px-4 pt-1 pb-8" data-ride-planner>
+        <h3 v-if="rides.calendar" class="type-title-md font-bold">{{ rides.calendar.title }}</h3>
         <!-- The trip: which way, and the place. -->
         <section class="space-y-3" aria-label="Trip">
             <div class="bg-surface-container flex rounded-full p-1" role="group" aria-label="Direction">
                 <button
-                    v-for="option in DIRECTIONS"
+                    v-for="option in rides.calendar
+                        ? DIRECTIONS.filter((entry) => entry.id === rides.direction)
+                        : DIRECTIONS"
                     :key="option.id"
                     class="type-label-lg min-h-11 flex-1 rounded-full py-2 font-semibold transition-colors"
                     :class="
@@ -294,7 +345,7 @@ function carSummary(car: RideCar): string {
                             </button>
                         </div>
                         <IconButton
-                            v-if="member.id !== rides.selfId"
+                            v-if="rides.calendar || member.id !== rides.selfId"
                             icon="close"
                             :label="`Remove ${nameFor(member)}`"
                             :icon-size="20"
@@ -343,7 +394,56 @@ function carSummary(car: RideCar): string {
                         </select>
                     </label>
 
-                    <div class="grid grid-cols-2 gap-2">
+                    <label
+                        v-if="rides.calendar && member.isDriver && rides.direction === 'from_place'"
+                        class="type-label-sm flex items-center gap-2"
+                    >
+                        <input
+                            type="checkbox"
+                            :checked="member.driverRequired !== false"
+                            @change="rides.setDriverRequired(member.id, ($event.target as HTMLInputElement).checked)"
+                        />
+                        Keep this car on the return trip
+                    </label>
+                    <div v-if="rides.calendar">
+                        <label class="block">
+                            <span class="type-label-sm text-on-surface-variant block">
+                                {{ rides.direction === 'to_place' ? 'Pickup' : 'Drop-off' }}
+                            </span>
+                            <select
+                                :class="FIELD"
+                                :aria-label="`Pickup or drop-off for ${nameFor(member)}`"
+                                :value="
+                                    locationValue(rides.direction === 'to_place' ? member.origin : member.destination)
+                                "
+                                @change="
+                                    changeHomeSide(member, parseLocation(($event.target as HTMLSelectElement).value))
+                                "
+                            >
+                                <option value="">{{ member.manualName ? 'Choose a location' : 'Home' }}</option>
+                                <option disabled value="custom">
+                                    {{
+                                        customLabel(
+                                            rides.direction === 'to_place' ? member.origin : member.destination
+                                        ) || 'Custom location'
+                                    }}
+                                </option>
+                                <option v-for="place in places" :key="place.id" :value="`cp:${place.id}`">
+                                    {{ place.name }}
+                                </option>
+                            </select>
+                        </label>
+                        <RideLocationSearch
+                            @pick="
+                                changeHomeSide(member, {
+                                    source: 'custom',
+                                    ...$event,
+                                    label: $event.label.slice(0, 80)
+                                })
+                            "
+                        />
+                    </div>
+                    <div v-else class="grid grid-cols-2 gap-2">
                         <label class="block">
                             <span class="type-label-sm text-on-surface-variant block">From</span>
                             <select
@@ -452,6 +552,29 @@ function carSummary(car: RideCar): string {
                         </span>
                     </div>
 
+                    <section
+                        v-if="rides.changes"
+                        class="bg-surface-container mb-3 space-y-2 rounded-xl p-3"
+                        aria-label="Changes from Calendar"
+                    >
+                        <h3 class="type-title-sm font-bold">Changes from Calendar</h3>
+                        <p v-if="!rides.changes.length" class="type-body-sm">No assignment changes</p>
+                        <ul v-else class="type-body-sm space-y-1">
+                            <li
+                                v-for="(change, index) in rides.changes"
+                                :key="index"
+                                :class="
+                                    change.action === 'add'
+                                        ? 'text-green-700 dark:text-green-300'
+                                        : 'text-red-700 dark:text-red-300'
+                                "
+                            >
+                                <span aria-hidden="true">{{ change.action === 'add' ? '+' : '−' }}</span>
+                                <span class="sr-only">{{ change.action === 'add' ? 'Added' : 'Removed' }} </span>
+                                {{ change.text }}
+                            </li>
+                        </ul>
+                    </section>
                     <ul v-if="rides.plan.warnings.length" class="mb-3 space-y-2" data-warnings>
                         <li
                             v-for="(warning, index) in rides.plan.warnings"

@@ -163,3 +163,34 @@ class RideService {
     );
   }
 }
+
+/// Checks Calendar identities without waiting for the live map roster.
+extension CalendarRideProfiles on RideService {
+  Future<Map<String, String?>> rideProfiles(
+    String token,
+    List<String> ids,
+  ) async {
+    final profiles = <String, String?>{};
+    for (var start = 0; start < ids.length; start += 25) {
+      final response = await _api.send(
+        () => _api.httpClient.get(
+          _api.uri(
+            '/api/v1/rides/profiles',
+            queryParameters: {'ids': ids.skip(start).take(25).join(',')},
+          ),
+          headers: _api.headers(token),
+        ),
+      );
+      if (response.statusCode != 200) {
+        throw ApiException(
+          'Could not check the Tracker profiles for this event.',
+        );
+      }
+      for (final profile in ApiClient.jsonValue(response) as List) {
+        profiles[profile['id'] as String] =
+            profile['home_checkpoint_id'] as String?;
+      }
+    }
+    return profiles;
+  }
+}

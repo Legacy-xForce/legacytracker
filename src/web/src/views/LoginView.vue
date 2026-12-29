@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { calendarRideLink } from '../lib/calendar-ride';
 import { AuthError } from '../api/auth';
 import AppSwitcher from '../components/AppSwitcher.vue';
 import BrandMark from '../components/BrandMark.vue';
@@ -8,6 +10,8 @@ import Spinner from '../components/ui/Spinner.vue';
 import { useSessionStore } from '../stores/session';
 
 const session = useSessionStore();
+const route = useRoute();
+const router = useRouter();
 const busy = ref(false);
 // Why the last sign-in or session ended (e.g. an account without tracker access), or why this one can't start.
 const error = ref<string | null>(session.signInError);
@@ -18,7 +22,8 @@ async function signIn() {
     busy.value = true;
     error.value = null;
     try {
-        await session.signIn();
+        const link = calendarRideLink(route.query);
+        await session.signIn(link ? router.resolve({ name: 'map', query: { ...link } }).fullPath : '/');
     } catch (e) {
         error.value = e instanceof AuthError ? e.message : 'Sign-in failed. Please try again.';
         busy.value = false;

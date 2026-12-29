@@ -99,7 +99,7 @@ Model:
 - A car's duration includes a per-stop dwell (default 60 s, tunable).
 - The detour for a stop is `cost(d, S) − cost(d, S∖{p})`.
 
-Algorithm (exact for 2–15 people, 1–4 cars):
+Algorithm (up to 25 people and six drivers, exact when the search finishes within its budget):
 
 1. **Per-car cost `cost(d, S)`:** DP over each passenger's status (waiting, onboard, delivered), so 3^k states times the last node. Memoised per `(driver, passenger bitmask)` and computed lazily. For k ≤ 6 it is about 10^5 operations.
 2. **Outer branch-and-bound:** assign passengers one at a time to cars. Order pinned passengers first, then the hardest (farthest) ones. Prune on capacity (`|S_d| ≤ passenger_seats_d`) and on pins. Enumerate active-driver subsets (at most 16) and check that seats cover the people. Seed the incumbent with greedy cheapest insertion.
@@ -130,7 +130,7 @@ interface OptimizeRequest {
   mode: "fastest_total" | "balanced_detours";
   alpha?: number;                      // default 0.6
   refresh_stale?: boolean;             // wake stale phones first (reuses LocationRefreshCoordinator)
-  participants: {                      // at most 15
+  participants: {                      // at most 25
     user_id: string;
     role: "driver" | "passenger";
     passenger_seats?: number;          // drivers only, required, 0–8 (seats excluding the driver)
@@ -179,7 +179,7 @@ type WarningCode = "stale_gps_location" | "routing_estimated" | "unroutable_loca
 Status codes (what was built; refusals are errors, not warnings, because there is no plan to show):
 
 - **200** with `warnings` for a degraded plan.
-- **400** validation: more than 15 people or 6 drivers, no driver, bad seats, a pin on a non-driver, malformed locations, `depart_at` more than 14 days ahead.
+- **400** validation: more than 25 people or 6 drivers, no driver, bad seats, a pin on a non-driver, malformed locations, `depart_at` more than 14 days ahead.
 - **403** `{ "error": "not_sharing", "user_ids": [...] }`: someone's live position was asked for and they hide it from the caller.
 - **404** an unknown participant (`user_ids`) or an unknown place checkpoint.
 - **422** `{ "error": "unresolvable_location", "problems": [{ "user_id", "field": "origin" | "destination", "reason": "no_home_set" | "no_live_location" | "unknown_checkpoint" }] }`, or `{ "error": "no_feasible_plan", "warnings": [{ "code": "insufficient_seats" | "pin_infeasible", "message" }] }`.
@@ -196,7 +196,7 @@ Staleness and sharing:
 - A participant (other than the caller) with `sharing.isHidden(p, caller)` cannot be used with `source: "live"`: 403 `not_sharing`. Their home is a public checkpoint and is **not** hidden, so they can still be planned with `home`, a checkpoint or a custom pin.
 - `refresh_stale: true` first asks the stale phones (never those who hide from the caller, and only ones with a registered device) for a fresh position through `LocationRefreshCoordinator`, then plans with whatever arrived.
 
-Abuse limits: at most 15 participants, one in-flight solve per user (`KeyedQueue` in `services/concurrency.ts`), and the matrix cache limits OSRM load.
+Abuse limits: at most 25 participants, one in-flight solve per user (`KeyedQueue` in `services/concurrency.ts`), and the matrix cache limits OSRM load.
 
 Optional phase 2: `POST /api/v1/rides/plans` and `GET /api/v1/rides/plans/:id` (a `ride_plans` table with the request and result as `jsonb`, visible to participants, with an expiry). Notifying participants needs a new opt-in FCM message type (`fcm-service.ts` only sends `lt_cmd` commands today). Decide separately.
 

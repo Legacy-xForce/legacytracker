@@ -672,6 +672,36 @@ describe("speed", () => {
       }
     });
 
+    it(`${mode}: 25 people get a complete feasible plan when the search runs out of time`, () => {
+      const { people, durations } = group(5, 8, 20, 19);
+      people[0].required = true;
+      people[24].pin = 0;
+      let clock = 0;
+      const result = ok(
+        solveRides({
+          people,
+          durations,
+          dwellS: 60,
+          mode,
+          alpha: 0.6,
+          budgetMs: 1,
+          now: () => (clock += 2),
+        }),
+      );
+      assert.equal(result.optimal, false);
+      assert.ok(
+        result.cars.find((car) => car.driver === 0)?.passengers.includes(24),
+      );
+      const placed = result.cars.flatMap((car) => {
+        assert.ok(car.passengers.length <= people[car.driver].seats);
+        return [car.driver, ...car.passengers];
+      });
+      assert.deepEqual(
+        placed.sort((a, b) => a - b),
+        Array.from({ length: 25 }, (_, i) => i),
+      );
+    });
+
     it(`${mode}: an oversized group stops at the budget and still places everyone`, () => {
       const { people, durations } = group(4, 6, 10, 1);
       const started = performance.now();

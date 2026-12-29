@@ -2,7 +2,7 @@ import { isValidCoordinate } from "./geo";
 import type { LocationSpec } from "./ride-locations";
 import { MAX_CAR_PASSENGERS, type RideMode } from "./ride-solver";
 
-export const MAX_PARTICIPANTS = 15;
+export const MAX_PARTICIPANTS = 25;
 export const MAX_DRIVERS = 6;
 export const DEFAULT_ALPHA = 0.6;
 /** How far ahead a departure may be planned. */
@@ -19,6 +19,7 @@ export interface ParsedPlace {
 
 export interface ParsedParticipant {
   userId: string;
+  manualName?: string;
   role: "driver" | "passenger";
   /** Drivers: seats besides their own. */
   passengerSeats: number;
@@ -255,8 +256,29 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
     );
     if (destination instanceof Error) return fail(destination.message);
 
+    const manualName = label(rawParticipant.manual_name, `${path}.manual_name`);
+    if (manualName instanceof Error) return fail(manualName.message);
+    if (userId.startsWith("calendar:") || rawParticipant.manual_name != null) {
+      if (!/^calendar:-?[1-9][0-9]{0,15}$/.test(userId) || !manualName) {
+        return fail(
+          `${path}: a manual participant needs a Calendar id and name`,
+        );
+      }
+      const homeSide = trip.direction === "to_place" ? origin : destination;
+      const venueSide = trip.direction === "to_place" ? destination : origin;
+      if (
+        (homeSide?.source !== "custom" && homeSide?.source !== "checkpoint") ||
+        (venueSide !== null && venueSide.source !== "place")
+      ) {
+        return fail(
+          `${path}: choose a pickup or drop-off point for the manual participant`,
+        );
+      }
+    }
+
     participants.push({
       userId,
+      ...(manualName ? { manualName } : {}),
       role,
       passengerSeats,
       driverRequired:

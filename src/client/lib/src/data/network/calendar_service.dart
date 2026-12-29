@@ -1,6 +1,7 @@
 import 'package:http/http.dart' as http;
 
 import '../models/calendar_event.dart';
+import '../models/calendar_ride.dart';
 import 'api_client.dart';
 
 class CalendarException implements Exception {
@@ -62,6 +63,31 @@ class CalendarService {
     } on Object {
       throw CalendarException('Unexpected calendar response.');
     }
+  }
+
+  Future<CalendarRideDraft> rideDraft(
+    String token,
+    CalendarRideLink link,
+  ) async {
+    final response = await _client.send(
+      () => _client.httpClient.get(
+        _client.uri(
+          '/events/${link.event}/ride-draft',
+          queryParameters: {'leg': link.leg},
+        ),
+        headers: _client.headers(token),
+      ),
+    );
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw CalendarException(
+        'This account cannot plan rides for this event.',
+        noAccess: true,
+      );
+    }
+    if (response.statusCode != 200) {
+      throw CalendarException('Could not load the event ride from Calendar.');
+    }
+    return CalendarRideDraft.fromJson(ApiClient.json(response));
   }
 
   void close() => _client.close();

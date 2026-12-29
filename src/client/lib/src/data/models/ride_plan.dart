@@ -105,6 +105,7 @@ class RideParticipant {
   const RideParticipant({
     required this.userId,
     required this.isDriver,
+    this.manualName,
     this.passengerSeats,
     this.driverRequired,
     this.preferredDriverId,
@@ -114,6 +115,7 @@ class RideParticipant {
 
   final String userId;
   final bool isDriver;
+  final String? manualName;
 
   /// Seats besides the driver's own; drivers only.
   final int? passengerSeats;
@@ -130,6 +132,7 @@ class RideParticipant {
 
   Map<String, dynamic> toJson() => {
     'user_id': userId,
+    if (manualName != null) 'manual_name': manualName,
     'role': isDriver ? 'driver' : 'passenger',
     if (isDriver && passengerSeats != null) 'passenger_seats': passengerSeats,
     if (isDriver && driverRequired != null) 'driver_required': driverRequired,

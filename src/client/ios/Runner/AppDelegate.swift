@@ -23,6 +23,9 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LegacyTrackingChannel") {
       trackingChannel = TrackingChannel(messenger: registrar.messenger())
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LegacyRideLinks") {
+      RideLinks.register(messenger: registrar.messenger())
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "LegacyEventNavigation") {
       let channel = FlutterMethodChannel(
         name: "legacytracker/event_navigation", binaryMessenger: registrar.messenger()

@@ -258,15 +258,29 @@ export function solveRides(input: SolverInput): SolveResult {
     return { cost: best, stops };
   }
 
-  const memo = new Map<number, Float64Array>();
+  const largeGroup = n > 15;
+  const denseMemo = new Map<number, Float64Array>();
+  const sparseMemo = new Map<number, Map<number, number>>();
   function carCost(driver: number, mask: number): number {
-    let table = memo.get(driver);
+    if (largeGroup) {
+      let table = sparseMemo.get(driver);
+      if (!table) {
+        table = new Map();
+        sparseMemo.set(driver, table);
+      }
+      const cached = table.get(mask);
+      if (cached !== undefined) return cached;
+      const cost = planCar(driver, mask, false).cost;
+      table.set(mask, cost);
+      return cost;
+    }
+    let table = denseMemo.get(driver);
     if (!table) {
       table = new Float64Array(1 << n).fill(NaN);
-      memo.set(driver, table);
+      denseMemo.set(driver, table);
     }
     const cached = table[mask];
-    if (cached === cached) return cached; // not NaN
+    if (cached === cached) return cached;
     return (table[mask] = planCar(driver, mask, false).cost);
   }
 
@@ -279,6 +293,51 @@ export function solveRides(input: SolverInput): SolveResult {
     objective: number;
     cars: { driver: number; mask: number }[];
   } | null = null;
+
+  if (largeGroup) {
+    // All offered cars together are feasible once the pinned riders have seats.
+    // Seed a complete plan before spending the budget on driver subsets.
+    const cars = drivers.map((driver) => ({ driver, mask: 0 }));
+    const remaining = drivers.map((driver) => people[driver].seats);
+    const direct = drivers.map((driver) => carCost(driver, 0));
+    const riders = people.flatMap((person, index) =>
+      person.isDriver ? [] : [index],
+    );
+    for (const rider of riders) {
+      const pin = people[rider].pin;
+      if (pin === null) continue;
+      const car = drivers.indexOf(pin);
+      cars[car].mask |= 1 << rider;
+      remaining[car]--;
+    }
+    for (const rider of riders) {
+      if (people[rider].pin !== null) continue;
+      let chosen = -1;
+      let cheapest = Infinity;
+      for (let car = 0; car < cars.length; car++) {
+        if (remaining[car] === 0) continue;
+        const cost = carCost(cars[car].driver, 1 << rider) - direct[car];
+        if (
+          chosen < 0 ||
+          cost < cheapest ||
+          (cost === cheapest && remaining[car] > remaining[chosen])
+        ) {
+          chosen = car;
+          cheapest = cost;
+        }
+      }
+      cars[chosen].mask |= 1 << rider;
+      remaining[chosen]--;
+    }
+    best = {
+      objective: objectiveOf(
+        cars.map(({ driver, mask }) => carCost(driver, mask)),
+        mode,
+        alpha,
+      ),
+      cars,
+    };
+  }
 
   const driverIndexOf = new Map(drivers.map((d, i) => [d, i] as const));
   const subsetCount = 1 << drivers.length;
@@ -298,6 +357,7 @@ export function solveRides(input: SolverInput): SolveResult {
   subsets.sort((a, b) => popcount(a) - popcount(b) || a - b);
 
   for (const subset of subsets) {
+    if (largeGroup && now() - startedAt > input.budgetMs) timedOut = true;
     if (timedOut) break;
     const active = drivers.filter((_, i) => subset & (1 << i));
     const passengers = people.flatMap((_, i) =>
@@ -328,7 +388,7 @@ export function solveRides(input: SolverInput): SolveResult {
       explored++;
       if (
         best !== null &&
-        (explored & 127) === 0 &&
+        (largeGroup || (explored & 127) === 0) &&
         now() - startedAt > input.budgetMs
       ) {
         timedOut = true;

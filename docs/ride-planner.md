@@ -88,8 +88,8 @@ And in the tracker server's environment (`~/legacy/tracker/.env`):
 OSRM_URL=http://osrm:5000
 ```
 
-`--max-table-size 100` is far above what the planner asks for (at most 15 people, two points each, plus the place:
-31 points).
+`--max-table-size 100` is far above what the planner asks for (at most 25 people, two points each, plus the place:
+51 points).
 
 The `:latest` tag is convenient; pin a version (for example `v5.27.1`) once it works, so a refresh does not change
 the routing engine under you. Extracts made by one major version cannot be served by another, so re-run `osrm-prep`

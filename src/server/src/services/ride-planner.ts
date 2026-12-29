@@ -118,9 +118,11 @@ export async function planRide(
   deps: PlannerDeps,
   request: RideRequest,
 ): Promise<PlanOutcome> {
-  const ids = request.participants.map((p) => p.userId);
-  let users = await deps.loadUsers(ids);
-  const missing = ids.filter((id) => !users.has(id));
+  const registeredIds = request.participants
+    .filter((p) => !p.manualName)
+    .map((p) => p.userId);
+  let users = await deps.loadUsers(registeredIds);
+  const missing = registeredIds.filter((id) => !users.has(id));
   if (missing.length > 0) {
     return { status: 404, body: { error: "Unknown user", user_ids: missing } };
   }
@@ -135,7 +137,7 @@ export async function planRide(
     if (spec.source === "checkpoint") checkpointIds.add(spec.checkpointId);
   }
   const [homes, checkpoints] = await Promise.all([
-    deps.loadHomes(ids),
+    deps.loadHomes(registeredIds),
     deps.loadCheckpoints([...checkpointIds]),
   ]);
 
@@ -176,7 +178,7 @@ export async function planRide(
           () => null,
         ),
       );
-      users = await deps.loadUsers(ids);
+      users = await deps.loadUsers(registeredIds);
     }
   }
 
@@ -196,6 +198,9 @@ export async function planRide(
     names: new Map([...users].map(([id, row]) => [id, row.name] as const)),
     isHidden: deps.isHidden,
   };
+  for (const person of request.participants) {
+    if (person.manualName) context.names.set(person.userId, person.manualName);
+  }
   const warnings: PlannerWarning[] = [];
   const problems: LocationProblem[] = [];
   const origins: ResolvedPoint[] = [];

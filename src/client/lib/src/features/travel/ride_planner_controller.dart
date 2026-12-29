@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../data/models/checkpoint.dart';
+import '../../data/models/calendar_ride.dart';
 import '../../data/models/ride_plan.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/api_client.dart';
@@ -11,6 +12,8 @@ import '../../data/network/ride_service.dart';
 /// Seats besides the driver's own that a new driver starts with.
 const int kDefaultPassengerSeats = 3;
 const int kMaxPassengerSeats = 8;
+const int kMaxRidePeople = 25;
+const int kMaxRideDrivers = 6;
 
 /// One person in the squad and what the planner knows about their ride.
 class RideMember {
@@ -18,10 +21,13 @@ class RideMember {
     this.user, {
     this.isDriver = false,
     this.passengerSeats = kDefaultPassengerSeats,
+    this.manualName,
   });
 
   final UserProfile user;
   bool isDriver;
+  final String? manualName;
+  bool? driverRequired;
 
   /// Seats besides the driver's own; only meaningful for drivers.
   int passengerSeats;
@@ -104,6 +110,13 @@ class RidePlannerController extends ChangeNotifier {
   /// The squad, in the order people were added.
   final List<RideMember> members = [];
 
+  String? eventTitle;
+  String? venueQuery;
+  final _calendarMembers = <String, RideMember>{};
+  final _calendarDrivers = <String>{};
+  final _calendarAssignments = <String, String>{};
+  bool get calendarRide => eventTitle != null;
+
   RideDirection _direction = RideDirection.toPlace;
   RideMode _mode = RideMode.fastestTotal;
   Checkpoint? _place;
@@ -115,6 +128,81 @@ class RidePlannerController extends ChangeNotifier {
   int _sequence = 0;
   Timer? _timer;
   bool _disposed = false;
+
+  void importCalendar(
+    CalendarRideLink link,
+    CalendarRideDraft draft,
+    Map<String, String?> profiles,
+  ) {
+    eventTitle = draft.title;
+    venueQuery = draft.place == null ? draft.address : null;
+    _direction = link.direction;
+    _place = draft.place;
+    final ids = <int, String>{
+      for (final person in draft.participants)
+        person.id: profiles.containsKey(person.authId)
+            ? person.authId!
+            : 'calendar:${person.id}',
+    };
+    members.clear();
+    _calendarMembers.clear();
+    _calendarDrivers.clear();
+    _calendarAssignments.clear();
+    for (final person in draft.participants) {
+      final id = ids[person.id]!;
+      final member = RideMember(
+        UserProfile(id: id, name: person.name, homeCheckpointId: profiles[id]),
+        isDriver: person.driver,
+        passengerSeats: person.seats,
+        manualName: id.startsWith('calendar:')
+            ? person.name.substring(0, person.name.length.clamp(0, 80)).trim()
+            : null,
+      );
+      members.add(member);
+      _calendarMembers[id] = member;
+      if (person.driver) _calendarDrivers.add(id);
+      final driver = ids[person.driverId];
+      if (driver != null) _calendarAssignments[id] = driver;
+    }
+    _changed();
+  }
+
+  List<({bool added, String text})>? get assignmentChanges {
+    final result = plan;
+    if (!calendarRide || result == null) return null;
+    final cars = {for (final car in result.cars) car.driverId};
+    final assignments = <String, String>{};
+    for (final car in result.cars) {
+      for (final stop in car.stops) {
+        if (stop.type == RideStopType.pickup) {
+          assignments[stop.userId] = car.driverId;
+        }
+        for (final id in stop.passengerIds) {
+          assignments[id] = car.driverId;
+        }
+      }
+    }
+    return [
+      for (final id in _calendarDrivers.difference(cars))
+        (added: false, text: "${nameOf(id)}'s car is unused"),
+      for (final id in cars.difference(_calendarDrivers))
+        (added: true, text: '${nameOf(id)} drives'),
+      for (final id in {..._calendarAssignments.keys, ...assignments.keys})
+        if (_calendarAssignments[id] != assignments[id]) ...[
+          if (_calendarAssignments[id] case final previous?)
+            (added: false, text: '${nameOf(id)} with ${nameOf(previous)}'),
+          if (assignments[id] case final next?)
+            (added: true, text: '${nameOf(id)} with ${nameOf(next)}'),
+        ],
+    ];
+  }
+
+  void setDriverRequired(String id, bool required) {
+    final member = _member(id);
+    if (member == null || !member.isDriver) return;
+    member.driverRequired = required;
+    _changed();
+  }
 
   RideDirection get direction => _direction;
   RideMode get mode => _mode;
@@ -147,9 +235,15 @@ class RidePlannerController extends ChangeNotifier {
   List<UserProfile> get candidates => [
     for (final user in _roster)
       if (!members.any((member) => member.id == user.id)) user,
+    for (final member in _calendarMembers.values)
+      if (!_roster.any((user) => user.id == member.id) &&
+          !members.contains(member))
+        member.user,
   ];
 
   String nameOf(String userId) {
+    if (userId == self.id) return 'You';
+    if (_calendarMembers[userId] case final member?) return member.name;
     for (final user in _roster) {
       if (user.id == userId) return userId == self.id ? 'You' : user.name;
     }
@@ -178,12 +272,13 @@ class RidePlannerController extends ChangeNotifier {
 
   /// The checkpoint [userId] picked as home, if it still exists.
   Checkpoint? homeOf(String userId) => checkpointById(
-    userId == self.id
-        ? _selfHomeCheckpointId
-        : _roster
-              .where((user) => user.id == userId)
-              .map((user) => user.homeCheckpointId)
-              .firstOrNull,
+    _calendarMembers[userId]?.user.homeCheckpointId ??
+        (userId == self.id
+            ? _selfHomeCheckpointId
+            : _roster
+                  .where((user) => user.id == userId)
+                  .map((user) => user.homeCheckpointId)
+                  .firstOrNull),
   );
 
   /// Seats in all the cars on offer, drivers excluded.
@@ -197,6 +292,11 @@ class RidePlannerController extends ChangeNotifier {
   /// home for someone who hides their location, else null (the default).
   RideLocation? effectiveOrigin(RideMember member) {
     if (member.origin != null) return member.origin;
+    if (calendarRide &&
+        _direction == RideDirection.toPlace &&
+        member.manualName == null) {
+      return const RideLocation.home();
+    }
     if (_direction == RideDirection.toPlace &&
         !member.user.sharesWithMe &&
         homeOf(member.id) != null) {
@@ -210,6 +310,23 @@ class RidePlannerController extends ChangeNotifier {
     final blocked = <RideBlocker>[];
     for (final member in members) {
       final name = nameOf(member.id);
+      if (calendarRide) {
+        final going = _direction == RideDirection.toPlace;
+        final homeSide = going ? member.origin : member.destination;
+        final hasHome =
+            member.manualName == null &&
+            (member.user.homeCheckpointId != null || homeOf(member.id) != null);
+        if ((homeSide == null || homeSide.kind == RideLocationKind.home) &&
+            !hasHome) {
+          blocked.add(
+            RideBlocker(
+              member.id,
+              '$name needs a pickup or drop-off location.',
+            ),
+          );
+        }
+        continue;
+      }
       if (_direction == RideDirection.toPlace) {
         if (member.origin == null &&
             !member.user.sharesWithMe &&
@@ -242,6 +359,15 @@ class RidePlannerController extends ChangeNotifier {
     final going = _direction == RideDirection.toPlace;
     for (final blocker in blockers) {
       if (blocker.userId != userId) continue;
+      if (calendarRide) {
+        return RideIssue(
+          _calendarMembers[userId]?.manualName == null
+              ? 'No home set'
+              : 'Choose a location',
+          fixOrigin: going,
+          blocking: true,
+        );
+      }
       return going
           ? const RideIssue(
               'Location hidden, no home',
@@ -347,11 +473,19 @@ class RidePlannerController extends ChangeNotifier {
   bool get canPlan =>
       _place != null &&
       members.length >= 2 &&
+      members.length <= kMaxRidePeople &&
       drivers.isNotEmpty &&
+      drivers.length <= kMaxRideDrivers &&
       blockers.isEmpty;
 
   /// What stops the plan, as a hint for the screen; null when it can be made.
+  bool get aboveLimits =>
+      members.length > kMaxRidePeople || drivers.length > kMaxRideDrivers;
+
   String? get missing {
+    if (aboveLimits) {
+      return 'Choose up to $kMaxRidePeople people and $kMaxRideDrivers drivers to calculate a plan.';
+    }
     if (_place == null) {
       return _direction == RideDirection.toPlace
           ? 'Pick where everyone is going.'
@@ -379,6 +513,8 @@ class RidePlannerController extends ChangeNotifier {
       for (final member in members)
         RideParticipant(
           userId: member.id,
+          manualName: member.manualName,
+          driverRequired: member.driverRequired,
           isDriver: member.isDriver,
           passengerSeats: member.isDriver ? member.passengerSeats : null,
           preferredDriverId: member.isDriver ? null : member.pinnedDriverId,
@@ -391,7 +527,7 @@ class RidePlannerController extends ChangeNotifier {
   // --- Changing the setup: every change plans again. ---
 
   void setDirection(RideDirection direction) {
-    if (direction == _direction) return;
+    if (calendarRide || direction == _direction) return;
     _direction = direction;
     // Choices were made for the other direction: set them aside, and bring
     // back what was chosen for this one.
@@ -413,6 +549,7 @@ class RidePlannerController extends ChangeNotifier {
   void setPlace(Checkpoint place) {
     if (_place?.id == place.id && place.id.isNotEmpty) return;
     _place = place;
+    venueQuery = null;
     _changed();
   }
 
@@ -430,8 +567,12 @@ class RidePlannerController extends ChangeNotifier {
   void addMembers(Iterable<(UserProfile, bool)> people) {
     var added = false;
     for (final (user, driver) in people) {
+      if (members.length >= kMaxRidePeople) break;
       if (members.any((member) => member.id == user.id)) continue;
-      members.add(RideMember(user, isDriver: driver));
+      final member =
+          _calendarMembers[user.id] ?? RideMember(user, isDriver: driver);
+      member.isDriver = driver;
+      members.add(member);
       added = true;
     }
     if (added) _changed();

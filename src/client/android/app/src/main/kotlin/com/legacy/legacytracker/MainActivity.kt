@@ -16,15 +16,28 @@ class MainActivity : FlutterActivity() {
     private var updateChannel: UpdateChannel? = null
     private var iconChannel: IconChannel? = null
     private var eventNavigationChannel: MethodChannel? = null
+    private var rideLinkChannel: MethodChannel? = null
+    private var pendingRideLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) AppUpdater.get(this).onLaunchIntent(intent)
+        if (savedInstanceState == null) {
+            AppUpdater.get(this).onLaunchIntent(intent)
+            receiveRideLink(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         AppUpdater.get(this).onLaunchIntent(intent)
+        receiveRideLink(intent)
+    }
+
+    private fun receiveRideLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme != "com.legacy.legacytracker.open" || uri.host != "app" || uri.path != "/ride") return
+        pendingRideLink = uri.toString()
+        rideLinkChannel?.invokeMethod("available", null)
     }
 
     // Self-updates close the app, so they wait until it is off screen.
@@ -44,6 +57,19 @@ class MainActivity : FlutterActivity() {
         trackingChannel = TrackingChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         updateChannel = UpdateChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         iconChannel = IconChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        rideLinkChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "legacytracker/ride_links",
+        ).apply {
+            setMethodCallHandler { call, result ->
+                if (call.method == "takePending") {
+                    result.success(pendingRideLink)
+                    pendingRideLink = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         eventNavigationChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "legacytracker/event_navigation",
@@ -90,6 +116,8 @@ class MainActivity : FlutterActivity() {
         updateChannel = null
         iconChannel?.dispose()
         iconChannel = null
+        rideLinkChannel?.setMethodCallHandler(null)
+        rideLinkChannel = null
         eventNavigationChannel?.setMethodCallHandler(null)
         eventNavigationChannel = null
         super.cleanUpFlutterEngine(flutterEngine)

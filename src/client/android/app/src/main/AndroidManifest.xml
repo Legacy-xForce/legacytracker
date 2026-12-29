@@ -39,7 +39,7 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
-            <!-- This URL only opens the app. Flutter keeps its normal navigation state. -->
+            <!-- MainActivity forwards only ride URLs and leaves generic app launches alone. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

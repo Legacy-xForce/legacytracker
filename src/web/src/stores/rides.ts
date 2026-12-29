@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { optimizeRide, RideRefusal } from '../api/rides';
 import { ApiError } from '../api/tracker';
+import { assignmentChanges, type CalendarRideDraft, type CalendarRideLink } from '../lib/calendar-ride';
 import { decodeJwt } from '../lib/jwt';
 import type { PlaceResult } from '../lib/places';
 import type {
@@ -21,7 +22,8 @@ import { useSessionStore } from './session';
 export const DEFAULT_PASSENGER_SEATS = 3;
 export const MAX_PASSENGER_SEATS = 8;
 /** The server plans at most this many people at once. */
-export const MAX_PEOPLE = 15;
+export const MAX_PEOPLE = 25;
+export const MAX_DRIVERS = 6;
 /** Minutes a position may be old before the timeline says so. */
 export const STALE_AFTER_S = 15 * 60;
 /** A short pause after a change, so toggling a seat count a few times asks once. */
@@ -31,6 +33,8 @@ export const DEBOUNCE_MS = 350;
 export interface RideMember {
     id: string;
     isDriver: boolean;
+    manualName?: string;
+    driverRequired?: boolean;
     /** Seats besides the driver's own; only meaningful for drivers. */
     passengerSeats: number;
     /** A driver this passenger must ride with; null lets the planner choose. */
@@ -74,6 +78,18 @@ export const useRidesStore = defineStore('rides', () => {
     const mode = ref<RideMode>('fastest_total');
     const placeId = ref<string | null>(null);
     const searchedPlace = ref<PlaceResult | null>(null);
+    const calendar = shallowRef<{
+        title: string;
+        profiles: Map<string, string | null>;
+        names: Map<string, string>;
+        cars: string[];
+        assignments: Map<string, string>;
+    } | null>(null);
+    const changes = computed(() =>
+        calendar.value && plan.value
+            ? assignmentChanges(plan.value, calendar.value.cars, calendar.value.assignments, nameOf)
+            : null
+    );
     /** Epoch ms the cars leave; null means now. */
     const departAt = ref<number | null>(null);
 
@@ -127,7 +143,7 @@ export const useRidesStore = defineStore('rides', () => {
 
     function nameOf(userId: string): string {
         if (isYou(userId)) return 'You';
-        return peers.peers.get(userId)?.name ?? 'Someone';
+        return calendar.value?.names.get(userId) ?? peers.peers.get(userId)?.name ?? 'Someone';
     }
 
     /** How a sentence refers to `userId` as the object ("pick up you"). */
@@ -150,7 +166,16 @@ export const useRidesStore = defineStore('rides', () => {
 
     /** The checkpoint `userId` picked as home, if it still exists. */
     function homeOf(userId: string): Checkpoint | null {
-        return checkpointById(isYou(userId) ? checkpoints.homeId : peers.peers.get(userId)?.homeCheckpointId);
+        return checkpointById(
+            calendar.value?.profiles.get(userId) ??
+                (isYou(userId) ? checkpoints.homeId : peers.peers.get(userId)?.homeCheckpointId)
+        );
+    }
+
+    function hasHome(userId: string): boolean {
+        return calendar.value?.profiles.has(userId)
+            ? !!calendar.value.profiles.get(userId) || !!homeOf(userId)
+            : !!homeOf(userId);
     }
 
     /**
@@ -159,6 +184,7 @@ export const useRidesStore = defineStore('rides', () => {
      */
     function effectiveOrigin(member: RideMember): RideLocation | null {
         if (member.origin) return member.origin;
+        if (calendar.value && direction.value === 'to_place' && !member.manualName) return { source: 'home' };
         if (direction.value === 'to_place' && !sharesWithMe(member.id) && homeOf(member.id)) return { source: 'home' };
         return null;
     }
@@ -168,6 +194,19 @@ export const useRidesStore = defineStore('rides', () => {
         const blocked: RideBlocker[] = [];
         for (const member of members.value) {
             const name = nameOf(member.id);
+            if (calendar.value) {
+                const going = direction.value === 'to_place';
+                const homeSide = going ? member.origin : member.destination;
+                const canUseHome = !member.manualName && hasHome(member.id);
+                if ((!homeSide || homeSide.source === 'home') && !canUseHome) {
+                    const reason = member.manualName ? 'needs a location' : 'has no home set';
+                    blocked.push({
+                        userId: member.id,
+                        message: `${name} ${reason}. Choose where to ${going ? 'pick them up' : 'drop them off'}.`
+                    });
+                }
+                continue;
+            }
             if (direction.value === 'to_place') {
                 if (!member.origin && !sharesWithMe(member.id) && !homeOf(member.id)) {
                     blocked.push({
@@ -188,11 +227,19 @@ export const useRidesStore = defineStore('rides', () => {
     /** Whether enough is chosen to ask for a plan. */
     const canPlan = computed(
         () =>
-            place.value !== null && members.value.length >= 2 && drivers.value.length > 0 && blockers.value.length === 0
+            place.value !== null &&
+            members.value.length >= 2 &&
+            members.value.length <= MAX_PEOPLE &&
+            drivers.value.length > 0 &&
+            drivers.value.length <= MAX_DRIVERS &&
+            blockers.value.length === 0
     );
 
     /** What stops the plan, as a hint for the panel; null when it can be made. */
     const missing = computed<string | null>(() => {
+        if (members.value.length > MAX_PEOPLE || drivers.value.length > MAX_DRIVERS) {
+            return `Choose up to ${MAX_PEOPLE} people and ${MAX_DRIVERS} drivers to calculate a plan.`;
+        }
         if (place.value === null) {
             return direction.value === 'to_place'
                 ? 'Pick where everyone is going.'
@@ -218,6 +265,10 @@ export const useRidesStore = defineStore('rides', () => {
                 const origin = effectiveOrigin(member);
                 return {
                     user_id: member.id,
+                    ...(member.manualName ? { manual_name: member.manualName } : {}),
+                    ...(member.isDriver && member.driverRequired !== undefined
+                        ? { driver_required: member.driverRequired }
+                        : {}),
                     role: member.isDriver ? ('driver' as const) : ('passenger' as const),
                     ...(member.isDriver ? { passenger_seats: member.passengerSeats } : {}),
                     ...(!member.isDriver && member.pinnedDriverId
@@ -295,11 +346,52 @@ export const useRidesStore = defineStore('rides', () => {
         void checkpoints.loadHome();
     }
 
+    function beginCalendar(link: CalendarRideLink, draft: CalendarRideDraft, profiles: Map<string, string | null>) {
+        reset();
+        direction.value = link.leg === 'return' ? 'from_place' : 'to_place';
+        const ids = new Map(
+            draft.participants.map((person) => [
+                person.id,
+                person.authId && profiles.has(person.authId) ? person.authId : `calendar:${person.id}`
+            ])
+        );
+        const names = new Map(draft.participants.map((person) => [ids.get(person.id)!, person.name]));
+        const cars: string[] = [];
+        const assignments = new Map<string, string>();
+        members.value = draft.participants.map((person) => {
+            const id = ids.get(person.id)!;
+            const member = newMember(id, person.role === 'driver');
+            if (id.startsWith('calendar:')) member.manualName = person.name.slice(0, 80).trim();
+            if (member.isDriver) {
+                cars.push(id);
+                member.passengerSeats = person.passengerSeats;
+            }
+            if (person.driverId !== null) {
+                const driverId = ids.get(person.driverId);
+                if (driverId) assignments.set(id, driverId);
+            }
+            return member;
+        });
+        calendar.value = { title: draft.title, profiles, names, cars, assignments };
+        searchedPlace.value = draft.point ? { ...draft.point, label: draft.address || draft.title } : null;
+        void checkpoints.load();
+        void checkpoints.loadHome();
+        changed();
+    }
+
+    function setDriverRequired(id: string, required: boolean) {
+        const driver = member(id);
+        if (!driver?.isDriver) return;
+        driver.driverRequired = required;
+        changed();
+    }
+
     /** Forgets everything: the panel was closed. */
     function reset() {
         clearTimeout(timer);
         sequence++;
         members.value = [];
+        calendar.value = null;
         direction.value = 'to_place';
         mode.value = 'fastest_total';
         placeId.value = null;
@@ -527,6 +619,10 @@ export const useRidesStore = defineStore('rides', () => {
         canPlan,
         missing,
         begin,
+        beginCalendar,
+        calendar,
+        changes,
+        setDriverRequired,
         reset,
         setDirection,
         setMode,

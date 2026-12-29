@@ -100,6 +100,33 @@ describe("a valid request", () => {
     );
   });
 
+  it("accepts 25 people and a manual Calendar driver", () => {
+    const body = valid();
+    const participants: Record<string, unknown>[] = [
+      {
+        user_id: "calendar:-100",
+        role: "driver",
+        passenger_seats: 8,
+        manual_name: "Guest",
+        origin: { source: "custom", latitude: 43.5, longitude: 11 },
+      },
+      ...Array.from({ length: 24 }, (_, i) => ({
+        user_id: `person-${i}`,
+        role: i < 2 ? "driver" : "passenger",
+        passenger_seats: i < 2 ? 8 : undefined,
+      })),
+    ];
+    const result = parseRideRequest({ ...body, participants }, NOW);
+    assert.ok(result.ok);
+    assert.equal(result.value.participants.length, 25);
+    assert.equal(result.value.participants[0].manualName, "Guest");
+
+    participants[0].origin = { source: "live", latitude: 43.5, longitude: 11 };
+    const unsafe = parseRideRequest({ ...body, participants }, NOW);
+    assert.ok(!unsafe.ok);
+    assert.match(unsafe.error, /manual participant/);
+  });
+
   it("accepts a lock on a driver and a required driver", () => {
     const result = parse((b) => {
       Object.assign(b.participants[0], { driver_required: true });
@@ -182,15 +209,15 @@ describe("a bad request", () => {
     );
   });
 
-  it("limits the group to 15 people and 6 drivers", () => {
+  it("limits the group to 25 people and 6 drivers", () => {
     rejects(
       (b) =>
-        void (b.participants = Array.from({ length: 16 }, (_, i) => ({
+        void (b.participants = Array.from({ length: 26 }, (_, i) => ({
           user_id: `u${i}`,
           role: i === 0 ? "driver" : "passenger",
           passenger_seats: 3,
         })) as never),
-      /15/,
+      /25/,
     );
     rejects(
       (b) =>

@@ -60,7 +60,7 @@ import {
   memoryIsNewer,
 } from "./services/ride-locations";
 import { planRide } from "./services/ride-planner";
-import { parseRideRequest } from "./services/ride-request";
+import { MAX_PARTICIPANTS, parseRideRequest } from "./services/ride-request";
 import { createRoutingProvider } from "./services/routing";
 import {
   fcmAvailable,
@@ -1558,6 +1558,35 @@ app.post("/api/v1/users/:userId/location-refresh", async (request, reply) => {
   const [entry] = await buildSnapshot(identity.userId, userId);
   return reply.send(entry);
 });
+
+// The Calendar import needs to tell an unknown account apart from an existing
+// account with no home, without waiting for a live map connection.
+app.get<{ Querystring: { ids?: string } }>(
+  "/api/v1/rides/profiles",
+  async (request, reply) => {
+    const identity = await authenticate(request, reply);
+    if (!identity) return reply;
+    const ids =
+      typeof request.query.ids === "string" ? request.query.ids.split(",") : [];
+    if (
+      ids.length === 0 ||
+      ids.length > MAX_PARTICIPANTS ||
+      ids.some((id) => !/^[a-zA-Z0-9_-]{1,128}$/.test(id))
+    ) {
+      return reply
+        .code(400)
+        .send({ error: `Provide up to ${MAX_PARTICIPANTS} account ids` });
+    }
+    await ensureUserExists(identity.userId, identity.displayName);
+    const { rows } = await pool.query<{
+      id: string;
+      home_checkpoint_id: string | null;
+    }>("SELECT id, home_checkpoint_id FROM users WHERE id = ANY($1::text[])", [
+      ids,
+    ]);
+    return reply.header("Cache-Control", "private, no-store").send(rows);
+  },
+);
 
 // Plans who drives whom, in which order, for a group going to a place or
 // coming back from it. Stateless: it stores nothing and changes nothing, so

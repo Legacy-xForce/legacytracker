@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import CheckpointsLayer from '../components/CheckpointsLayer.vue';
 import EventsLayer from '../components/EventsLayer.vue';
 import PeersMap from '../components/PeersMap.vue';
@@ -12,6 +12,7 @@ import UserAvatar from '../components/UserAvatar.vue';
 import ApiTokensDialog from '../components/account/ApiTokensDialog.vue';
 import LocationHistory from '../components/history/LocationHistory.vue';
 import RideLayer from '../components/travel/RideLayer.vue';
+import { calendarRideLink } from '../lib/calendar-ride';
 import RidePlanner from '../components/travel/RidePlanner.vue';
 import TravelLeaderboard from '../components/travel/TravelLeaderboard.vue';
 import MapControlButton from '../components/map/MapControlButton.vue';
@@ -60,6 +61,8 @@ const sharing = useSharingStore();
 const leaderboard = useLeaderboardStore();
 const rides = useRidesStore();
 const router = useRouter();
+const route = useRoute();
+const eventRide = computed(() => calendarRideLink(route.query));
 // Nobody watching a map left open should keep every phone in realtime mode.
 const { active: screensaverActive, wake: wakeFromScreensaverTimer } = useScreensaver();
 
@@ -219,6 +222,7 @@ function deselect() {
 }
 
 function showTravel() {
+    if (eventRide.value) void router.replace({ name: 'map' });
     selectedId.value = null;
     groupIds.value = null;
     view.value = 'travel';
@@ -340,7 +344,12 @@ async function signOut() {
     await router.replace({ name: 'login' });
 }
 
+watch(eventRide, (link) => {
+    if (link) showRide();
+});
+
 onMounted(() => {
+    if (eventRide.value) showRide();
     peers.start();
     void checkpoints.load();
     void checkpoints.loadHome();
@@ -374,7 +383,10 @@ onBeforeUnmount(() => {
 watch(
     () => session.isAuthenticated,
     (signedIn) => {
-        if (!signedIn) void router.replace({ name: 'login' });
+        if (!signedIn) {
+            const link = eventRide.value;
+            void router.replace({ name: 'login', query: link ? { ...link } : undefined });
+        }
     }
 );
 
@@ -664,7 +676,7 @@ watch(replaying, (isReplaying) => {
                 "
             >
                 <LocationHistory v-if="view === 'history'" />
-                <RidePlanner v-else-if="view === 'ride'" />
+                <RidePlanner v-else-if="view === 'ride'" :calendar-link="eventRide" />
                 <TravelLeaderboard
                     v-else-if="view === 'travel'"
                     :self-id="selfId"

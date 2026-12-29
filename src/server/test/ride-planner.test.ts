@@ -658,3 +658,36 @@ describe("routing calls", () => {
     assert.equal(roads.routeCalls, 1);
   });
 });
+
+it("plans a manual Calendar driver and rider without querying their profiles", async () => {
+  const outcome = await plan(
+    { users: { ann: { name: "Ann", home: home("Ann", at(5)) } } },
+    {
+      trip: { direction: "from_place" },
+      participants: [
+        {
+          user_id: "calendar:-1",
+          manual_name: "Guest driver",
+          role: "driver",
+          passenger_seats: 2,
+          destination: { source: "custom", ...at(1) },
+        },
+        {
+          user_id: "calendar:-2",
+          manual_name: "Guest rider",
+          role: "passenger",
+          destination: { source: "custom", ...at(8) },
+        },
+        { user_id: "ann", role: "passenger" },
+      ],
+    },
+  );
+  const car = ok(outcome).routes[0];
+  assert.equal(car.driver_id, "calendar:-1");
+  assert.equal(car.seats_used, 2);
+  assert.ok(
+    car.stops.some(
+      (stop) => stop.type === "dropoff" && stop.user_id === "calendar:-2",
+    ),
+  );
+});

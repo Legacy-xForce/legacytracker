@@ -17,6 +17,7 @@ export type RideLocation =
 
 export interface RideParticipant {
     user_id: string;
+    manual_name?: string;
     role: 'driver' | 'passenger';
     /** Seats besides the driver's own; drivers only. */
     passenger_seats?: number;
