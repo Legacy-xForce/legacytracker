@@ -146,6 +146,21 @@ describe('Calendar ride handoff', { timeout: 20_000 }, () => {
             expect(app.get('[aria-label="Changes from Calendar"]').text()).toContain(
                 going ? 'No assignment changes' : 'Guest with You'
             );
+            const ignore = app.get('[role="switch"][aria-label="Ignore previous plan"]');
+            expect(ignore.attributes('aria-checked')).toBe('false');
+            expect(optimized.at(-1)).toMatchObject({
+                participants: [expect.anything(), going ? { preferred_driver_id: ACCOUNT } : expect.anything()]
+            });
+            if (going) {
+                for (const ignorePlan of [true, false]) {
+                    const before = optimized.length;
+                    await ignore.trigger('click');
+                    expect(ignore.attributes('aria-checked')).toBe(String(ignorePlan));
+                    await vi.waitFor(() => expect(optimized.length).toBeGreaterThan(before), handoffWait);
+                    const request = optimized.at(-1) as { participants: { preferred_driver_id?: string }[] };
+                    expect(request.participants[1]?.preferred_driver_id).toBe(ignorePlan ? undefined : ACCOUNT);
+                }
+            }
         }
     );
 

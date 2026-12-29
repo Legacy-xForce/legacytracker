@@ -145,6 +145,7 @@ describe('squad and trip', () => {
                 user_id: 'calendar:-2',
                 manual_name: 'Guest',
                 role: 'passenger',
+                preferred_driver_id: ME,
                 origin: { source: 'checkpoint', checkpoint_id: 'home1' }
             }
         ]);

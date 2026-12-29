@@ -5,6 +5,7 @@ import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
 import ProgressBar from '../ui/ProgressBar.vue';
 import StateBlock from '../ui/StateBlock.vue';
+import Switch from '../ui/Switch.vue';
 import { formatClock, formatDistance, formatTripDuration, plural } from '../../lib/format';
 import {
     carColorToken,
@@ -225,6 +226,15 @@ function carSummary(car: RideCar): string {
                 </button>
             </div>
 
+            <div v-if="rides.calendar" class="flex items-center justify-between gap-3 px-1">
+                <span class="type-label-lg">Ignore previous plan</span>
+                <Switch
+                    label="Ignore previous plan"
+                    :model-value="rides.ignorePreviousPlan"
+                    @update:model-value="rides.setIgnorePreviousPlan"
+                />
+            </div>
+
             <label class="block">
                 <span class="type-label-md text-on-surface-variant mb-1 block px-1">
                     {{
@@ -378,11 +388,11 @@ function carSummary(car: RideCar): string {
                             @click="rides.setSeats(member.id, member.passengerSeats + 1)"
                         />
                     </div>
-                    <label v-else-if="rides.drivers.length > 1" class="block pl-12">
+                    <label v-else-if="rides.drivers.length > 1 || rides.effectiveDriverId(member)" class="block pl-12">
                         <span class="type-label-sm text-on-surface-variant block">Car</span>
                         <select
                             :class="FIELD"
-                            :value="member.pinnedDriverId ?? ''"
+                            :value="rides.effectiveDriverId(member) ?? ''"
                             :aria-label="`Car for ${nameFor(member)}`"
                             data-pin
                             @change="onPin(member, $event)"

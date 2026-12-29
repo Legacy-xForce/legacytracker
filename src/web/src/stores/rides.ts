@@ -39,6 +39,7 @@ export interface RideMember {
     passengerSeats: number;
     /** A driver this passenger must ride with; null lets the planner choose. */
     pinnedDriverId: string | null;
+    overridesCalendarCar?: boolean;
     /**
      * Null means the direction's default: the live position going there, the place coming back;
      * the place going there, home coming back.
@@ -85,6 +86,7 @@ export const useRidesStore = defineStore('rides', () => {
         cars: string[];
         assignments: Map<string, string>;
     } | null>(null);
+    const ignorePreviousPlan = ref(false);
     const changes = computed(() =>
         calendar.value && plan.value
             ? assignmentChanges(plan.value, calendar.value.cars, calendar.value.assignments, nameOf)
@@ -250,6 +252,20 @@ export const useRidesStore = defineStore('rides', () => {
         return null;
     });
 
+    function effectiveDriverId(person: RideMember): string | null {
+        if (person.isDriver) return null;
+        if (person.overridesCalendarCar) return person.pinnedDriverId;
+        if (ignorePreviousPlan.value) return null;
+        const assigned = calendar.value?.assignments.get(person.id);
+        return assigned && member(assigned)?.isDriver ? assigned : null;
+    }
+
+    function setIgnorePreviousPlan(ignore: boolean) {
+        if (!calendar.value || ignorePreviousPlan.value === ignore) return;
+        ignorePreviousPlan.value = ignore;
+        changed();
+    }
+
     function buildRequest(refreshStale = false): RideRequest {
         return {
             trip: {
@@ -263,6 +279,7 @@ export const useRidesStore = defineStore('rides', () => {
             ...(refreshStale ? { refresh_stale: true } : {}),
             participants: members.value.map((member) => {
                 const origin = effectiveOrigin(member);
+                const driverId = effectiveDriverId(member);
                 return {
                     user_id: member.id,
                     ...(member.manualName ? { manual_name: member.manualName } : {}),
@@ -271,9 +288,7 @@ export const useRidesStore = defineStore('rides', () => {
                         : {}),
                     role: member.isDriver ? ('driver' as const) : ('passenger' as const),
                     ...(member.isDriver ? { passenger_seats: member.passengerSeats } : {}),
-                    ...(!member.isDriver && member.pinnedDriverId
-                        ? { preferred_driver_id: member.pinnedDriverId }
-                        : {}),
+                    ...(driverId ? { preferred_driver_id: driverId } : {}),
                     ...(origin ? { origin } : {}),
                     ...(member.destination ? { destination: member.destination } : {})
                 };
@@ -392,6 +407,7 @@ export const useRidesStore = defineStore('rides', () => {
         sequence++;
         members.value = [];
         calendar.value = null;
+        ignorePreviousPlan.value = false;
         direction.value = 'to_place';
         mode.value = 'fastest_total';
         placeId.value = null;
@@ -487,6 +503,7 @@ export const useRidesStore = defineStore('rides', () => {
         if (!target || target.isDriver) return;
         if (driverId !== null && member(driverId)?.isDriver !== true) return;
         target.pinnedDriverId = driverId;
+        target.overridesCalendarCar = true;
         changed();
     }
 
@@ -621,6 +638,9 @@ export const useRidesStore = defineStore('rides', () => {
         begin,
         beginCalendar,
         calendar,
+        ignorePreviousPlan,
+        setIgnorePreviousPlan,
+        effectiveDriverId,
         changes,
         setDriverRequired,
         reset,

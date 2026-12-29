@@ -34,6 +34,7 @@ class RideMember {
 
   /// A driver this passenger must ride with; null lets the planner choose.
   String? pinnedDriverId;
+  bool overridesCalendarCar = false;
 
   /// Null means the direction's default (live position going there, the place
   /// coming back from it; the place going there, home coming back).
@@ -116,6 +117,8 @@ class RidePlannerController extends ChangeNotifier {
   final _calendarDrivers = <String>{};
   final _calendarAssignments = <String, String>{};
   bool get calendarRide => eventTitle != null;
+  bool _ignorePreviousPlan = false;
+  bool get ignorePreviousPlan => _ignorePreviousPlan;
 
   RideDirection _direction = RideDirection.toPlace;
   RideMode _mode = RideMode.fastestTotal;
@@ -135,6 +138,7 @@ class RidePlannerController extends ChangeNotifier {
     Map<String, String?> profiles,
   ) {
     eventTitle = draft.title;
+    _ignorePreviousPlan = false;
     venueQuery = draft.place == null ? draft.address : null;
     _direction = link.direction;
     _place = draft.place;
@@ -498,6 +502,22 @@ class RidePlannerController extends ChangeNotifier {
     return null;
   }
 
+  String? effectiveDriverId(RideMember member) {
+    if (member.isDriver) return null;
+    if (member.overridesCalendarCar) return member.pinnedDriverId;
+    if (ignorePreviousPlan) return null;
+    final assigned = _calendarAssignments[member.id];
+    return assigned != null && _member(assigned)?.isDriver == true
+        ? assigned
+        : null;
+  }
+
+  void setIgnorePreviousPlan(bool ignore) {
+    if (!calendarRide || _ignorePreviousPlan == ignore) return;
+    _ignorePreviousPlan = ignore;
+    _changed();
+  }
+
   RideRequest buildRequest({bool refreshStale = false}) => RideRequest(
     direction: _direction,
     placeCheckpointId: _place!.id.isEmpty ? null : _place!.id,
@@ -517,7 +537,7 @@ class RidePlannerController extends ChangeNotifier {
           driverRequired: member.driverRequired,
           isDriver: member.isDriver,
           passengerSeats: member.isDriver ? member.passengerSeats : null,
-          preferredDriverId: member.isDriver ? null : member.pinnedDriverId,
+          preferredDriverId: effectiveDriverId(member),
           origin: effectiveOrigin(member),
           destination: member.destination,
         ),
@@ -616,6 +636,7 @@ class RidePlannerController extends ChangeNotifier {
     if (member == null || member.isDriver) return;
     if (driverId != null && _member(driverId)?.isDriver != true) return;
     member.pinnedDriverId = driverId;
+    member.overridesCalendarCar = true;
     _changed();
   }
 

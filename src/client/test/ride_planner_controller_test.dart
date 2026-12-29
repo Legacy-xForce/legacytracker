@@ -147,7 +147,21 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     var request = rides.requests.single;
     expect(request.participants.last.manualName, 'Guest');
-    expect(request.participants.last.preferredDriverId, isNull);
+    expect(controller.ignorePreviousPlan, false);
+    expect(request.participants.last.preferredDriverId, 'me');
+
+    controller.setIgnorePreviousPlan(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(rides.requests.last.participants.last.preferredDriverId, isNull);
+    controller.pinCar('calendar:-2', 'me');
+    expect(controller.buildRequest().participants.last.preferredDriverId, 'me');
+    controller.pinCar('calendar:-2', null);
+    controller.setIgnorePreviousPlan(false);
+    expect(
+      controller.buildRequest().participants.last.preferredDriverId,
+      isNull,
+    );
+
     controller.setDriverRequired('me', false);
     await Future<void>.delayed(Duration.zero);
     request = rides.requests.last;

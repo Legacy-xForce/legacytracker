@@ -338,6 +338,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           if (current.isEmpty) return const SizedBox.shrink();
           return _PersonSheet(
             member: current.first,
+            pinnedDriverId: _c.effectiveDriverId(current.first),
             name: _c.nameOf(member.id),
             status: _statusOf(current.first),
             drivers: [
@@ -437,7 +438,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
       }
       return 'Driver';
     }
-    final pinned = member.pinnedDriverId;
+    final pinned = _c.effectiveDriverId(member);
     if (plan != null && car != null) {
       return '${pinned == null ? 'In' : 'Always in'} '
           '${_carOf(plan.cars[car].driverId)}';
@@ -567,9 +568,15 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_c.calendarRide)
-          Text(_c.eventTitle!, style: theme.textTheme.titleLarge)
-        else
+        if (_c.calendarRide) ...[
+          Text(_c.eventTitle!, style: theme.textTheme.titleLarge),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ignore previous plan'),
+            value: _c.ignorePreviousPlan,
+            onChanged: _c.setIgnorePreviousPlan,
+          ),
+        ] else
           _Segmented(
             options: const [
               _Segment(
@@ -1914,6 +1921,7 @@ class _IssueChip extends StatelessWidget {
 class _PersonSheet extends StatelessWidget {
   const _PersonSheet({
     required this.member,
+    required this.pinnedDriverId,
     required this.name,
     required this.status,
     required this.drivers,
@@ -1930,6 +1938,7 @@ class _PersonSheet extends StatelessWidget {
   });
 
   final RideMember member;
+  final String? pinnedDriverId;
   final String name;
   final String status;
   final List<RideMember> drivers;
@@ -2065,7 +2074,7 @@ class _PersonSheet extends StatelessWidget {
                     avatar: const Icon(Icons.auto_awesome_rounded, size: 16),
                     showCheckmark: false,
                     label: const Text('Any car'),
-                    selected: member.pinnedDriverId == null,
+                    selected: pinnedDriverId == null,
                     onSelected: (_) => onCar(null),
                   ),
                   for (final driver in drivers)
@@ -2078,7 +2087,7 @@ class _PersonSheet extends StatelessWidget {
                       ),
                       showCheckmark: false,
                       label: Text(_capitalized(carOf(driver.id))),
-                      selected: member.pinnedDriverId == driver.id,
+                      selected: pinnedDriverId == driver.id,
                       onSelected: (_) => onCar(driver.id),
                     ),
                 ],
