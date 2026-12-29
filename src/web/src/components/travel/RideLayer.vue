@@ -2,8 +2,7 @@
 import { Marker, type GeoJSONSource } from 'mapbox-gl';
 import { onBeforeUnmount, shallowRef, watch } from 'vue';
 import { centerShowing, framePadding } from '../../lib/camera';
-import { escapeHtml } from '../../lib/format';
-import { boundsOf, metersBetween, type LatLng } from '../../lib/geo';
+import { boundsOf, circlePolygon, metersBetween, type LatLng } from '../../lib/geo';
 import { redrawAfterStyleLoad } from '../../lib/mapbox';
 import { useInsets, useMap } from '../../lib/mapContext';
 import { palette, themeColor } from '../../lib/palette';
@@ -25,6 +24,7 @@ const insets = useInsets();
 const appearance = useAppearanceStore();
 
 const SOURCE = 'lt-ride-routes';
+const PLACE_AREA = 'lt-ride-place-area';
 const CASING_LAYER = 'lt-ride-casing';
 const ROAD_LAYER = 'lt-ride-road';
 const Z_INDEX = 3;
@@ -100,10 +100,11 @@ function clearMarkers() {
 function clearLayers() {
     const target = map.value;
     if (!target) return;
-    for (const id of [ROAD_LAYER, CASING_LAYER]) {
+    for (const id of [ROAD_LAYER, CASING_LAYER, PLACE_AREA]) {
         if (target.getLayer(id)) target.removeLayer(id);
     }
     if (target.getSource(SOURCE)) target.removeSource(SOURCE);
+    if (target.getSource(PLACE_AREA)) target.removeSource(PLACE_AREA);
 }
 
 function dot(color: string, size: number, label: string): HTMLElement {
@@ -117,13 +118,14 @@ function dot(color: string, size: number, label: string): HTMLElement {
     return el;
 }
 
-function placeMarker(place: Checkpoint): HTMLElement {
-    const el = document.createElement('div');
-    el.className = 'ride-place lt-marker';
-    el.style.zIndex = `${Z_INDEX + 1}`;
-    const glyph = place.emoji ? `<span class="emoji">${escapeHtml(place.emoji)}</span>` : '';
-    el.innerHTML = `${glyph}<span>${escapeHtml(place.name)}</span>`;
-    return el;
+function placeMarker(place: Checkpoint, color: string): HTMLElement {
+    const label = [place.emoji, place.name].filter(Boolean).join(' ');
+    const element = dot(color, 25, label);
+    element.classList.add('ride-place');
+    element.style.zIndex = `${Z_INDEX + 1}`;
+    element.setAttribute('role', 'img');
+    element.setAttribute('aria-label', label);
+    return element;
 }
 
 function thinned(line: LatLng[]): LatLng[] {
@@ -142,7 +144,8 @@ function fit(plan: RidePlan | null, place: Checkpoint | null) {
         points.push(...thinned(car.line));
     }
     if (points.length === 0) return;
-    const key = `${place?.id ?? ''}#${plan ? planGeometryKey(plan) : ''}`;
+    const { top, right, bottom, left } = insets.value;
+    const key = `${top},${right},${bottom},${left}#${place?.id ?? ''}#${plan ? planGeometryKey(plan) : ''}`;
     if (key === fittedKey) return;
     fittedKey = key;
     if (plan) points.push(...(props.people ?? []).map(({ position }) => position));
@@ -152,7 +155,10 @@ function fit(plan: RidePlan | null, place: Checkpoint | null) {
         target.jumpTo({ center: [center.lng, center.lat], zoom });
         return;
     }
-    target.fitBounds(boundsOf(points), { ...framePadding(insets.value, FIT_MARGIN), maxZoom: 16, duration: 0 });
+    const { clientWidth, clientHeight } = target.getContainer();
+    const available = Math.min(clientWidth - left - right, clientHeight - top - bottom);
+    const margin = Math.min(FIT_MARGIN, Math.max(0, available / 4));
+    target.fitBounds(boundsOf(points), { ...framePadding(insets.value, margin), maxZoom: 16, duration: 0 });
 }
 
 function paint() {
@@ -163,6 +169,27 @@ function paint() {
     const plan = props.plan;
     const place = props.place;
     const accent = themeColor('primary');
+    const arrival = themeColor('arrival', '#ff453a');
+
+    if (place) {
+        target.addSource(PLACE_AREA, {
+            type: 'geojson',
+            data: {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                    type: 'Polygon',
+                    coordinates: [circlePolygon({ lat: place.latitude, lng: place.longitude }, place.radius)]
+                }
+            }
+        });
+        target.addLayer({
+            id: PLACE_AREA,
+            type: 'fill',
+            source: PLACE_AREA,
+            paint: { 'fill-color': arrival, 'fill-opacity': 0.14, 'fill-outline-color': arrival }
+        });
+    }
 
     if (plan) {
         const colors = plan.cars.map((_, index) => themeColor(carColorToken(index), accent));
@@ -207,12 +234,10 @@ function paint() {
         });
         plan.cars.forEach((car, index) => {
             for (const stop of car.stops) {
-                if (stop.type === 'destination') continue;
                 if (place && metersBetween(stop.position, { lat: place.latitude, lng: place.longitude }) < AT_PLACE_M) {
                     continue;
                 }
-                const size = stop.type === 'start' ? 16 : 12;
-                const el = dot(colors[index], size, stop.label);
+                const el = dot(stop.type === 'destination' ? arrival : colors[index], 20, stop.label);
                 markers.push(
                     new Marker({ element: el, anchor: 'center' })
                         .setLngLat([stop.position.lng, stop.position.lat])
@@ -223,7 +248,7 @@ function paint() {
     }
     if (place) {
         markers.push(
-            new Marker({ element: placeMarker(place), anchor: 'center' })
+            new Marker({ element: placeMarker(place, arrival), anchor: 'center' })
                 .setLngLat([place.longitude, place.latitude])
                 .addTo(target)
         );
@@ -259,6 +284,7 @@ watch(
 watch(() => [props.plan, props.place], draw);
 watch(() => props.dimmed, fade);
 watch(() => props.people, syncPeople);
+watch(insets, () => fit(props.plan, props.place), { flush: 'post' });
 // Paint cannot read CSS variables, so a new theme redraws the roads with its own colours.
 watch(() => appearance.theme, draw, { flush: 'post' });
 onBeforeUnmount(() => {
@@ -305,22 +331,6 @@ defineExpose({
 }
 
 .ride-place {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 12px 4px 8px;
-    border-radius: var(--radius-full);
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 16px;
-    white-space: nowrap;
-    box-shadow: var(--shadow-level-1);
-    pointer-events: none;
-}
-
-.ride-place .emoji {
-    font-size: 14px;
+    border-width: 4px;
 }
 </style>

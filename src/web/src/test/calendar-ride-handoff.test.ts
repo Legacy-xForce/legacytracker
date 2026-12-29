@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { mount, type VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRideRequest } from '../../../server/src/services/ride-request';
@@ -122,7 +122,11 @@ describe('Calendar ride handoff', { timeout: 20_000 }, () => {
             expect(app.text()).toContain('Guest needs a location');
             expect(optimized).toEqual([]);
 
-            await app.get('select[aria-label="Pickup or drop-off for Guest"]').setValue(`cp:${PICKUP}`);
+            await app.get('[data-fix-member="calendar:-2"]').trigger('click');
+            const dialog = new DOMWrapper(document.body).get('[role="dialog"]');
+            await dialog.get('[data-edit-location]').trigger('click');
+            await new DOMWrapper(document.body).get(`[data-location-choice="cp:${PICKUP}"]`).trigger('click');
+            await dialog.get('[data-close-person]').trigger('click');
             await vi.waitFor(() => expect(app?.find('[data-plan]').exists()).toBe(true), handoffWait);
             const going = leg === 'outbound';
             const expectedLocation = { source: 'checkpoint', checkpoint_id: PICKUP };

@@ -127,7 +127,7 @@ function mountLayer(initial: Partial<Harness> & Pick<Harness, 'plan' | 'place'>)
     return { wrapper, state, map: () => injected[0].value as unknown as Record<string, any> };
 }
 
-const dots = () => [...document.querySelectorAll<HTMLElement>('.ride-stop')];
+const dots = () => [...document.querySelectorAll<HTMLElement>('.ride-stop:not(.ride-place)')];
 
 describe('ride layer', () => {
     it('draws each car as a casing and a coloured road from one source', async () => {
@@ -167,11 +167,11 @@ describe('ride layer', () => {
         expect(document.querySelector('.ride-person')).toBeNull();
     });
 
-    it('marks the place with its name and emoji', async () => {
-        const { wrapper } = mountLayer({ plan: planOf(), place: CABIN });
+    it('marks the place with an arrival dot, its radius and its accessible name', async () => {
+        const { wrapper, map } = mountLayer({ plan: planOf(), place: CABIN });
         await wrapper.vm.$nextTick();
-        expect(document.querySelector('.ride-place')?.textContent).toContain('Cabin');
-        expect(document.querySelector('.ride-place')?.textContent).toContain('🏔️');
+        expect(document.querySelector('.ride-place')?.getAttribute('aria-label')).toBe('🏔️ Cabin');
+        expect(map().getSource('lt-ride-place-area').data.geometry.type).toBe('Polygon');
         wrapper.unmount();
     });
 
@@ -263,6 +263,7 @@ describe('ride layer', () => {
         state.show = false;
         await wrapper.vm.$nextTick();
         expect(map().getSource('lt-ride-routes')).toBeUndefined();
+        expect(map().getSource('lt-ride-place-area')).toBeUndefined();
         expect(map().getLayer('lt-ride-road')).toBeUndefined();
         expect(map().getLayer('lt-ride-casing')).toBeUndefined();
         expect(document.querySelector('.ride-place')).toBeNull();

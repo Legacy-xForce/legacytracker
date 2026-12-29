@@ -74,7 +74,30 @@ import visibilityOff from '@material-symbols/svg-400/rounded/visibility_off.svg?
 import wbTwilight from '@material-symbols/svg-400/rounded/wb_twilight.svg?raw';
 import zoomIn from '@material-symbols/svg-400/rounded/zoom_in.svg?raw';
 
+import flag from '@material-symbols/svg-400/rounded/flag-fill.svg?raw';
+import checkCircle from '@material-symbols/svg-400/rounded/check_circle-fill.svg?raw';
+import personAdd from '@material-symbols/svg-400/rounded/person_add-fill.svg?raw';
+import personFill from '@material-symbols/svg-400/rounded/person-fill.svg?raw';
+import balance from '@material-symbols/svg-400/rounded/balance.svg?raw';
+import link from '@material-symbols/svg-400/rounded/link.svg?raw';
+import navigation from '@material-symbols/svg-400/rounded/navigation-fill.svg?raw';
+import autoAwesome from '@material-symbols/svg-400/rounded/auto_awesome_motion.svg?raw';
+import seat from '@material-symbols/svg-400/rounded/airline_seat_recline_normal.svg?raw';
+import tripOrigin from '@material-symbols/svg-400/rounded/trip_origin.svg?raw';
+import edit from '@material-symbols/svg-400/rounded/edit.svg?raw';
+
 const raw = {
+    flag,
+    checkCircle,
+    personAdd,
+    personFill,
+    balance,
+    link,
+    navigation,
+    autoAwesome,
+    seat,
+    tripOrigin,
+    edit,
     add,
     addReaction,
     api,

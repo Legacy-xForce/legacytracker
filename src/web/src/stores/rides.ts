@@ -495,9 +495,16 @@ export const useRidesStore = defineStore('rides', () => {
     }
 
     function addMember(userId: string, driver = false) {
-        if (member(userId) || members.value.length >= MAX_PEOPLE) return;
-        members.value.push(newMember(userId, driver));
-        changed();
+        addMembers([[userId, driver]]);
+    }
+
+    function addMembers(people: Iterable<readonly [string, boolean]>) {
+        const before = members.value.length;
+        for (const [userId, driver] of people) {
+            if (members.value.length >= MAX_PEOPLE) break;
+            if (!member(userId)) members.value.push(newMember(userId, driver));
+        }
+        if (members.value.length !== before) changed();
     }
 
     function removeMember(userId: string) {
@@ -685,6 +692,7 @@ export const useRidesStore = defineStore('rides', () => {
         setSearchedPlace,
         setDepartAt,
         addMember,
+        addMembers,
         removeMember,
         setDriver,
         setSeats,

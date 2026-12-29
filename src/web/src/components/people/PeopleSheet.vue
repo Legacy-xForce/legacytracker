@@ -7,14 +7,35 @@ const props = defineProps<{
     /** Collapsed, the sheet still shows its header, so it is obvious there's something to pull up. */
     collapsedHeight: number;
     expandedHeight: number;
+    /** The ride planner has a third snap point above its resting height. */
+    fullHeight?: number;
+    planner?: boolean;
 }>();
 const expanded = defineModel<boolean>('expanded', { required: true });
+const full = defineModel<boolean>('full', { default: false });
 
 const dragHeight = ref<number | null>(null);
 let start: { y: number; height: number } | null = null;
 let last = { y: 0, time: 0, velocity: 0 };
 
-const height = computed(() => dragHeight.value ?? (expanded.value ? props.expandedHeight : props.collapsedHeight));
+const stops = computed(() =>
+    props.fullHeight && props.fullHeight > props.expandedHeight
+        ? [props.collapsedHeight, props.expandedHeight, props.fullHeight]
+        : [props.collapsedHeight, props.expandedHeight]
+);
+const restingHeight = computed(
+    () => (full.value && props.fullHeight) || (expanded.value ? props.expandedHeight : props.collapsedHeight)
+);
+const height = computed(() => dragHeight.value ?? restingHeight.value);
+
+function snap(index: number) {
+    expanded.value = index > 0;
+    full.value = index > 1;
+}
+
+function cycle() {
+    snap((stops.value.indexOf(restingHeight.value) + 1) % stops.value.length);
+}
 
 function onPointerDown(event: PointerEvent) {
     // Buttons in the header (back) keep their own meaning.
@@ -28,7 +49,7 @@ function onPointerMove(event: PointerEvent) {
     if (!start) return;
     const dy = event.clientY - start.y;
     if (dragHeight.value === null && Math.abs(dy) < 6) return;
-    dragHeight.value = Math.min(props.expandedHeight, Math.max(props.collapsedHeight, start.height - dy));
+    dragHeight.value = Math.min(stops.value.at(-1)!, Math.max(props.collapsedHeight, start.height - dy));
     const elapsed = event.timeStamp - last.time;
     if (elapsed > 0) last = { y: event.clientY, time: event.timeStamp, velocity: (event.clientY - last.y) / elapsed };
 }
@@ -36,13 +57,19 @@ function onPointerMove(event: PointerEvent) {
 function onPointerUp() {
     if (!start) return;
     start = null;
-    if (dragHeight.value === null) {
-        expanded.value = !expanded.value;
+    const dragged = dragHeight.value;
+    if (dragged === null) {
+        cycle();
         return;
     }
-    // A flick decides; otherwise the nearer end.
-    if (Math.abs(last.velocity) > 0.5) expanded.value = last.velocity < 0;
-    else expanded.value = dragHeight.value > (props.collapsedHeight + props.expandedHeight) / 2;
+    const heights = stops.value;
+    const nearest = heights.reduce(
+        (best, point, index) => (Math.abs(point - dragged) < Math.abs(heights[best] - dragged) ? index : best),
+        0
+    );
+    if (last.velocity < -0.5) snap(Math.min(heights.length - 1, nearest + Number(heights[nearest] < dragged)));
+    else if (last.velocity > 0.5) snap(Math.max(0, nearest - Number(heights[nearest] > dragged)));
+    else snap(nearest);
     dragHeight.value = null;
 }
 </script>
@@ -66,14 +93,20 @@ function onPointerUp() {
         :style="{ height: `${height}px` }"
     >
         <header
-            class="flex h-[68px] shrink-0 cursor-grab touch-none flex-col items-center select-none"
+            class="flex shrink-0 cursor-grab touch-none flex-col items-center select-none"
+            :class="planner ? 'h-7' : 'h-[68px]'"
+            :role="planner ? 'button' : undefined"
+            :tabindex="planner ? 0 : undefined"
+            :aria-label="planner ? 'Resize ride planner' : undefined"
+            @keydown.enter.self.prevent="cycle"
+            @keydown.space.self.prevent="cycle"
             @pointerdown="onPointerDown"
             @pointermove="onPointerMove"
             @pointerup="onPointerUp"
             @pointercancel="onPointerUp"
         >
             <span class="bg-on-surface-variant/40 mt-2.5 h-1 w-9 rounded-full" />
-            <div class="flex w-full flex-1 items-center px-5">
+            <div v-if="!planner" class="flex w-full flex-1 items-center px-5">
                 <slot name="header" />
             </div>
         </header>

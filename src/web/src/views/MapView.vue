@@ -97,6 +97,7 @@ const accountMenu = ref(false);
 const appearanceOpen = ref(false);
 const apiTokensOpen = ref(false);
 const sheetExpanded = ref(false);
+const rideSheetFull = ref(false);
 // The sheet's rows show "here for 12m": no need to tick them while it's collapsed.
 const now = useNow(1_000, sheetExpanded);
 const selectedId = ref<string | null>(null);
@@ -140,10 +141,28 @@ const selected = computed(() => (selectedId.value ? (peers.peers.get(selectedId.
 const replaying = computed(() => history.playing !== null);
 
 const expandedHeight = computed(() => Math.round(viewportHeight.value * 0.6));
+const collapsedHeight = computed(() =>
+    view.value === 'ride'
+        ? Math.max(Math.round(viewportHeight.value * 0.1), Math.min(190, expandedHeight.value - 24))
+        : SHEET_HEADER
+);
+const rideFullHeight = computed(() => Math.max(expandedHeight.value, viewportHeight.value - 72));
+const sheetHeight = computed(() =>
+    view.value === 'ride' && rideSheetFull.value
+        ? rideFullHeight.value
+        : sheetExpanded.value
+          ? expandedHeight.value
+          : collapsedHeight.value
+);
 const insets = computed<Insets>(() =>
-    wide.value
+    wide.value && view.value !== 'ride'
         ? { top: 72, right: 72, bottom: 16, left: 404 }
-        : { top: 72, right: 0, bottom: sheetExpanded.value ? expandedHeight.value : SHEET_HEADER, left: 0 }
+        : {
+              top: 72,
+              right: 0,
+              bottom: view.value === 'ride' && rideSheetFull.value ? expandedHeight.value : sheetHeight.value,
+              left: 0
+          }
 );
 
 function select(id: string) {
@@ -179,6 +198,7 @@ function back() {
 // Leaving the tab drops the editor with it.
 watch(view, (now) => {
     if (now !== 'places') placeDraft.value = null;
+    if (now !== 'ride') rideSheetFull.value = false;
 });
 
 function showPlaces() {
@@ -473,12 +493,32 @@ watch(replaying, (isReplaying) => {
             <Icon name="add" :size="32" class="text-primary" />
         </div>
 
-        <div class="absolute top-3 z-[1000] flex items-center gap-2" :class="wide ? 'left-[404px]' : 'left-4'">
+        <div
+            v-if="view !== 'ride'"
+            class="absolute top-3 z-[1000] flex items-center gap-2"
+            :class="wide ? 'left-[404px]' : 'left-4'"
+        >
             <StatusPill :status="peers.status" />
             <ViewersStack :viewers="peers.viewers" :self-id="selfId" />
         </div>
 
-        <div class="absolute top-3 right-3 z-[1001] flex flex-col items-end gap-3">
+        <div v-if="view === 'ride'" class="absolute top-3 right-3 left-3 z-[1000] flex items-center gap-2.5">
+            <IconButton
+                icon="arrowBack"
+                label="Back to Travel"
+                class="bg-surface-container-high shadow-level-2 size-12"
+                @click="showTravel"
+            />
+            <h2
+                class="bg-surface-container-high shadow-level-2 type-title-sm flex min-w-0 items-center gap-2 rounded-full px-4 py-2.5 font-bold"
+            >
+                <Icon name="directionsCar" :size="18" class="text-primary" /><span class="truncate"
+                    >Group Ride Planner</span
+                >
+            </h2>
+        </div>
+
+        <div v-if="view !== 'ride'" class="absolute top-3 right-3 z-[1001] flex flex-col items-end gap-3">
             <AppSwitcher current="tracker" />
             <PopoverMenu v-model="accountMenu">
                 <template #trigger>
@@ -554,9 +594,10 @@ watch(replaying, (isReplaying) => {
 
         <!-- Bottom right, clear of the Mapbox attribution: under the zoom buttons on wide screens, above the sheet on phones. -->
         <div
+            v-if="view !== 'ride'"
             class="duration-medium absolute right-3 z-[1000] flex flex-col items-end gap-3 transition-[bottom]"
             :class="wide ? 'bottom-8' : undefined"
-            :style="wide ? undefined : { bottom: `${(sheetExpanded ? expandedHeight : SHEET_HEADER) + 12}px` }"
+            :style="wide ? undefined : { bottom: `${sheetHeight + 12}px` }"
         >
             <MapControlGroup v-if="wide">
                 <MapControlButton icon="add" label="Zoom in" @click="mapView?.zoomBy(1)" />
@@ -573,8 +614,11 @@ watch(replaying, (isReplaying) => {
 
         <PeopleSheet
             v-model:expanded="sheetExpanded"
-            :wide="wide"
-            :collapsed-height="SHEET_HEADER"
+            :wide="wide && view !== 'ride'"
+            v-model:full="rideSheetFull"
+            :planner="view === 'ride'"
+            :full-height="view === 'ride' ? rideFullHeight : undefined"
+            :collapsed-height="collapsedHeight"
             :expanded-height="expandedHeight"
         >
             <template #header>
@@ -651,23 +695,14 @@ watch(replaying, (isReplaying) => {
                 <template v-else>
                     <IconButton
                         icon="arrowBack"
-                        :label="
-                            view === 'history'
-                                ? 'Back'
-                                : view === 'ride'
-                                  ? 'Back to Travel'
-                                  : groupIds
-                                    ? 'Group'
-                                    : 'All people'
-                        "
+                        :label="view === 'history' ? 'Back' : groupIds ? 'Group' : 'All people'"
                         class="-ml-2"
-                        @click="view === 'history' ? closeHistory() : view === 'ride' ? showTravel() : back()"
+                        @click="view === 'history' ? closeHistory() : back()"
                     />
                     <div v-if="view === 'history'" class="ml-1.5 min-w-0">
                         <h2 class="type-title-md leading-tight font-bold">Location history</h2>
                         <p class="type-body-sm text-on-surface-variant truncate">{{ history.userName }}</p>
                     </div>
-                    <h2 v-else-if="view === 'ride'" class="type-title-md ml-1.5 font-bold">Plan a group ride</h2>
                     <h2 v-else class="type-title-md ml-1.5">{{ groupIds ? 'Group' : 'All people' }}</h2>
                 </template>
             </template>

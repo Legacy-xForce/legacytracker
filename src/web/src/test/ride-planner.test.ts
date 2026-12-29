@@ -1,4 +1,4 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RidePlanner from '../components/travel/RidePlanner.vue';
@@ -129,10 +129,34 @@ async function settle() {
     await flushPromises();
 }
 
-async function choose(selector: string, value: string, index = 0) {
-    const select = wrapper.findAll<HTMLSelectElement>(selector)[index];
-    select.element.value = value;
-    await select.trigger('change');
+function dialog() {
+    return new DOMWrapper(document.body).findAll('[role="dialog"]').at(-1)!;
+}
+
+async function chooseLocation(side: 'origin' | 'destination', value: string) {
+    await dialog().get(`[data-edit-location="${side}"]`).trigger('click');
+    await dialog().get(`[data-location-choice="${value}"]`).trigger('click');
+}
+
+async function choosePlace() {
+    await wrapper.get('[data-open-place]').trigger('click');
+    await dialog().get('[data-place="cabin"]').trigger('click');
+}
+
+async function addPeople(...people: string[]) {
+    await wrapper.get('[data-open-add]').trigger('click');
+    for (const id of people) await dialog().get(`[data-add-member="${id}"]`).trigger('click');
+    await dialog().get('[data-add-confirm]').trigger('click');
+}
+
+async function editPerson(id: string) {
+    await wrapper.get(`[data-edit-member="${id}"]`).trigger('click');
+}
+
+async function setRole(id: string, role: 'driver' | 'passenger') {
+    await editPerson(id);
+    await dialog().get(`[data-role="${role}"]`).trigger('click');
+    await dialog().get('[data-close-person]').trigger('click');
 }
 
 beforeEach(async () => {
@@ -171,56 +195,67 @@ describe('ride planner panel', () => {
         expect(wrapper.findAll('[data-member]')).toHaveLength(1);
         expect(wrapper.find('[data-member]').text()).toContain('You');
         expect(wrapper.find('[data-missing]').text()).toBe('Pick where everyone is going.');
-        const options = wrapper.findAll('[data-place] option').map((o) => o.text());
-        expect(options).toEqual(['Choose a saved place', 'Bea home', 'Lakeside Cabin']);
+        await wrapper.findAll('[data-ride-planner] ol button')[0].trigger('click');
+        expect(dialog().text()).toContain('Where is everyone going?');
+        expect(
+            dialog()
+                .findAll('[data-place]')
+                .map((option) => option.text())
+        ).toEqual(['Bea home', 'Lakeside Cabin']);
     });
 
     it('plans once there is a place and a rider, and shows the cars', async () => {
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         expect(wrapper.findAll('[data-member]')).toHaveLength(2);
         await settle();
         expect(optimizeBodies).toHaveLength(1);
 
         const car = wrapper.find(`[data-car="${ME}"]`);
-        expect(car.text()).toContain('You (driver)');
+        expect(car.text()).toContain('Your car');
         expect(car.text()).toContain('1 of 3 seats');
         expect(car.text()).toContain('+5 min for riders');
         const lines = car.findAll('ol li').map((li) => li.text().replace(/\s+/g, ' '));
-        expect(lines[0]).toContain('Start · Ada home');
-        expect(lines[1]).toContain('Pick up Bea · Bea home · +4 min');
-        expect(lines[2]).toContain('Drop off Bea · Lakeside Cabin');
-        expect(lines[3]).toContain('Arrive · Lakeside Cabin (with Bea)');
+        expect(lines[0]).toMatch(/Start.*Live position/);
+        expect(lines[1]).toMatch(/Pick up Bea.*Live position · \+4 min/);
+        expect(lines[2]).toMatch(/Drop off Bea.*Live position/);
+        expect(lines[3]).toMatch(/Arrive.*Lakeside Cabin \(with Bea\)/);
         expect(wrapper.find('[data-missing]').exists()).toBe(false);
     });
 
     it('changes seats, role and mode, each asking again', async () => {
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
+        expect(wrapper.find('[data-mode]').exists()).toBe(false);
         await wrapper.find('[data-seats-up]').trigger('click');
-        await choose('[data-mode]', 'balanced_detours');
+        await setRole('b', 'driver');
         await settle();
-        expect(optimizeBodies).toHaveLength(2);
-        expect(optimizeBodies[1]).toMatchObject({
+        await wrapper.get('[data-mode="balanced_detours"]').trigger('click');
+        await settle();
+        expect(optimizeBodies).toHaveLength(3);
+        expect(optimizeBodies[2]).toMatchObject({
             mode: 'balanced_detours',
             participants: [{ user_id: ME, passenger_seats: 4 }, { user_id: 'b' }]
         });
-        await wrapper.find('[data-member] [data-role="passenger"]').trigger('click');
+        await setRole('b', 'passenger');
+        await setRole(ME, 'passenger');
         // No driver left: nothing to ask, and the panel says why.
         expect(wrapper.find('[data-missing]').text()).toContain('has to drive');
     });
 
     it('lets a rider be locked to a car once there are two', async () => {
         await mountPlanner(peer('b', 'Bea'), peer('c', 'Cy'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
-        await choose('[data-add-member]', 'c');
-        expect(wrapper.find('[data-pin]').exists()).toBe(false);
-        await wrapper.findAll('[data-member]')[1].find('[data-role="driver"]').trigger('click');
-        await choose('[data-pin]', 'b');
+        await choosePlace();
+        await addPeople('b', 'c');
+        await editPerson('c');
+        expect(dialog().findAll('[data-car-option]')).toHaveLength(2);
+        await dialog().get('[data-close-person]').trigger('click');
+        await setRole('b', 'driver');
+        await editPerson('c');
+        await dialog().get('[data-car-option="b"]').trigger('click');
         await settle();
         expect(optimizeBodies.at(-1)?.participants).toContainEqual({
             user_id: 'c',
@@ -231,14 +266,15 @@ describe('ride planner panel', () => {
 
     it('goes back home: new labels, and a blocker for whoever has no home', async () => {
         await mountPlanner(peer('b', 'Bea', { homeCheckpointId: 'home1' }));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
         await wrapper.find('[data-direction="from_place"]').trigger('click');
-        expect(wrapper.text()).toContain('Where is everyone leaving from?');
-        expect(wrapper.find('[data-blockers]').text()).toBe('You have no home set. Choose where to drop you off.');
+        expect(wrapper.text()).toContain('Leaving from');
+        expect(wrapper.find('[data-blockers]').text()).toContain('You have no home set. Choose where to drop you off.');
         // Your own drop-off can be a place instead.
-        await choose('[data-destination]', 'cp:home1');
+        await wrapper.get('[data-fix-member]').trigger('click');
+        await chooseLocation('destination', 'cp:home1');
         expect(wrapper.find('[data-blockers]').exists()).toBe(false);
         await settle();
         expect(optimizeBodies.at(-1)).toMatchObject({
@@ -254,9 +290,10 @@ describe('ride planner panel', () => {
         await mountPlanner(
             peer('b', 'Bea', { sharing: false, homeCheckpointId: 'home1', latitude: null, longitude: null })
         );
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
-        expect(wrapper.findAll('[data-origin]')[1].findAll('option')[0].text()).toBe('Home (location hidden)');
+        await choosePlace();
+        await addPeople('b');
+        await editPerson('b');
+        expect(dialog().get('[data-edit-location="origin"]').text()).toContain('Bea home');
         await settle();
         expect(optimizeBodies[0].participants).toContainEqual({
             user_id: 'b',
@@ -267,8 +304,8 @@ describe('ride planner panel', () => {
 
     it('places assigned riders at their home center or their shared position as they move', async () => {
         await mountPlanner(peer('b', 'Bea', { homeCheckpointId: 'home1', latitude: 43.7002 }));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
         const rides = useRidesStore();
         const marker = () => rides.mapPeople.find(({ id }) => id === 'b');
@@ -282,27 +319,32 @@ describe('ride planner panel', () => {
 
     it('removes someone, but never you', async () => {
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-add-member]', 'b');
-        expect(wrapper.findAll('[data-remove]')).toHaveLength(1);
-        await wrapper.find('[data-remove]').trigger('click');
+        await addPeople('b');
+        await editPerson(ME);
+        expect(dialog().find('[data-remove]').exists()).toBe(false);
+        await dialog().get('[data-close-person]').trigger('click');
+        await editPerson('b');
+        await dialog().get('[data-remove]').trigger('click');
         expect(wrapper.findAll('[data-member]')).toHaveLength(1);
     });
 
     it('sets a departure time and goes back to leaving now', async () => {
         await mountPlanner(peer('b', 'Bea'));
         expect(wrapper.find('[data-leave-now]').exists()).toBe(false);
-        const input = wrapper.find<HTMLInputElement>('[data-depart]');
+        await wrapper.get('[data-open-depart]').trigger('click');
+        const input = dialog().get<HTMLInputElement>('[data-depart]');
         input.element.value = '2030-01-02T07:30';
         await input.trigger('change');
         expect(useRidesStore().departAt).toBe(new Date('2030-01-02T07:30').getTime());
+        await dialog().get('[data-close-depart]').trigger('click');
         await wrapper.find('[data-leave-now]').trigger('click');
         expect(useRidesStore().departAt).toBeNull();
     });
 
     it('links each car to Google Maps, only over https', async () => {
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
         const link = wrapper.find('[data-open-maps]');
         expect(link.attributes('href')).toBe(mapsUrl);
@@ -310,7 +352,7 @@ describe('ride planner panel', () => {
         expect(link.attributes('rel')).toContain('noopener');
 
         mapsUrl = 'javascript:alert(1)';
-        await choose('[data-mode]', 'balanced_detours');
+        useRidesStore().retry();
         await settle();
         expect(wrapper.find('[data-open-maps]').exists()).toBe(false);
     });
@@ -319,8 +361,8 @@ describe('ride planner panel', () => {
         const writeText = vi.fn().mockResolvedValue(undefined);
         vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
         await wrapper.find('[data-copy-link]').trigger('click');
         expect(writeText).toHaveBeenCalledWith(mapsUrl);
@@ -329,8 +371,8 @@ describe('ride planner panel', () => {
     it('explains a warning and offers fresh positions for an old one', async () => {
         planWarnings = [{ code: 'stale_gps_location', message: 'old', user_id: 'b' }];
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
         expect(wrapper.find('[data-warnings]').text()).toContain("Bea's position is old");
         planWarnings = [];
@@ -344,8 +386,8 @@ describe('ride planner panel', () => {
         optimizeAnswer = async () =>
             jsonResponse({ error: 'no_feasible_plan', warnings: [{ code: 'insufficient_seats' }] }, 422);
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-place]', 'cabin');
-        await choose('[data-add-member]', 'b');
+        await choosePlace();
+        await addPeople('b');
         await settle();
         expect(wrapper.find('[role="alert"]').text()).toContain('not enough seats');
         expect(wrapper.findAll('[data-member]')).toHaveLength(2);
@@ -358,7 +400,7 @@ describe('ride planner panel', () => {
 
     it('forgets the squad when it is closed', async () => {
         await mountPlanner(peer('b', 'Bea'));
-        await choose('[data-add-member]', 'b');
+        await addPeople('b');
         wrapper.unmount();
         expect(useRidesStore().members).toEqual([]);
     });
