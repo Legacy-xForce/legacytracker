@@ -912,8 +912,8 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: change.added
                           ? (theme.brightness == Brightness.dark
-                                ? Colors.greenAccent.shade100
-                                : Colors.green.shade900)
+                                ? AppPalette.rideAdditionOnDark
+                                : AppPalette.rideAdditionOnLight)
                           : scheme.error,
                     ),
                   ),

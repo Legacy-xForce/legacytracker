@@ -18,6 +18,10 @@ abstract final class AppPalette {
   static const hidden = Color(0xFF607D8B);
   static const missing = Color(0xFFFF5252);
 
+  // Ride assignment additions, with separate foregrounds for light and dark surfaces.
+  static const rideAdditionOnLight = Color(0xFF1B5E20);
+  static const rideAdditionOnDark = Color(0xFFB9F6CA);
+
   // People who haven't been heard from in a while.
   static const stale = Color(0xFF9E9E9E);
   static const staleDark = Color(0xFF757575);
