@@ -18,7 +18,7 @@ import {
   latestPositions,
   loadCheckpoints,
   loadHomes,
-} from "../src/services/ride-locations";
+} from "../src/services/ride-location-repository";
 
 const url = process.env.RIDE_TEST_DATABASE_URL;
 const SCHEMA = `ride_test_${process.pid}`;

@@ -57,8 +57,8 @@ import {
   latestPositions,
   loadCheckpoints,
   loadHomes,
-  memoryIsNewer,
-} from "./services/ride-locations";
+} from "./services/ride-location-repository";
+import { memoryIsNewer } from "./services/ride-locations";
 import { planRide } from "./services/ride-planner";
 import { MAX_PARTICIPANTS, parseRideRequest } from "./services/ride-request";
 import { createRoutingProvider } from "./services/routing";
