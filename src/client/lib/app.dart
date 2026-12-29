@@ -40,6 +40,8 @@ import 'src/data/models/user_model.dart';
 class App extends StatelessWidget {
   App({super.key});
 
+  final _authenticatedApp = GlobalKey<_AuthenticatedAppState>();
+
   final OidcService oidcService = OidcService(
     issuer: AppConstants.authBaseUrl,
     clientId: AppConstants.oidcClientId,
@@ -204,7 +206,12 @@ class App extends StatelessWidget {
       builder: (context, child) =>
           ConnectionBannerOverlay(child: child ?? const SizedBox.shrink()),
       // Blocks builds the server no longer supports, signed in or not.
-      home: UpdateRequiredGate(child: CalendarRideLinkGate(child: _home(auth))),
+      home: UpdateRequiredGate(
+        child: CalendarRideLinkGate(
+          tracking: () => _authenticatedApp.currentState?._trackingController,
+          child: _home(auth),
+        ),
+      ),
     );
   }
 
@@ -217,6 +224,7 @@ class App extends StatelessWidget {
     // user can sign in would only bury the install fix behind a dialog.
     return AutoUpdateSetupGate(
       child: AuthenticatedApp(
+        key: _authenticatedApp,
         selfId: auth.profile?.id ?? '',
         profile: auth.profile,
       ),

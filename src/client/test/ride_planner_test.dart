@@ -7,11 +7,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:legacytracker/src/data/models/checkpoint.dart';
 import 'package:legacytracker/src/data/models/ride_plan.dart';
+import 'package:legacytracker/src/data/models/location_model.dart';
 import 'package:legacytracker/src/data/models/user_model.dart';
 import 'package:legacytracker/src/data/network/leaderboard_service.dart';
 import 'package:legacytracker/src/data/network/ride_service.dart';
 import 'package:legacytracker/src/features/travel/ride_planner_controller.dart';
 import 'package:legacytracker/src/features/travel/ride_planner_screen.dart';
+import 'package:legacytracker/src/features/travel/ride_route_map.dart';
 import 'package:legacytracker/src/features/travel/travel_tab.dart';
 
 // Florence, Pisa and Siena, from the server's own encoder.
@@ -249,6 +251,45 @@ void main() {
     await choosePlace(tester);
     await addPeople(tester, ['bob']);
   }
+
+  testWidgets('the map places a rider at home or at their latest shared fix', (
+    tester,
+  ) async {
+    final controller = await pumpPlanner(tester);
+    final home = controller.homeOf('bob')!;
+    controller.addMembers([
+      (controller.candidates.firstWhere((user) => user.id == 'bob'), false),
+    ]);
+    controller.setPlace(controller.checkpoints.first);
+    final member = controller.members.firstWhere(
+      (member) => member.id == 'bob',
+    );
+    member.user.lastLocation = LocationPoint(
+      latitude: home.latitude + 0.0002,
+      longitude: home.longitude,
+    );
+    await tester.pumpAndSettle();
+
+    RideRouteMap map() =>
+        tester.widget<RideRouteMap>(find.byType(RideRouteMap));
+    RideMapPerson rider() =>
+        map().people.firstWhere((person) => person.id == 'bob');
+    expect(rider().position, home.center);
+    expect(rider().color, map().colors.first);
+    final route = map().plan;
+
+    member.user.lastLocation = LocationPoint(
+      latitude: home.latitude + 0.02,
+      longitude: home.longitude,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: RidePlannerScreen(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    expect(rider().position.latitude, home.latitude + 0.02);
+    expect(rider().color, map().colors.first);
+    expect(map().plan, same(route));
+  });
 
   group('setting up the trip', () {
     testWidgets('starts with you as the driver and a checklist', (

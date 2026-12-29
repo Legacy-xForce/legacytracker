@@ -176,6 +176,7 @@ class _TravelTabState extends State<TravelTab> {
       MaterialPageRoute(
         builder: (_) => RidePlannerScreen(
           controller: controller,
+          tracking: tracking,
           tokenService: tokens,
           onClosed: () {
             service.close();

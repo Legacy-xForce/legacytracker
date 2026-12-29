@@ -199,8 +199,23 @@ class TrackingController extends ChangeNotifier with WidgetsBindingObserver {
     _syncMapActive();
   }
 
+  int _openRideMaps = 0;
+
+  /// Keep live positions flowing while a ride map is open over another tab.
+  VoidCallback openRideMap() {
+    _openRideMaps++;
+    _syncMapActive();
+    return () {
+      _openRideMaps--;
+      _syncMapActive();
+    };
+  }
+
   void _syncMapActive() {
-    backend.setMapActive(_isAppForeground && _isMapTabSelected);
+    if (_disposed) return;
+    backend.setMapActive(
+      _isAppForeground && (_isMapTabSelected || _openRideMaps > 0),
+    );
   }
 
   // ── Tracking ──────────────────────────────────────────────────────────────

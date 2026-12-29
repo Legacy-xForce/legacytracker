@@ -6,7 +6,7 @@ import { defineComponent, h, shallowReactive, type ShallowRef } from 'vue';
 import PeersMap from '../components/PeersMap.vue';
 import RideLayer from '../components/travel/RideLayer.vue';
 import { useMap } from '../lib/mapContext';
-import { parseRidePlan, planGeometryKey, type RidePlan } from '../lib/ride-plan';
+import { parseRidePlan, planGeometryKey, type RideMapPerson, type RidePlan } from '../lib/ride-plan';
 import { parseCheckpoints, type Checkpoint } from '../stores/checkpoints';
 
 beforeAll(() => {
@@ -98,6 +98,7 @@ interface Harness {
     place: Checkpoint | null;
     dimmed: boolean;
     show: boolean;
+    people?: RideMapPerson[];
 }
 
 /** The layer inside a real PeersMap, driven by reactive props so a test can replan and fade it. */
@@ -116,7 +117,9 @@ function mountLayer(initial: Partial<Harness> & Pick<Harness, 'plan' | 'place'>)
         slots: {
             default: () => [
                 h(grabber),
-                state.show ? h(RideLayer, { plan: state.plan, place: state.place, dimmed: state.dimmed }) : null
+                state.show
+                    ? h(RideLayer, { plan: state.plan, place: state.place, dimmed: state.dimmed, people: state.people })
+                    : null
             ]
         }
     });
@@ -138,6 +141,30 @@ describe('ride layer', () => {
         expect(map().getLayer('lt-ride-casing')).toBeDefined();
         expect(map().getLayer('lt-ride-road').paint['line-color']).toEqual(['get', 'color']);
         wrapper.unmount();
+    });
+
+    it('keeps a car-coloured avatar above the pickup while live movement leaves the route intact', async () => {
+        const rider: RideMapPerson = {
+            id: 'p1',
+            name: 'Bea',
+            position: { lat: 43.75, lng: 10.45 },
+            carIndex: 1,
+            planned: false
+        };
+        const { wrapper, state, map } = mountLayer({ plan: planOf({ drivers: 2 }), place: CABIN, people: [rider] });
+        await wrapper.vm.$nextTick();
+        const avatar = document.querySelector<HTMLElement>('.ride-person')!;
+        expect(avatar.title).toBe('Bea');
+        expect(Number(avatar.style.zIndex)).toBeGreaterThan(Number(dots()[0].style.zIndex));
+        expect(avatar.firstElementChild?.getAttribute('style')).toContain('width: 26px');
+        expect(avatar.innerHTML).toContain('var(--color-paused)');
+        const route = map().getSource('lt-ride-routes');
+        state.people = [{ ...rider, position: { lat: 43.78, lng: 10.46 } }];
+        await wrapper.vm.$nextTick();
+        expect(document.querySelector('.ride-person')).toBe(avatar);
+        expect(map().getSource('lt-ride-routes')).toBe(route);
+        wrapper.unmount();
+        expect(document.querySelector('.ride-person')).toBeNull();
     });
 
     it('marks the place with its name and emoji', async () => {

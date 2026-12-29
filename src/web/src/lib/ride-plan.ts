@@ -98,6 +98,23 @@ export interface RidePlan {
     warnings: RideWarning[];
 }
 
+export interface RideMapPerson {
+    id: string;
+    name: string;
+    position: LatLng;
+    carIndex: number;
+    planned: boolean;
+}
+
+export function carIndexOf(plan: RidePlan | null, id: string): number {
+    const cars = plan?.cars ?? [];
+    const driverIndex = cars.findIndex((car) => car.driverId === id);
+    if (driverIndex >= 0) return driverIndex;
+    return cars.findIndex((car) =>
+        car.stops.some((stop) => (stop.type !== 'start' && stop.userId === id) || stop.passengerIds.includes(id))
+    );
+}
+
 /**
  * The theme tokens the cars are drawn in, in order (a plan has at most a handful). Tokens rather
  * than colours, so every theme reads; the map reads them with `themeColor`, the panel as CSS.

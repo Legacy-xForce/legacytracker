@@ -23,6 +23,13 @@ const _fallbackCenter = LatLng(42.5, 12.5);
 /// result is the same box and the native call stays cheap.
 const _maxFitPointsPerCar = 120;
 
+typedef RideMapPerson = ({
+  String id,
+  String name,
+  LatLng position,
+  Color color,
+});
+
 /// One dot on the map: a stop of a car's route.
 typedef RideStopDot = ({
   String id,
@@ -130,10 +137,12 @@ class RideRouteMap extends StatefulWidget {
     this.fitPadding = const EdgeInsets.all(40),
     this.fitRequest = 0,
     this.home,
+    this.people = const [],
   });
 
   final RidePlan? plan;
   final Checkpoint? place;
+  final List<RideMapPerson> people;
 
   /// One colour per car, matching the route cards.
   final List<Color> colors;
@@ -270,6 +279,36 @@ class _RideRouteMapState extends State<RideRouteMap> {
         );
       }
     }
+    final groups = <(String, String), List<RideMapPerson>>{};
+    for (final person in widget.people) {
+      final point = person.position;
+      groups
+          .putIfAbsent((
+            point.latitude.toStringAsFixed(5),
+            point.longitude.toStringAsFixed(5),
+          ), () => [])
+          .add(person);
+    }
+    for (final group in groups.values) {
+      for (var index = 0; index < group.length; index++) {
+        final person = group[index];
+        final marker = MarkerPerson(id: person.id, name: person.name);
+        final image = _imageFor(
+          'avatar:$_iconEpoch:${person.id}:${person.name}:${person.color.toARGB32()}',
+          () => _icons.rideAvatar(marker, person.color),
+        );
+        if (image == null) continue;
+        markers.add(
+          MapMarker(
+            id: 'avatar:${person.id}',
+            position: person.position,
+            image: image,
+            layer: MapMarkerLayer.person,
+            iconOffset: Offset((index - (group.length - 1) / 2) * 28, 0),
+          ),
+        );
+      }
+    }
     _scene
       ..polylines = rideLines(plan, colors, opacity: fade)
       ..checkpoints = [
@@ -292,6 +331,9 @@ class _RideRouteMapState extends State<RideRouteMap> {
     final points = rideFitPoints(widget.plan, widget.place);
     if (points.isEmpty) return;
     _fittedKey = key;
+    if (widget.plan != null) {
+      points.addAll(widget.people.map((person) => person.position));
+    }
     final pad = widget.fitPadding;
     final insets = MbxEdgeInsets(
       top: pad.top,

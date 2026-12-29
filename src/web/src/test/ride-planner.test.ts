@@ -265,6 +265,21 @@ describe('ride planner panel', () => {
         });
     });
 
+    it('places assigned riders at their home center or their shared position as they move', async () => {
+        await mountPlanner(peer('b', 'Bea', { homeCheckpointId: 'home1', latitude: 43.7002 }));
+        await choose('[data-place]', 'cabin');
+        await choose('[data-add-member]', 'b');
+        await settle();
+        const rides = useRidesStore();
+        const marker = () => rides.mapPeople.find(({ id }) => id === 'b');
+        expect(marker()).toMatchObject({ carIndex: 0, position: { lat: 43.7, lng: 10.4 }, planned: false });
+
+        const peers = usePeersStore();
+        peers.peers = new Map(peers.peers).set('b', peer('b', 'Bea', { homeCheckpointId: 'home1', latitude: 43.75 }));
+        expect(marker()).toMatchObject({ carIndex: 0, position: { lat: 43.75, lng: 10.4 }, planned: false });
+        expect(optimizeBodies).toHaveLength(1);
+    });
+
     it('removes someone, but never you', async () => {
         await mountPlanner(peer('b', 'Bea'));
         await choose('[data-add-member]', 'b');

@@ -400,7 +400,7 @@ watch(replaying, (isReplaying) => {
     <div class="bg-surface relative h-full overflow-hidden">
         <PeersMap
             ref="mapView"
-            :peers="onMap"
+            :peers="view === 'ride' ? [] : onMap"
             :self-id="selfId"
             :selected-id="selectedId"
             :now="mapNow"
@@ -431,6 +431,7 @@ watch(replaying, (isReplaying) => {
                 :plan="rides.plan"
                 :place="rides.place"
                 :dimmed="rides.loading"
+                :people="rides.mapPeople"
             />
             <EventsLayer v-if="events.available && events.enabled && !replaying" :events="events.events" />
             <ReplayLayer

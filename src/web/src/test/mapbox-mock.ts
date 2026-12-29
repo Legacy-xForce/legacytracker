@@ -300,6 +300,7 @@ export class AttributionControl {
 export class Marker {
     readonly element: HTMLElement;
     lngLat: [number, number] = [0, 0];
+    offset: [number, number] = [0, 0];
 
     constructor(options: { element?: HTMLElement } = {}) {
         this.element = options.element ?? document.createElement('div');
@@ -313,6 +314,15 @@ export class Marker {
 
     getLngLat(): { lng: number; lat: number } {
         return { lng: this.lngLat[0], lat: this.lngLat[1] };
+    }
+
+    getOffset(): { x: number; y: number } {
+        return { x: this.offset[0], y: this.offset[1] };
+    }
+
+    setOffset(value: [number, number]): this {
+        this.offset = value;
+        return this;
     }
 
     addTo(map: Map): this {

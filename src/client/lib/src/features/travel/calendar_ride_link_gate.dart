@@ -13,6 +13,7 @@ import '../../data/network/mapbox_token_service.dart';
 import '../../data/network/ride_service.dart';
 import '../auth/auth_provider.dart';
 import '../checkpoints/checkpoints_provider.dart';
+import '../tracking/tracking_controller.dart';
 import 'ride_planner_controller.dart';
 import 'ride_planner_screen.dart';
 
@@ -21,10 +22,12 @@ class CalendarRideLinkGate extends StatefulWidget {
   const CalendarRideLinkGate({
     super.key,
     required this.child,
+    this.tracking,
     @visibleForTesting this.createClient,
   });
 
   final Widget child;
+  final TrackingController? Function()? tracking;
   final http.Client Function()? createClient;
 
   @override
@@ -91,8 +94,11 @@ class _CalendarRideLinkGateState extends State<CalendarRideLinkGate> {
         navigator.removeRoute(previous);
       }
       final route = MaterialPageRoute<void>(
-        builder: (_) =>
-            _CalendarRidePage(link: link, createClient: widget.createClient),
+        builder: (_) => _CalendarRidePage(
+          link: link,
+          tracking: widget.tracking,
+          createClient: widget.createClient,
+        ),
       );
       _route = route;
       unawaited(
@@ -115,9 +121,14 @@ class _CalendarRideLinkGateState extends State<CalendarRideLinkGate> {
 }
 
 class _CalendarRidePage extends StatefulWidget {
-  const _CalendarRidePage({required this.link, this.createClient});
+  const _CalendarRidePage({
+    required this.link,
+    this.tracking,
+    this.createClient,
+  });
 
   final CalendarRideLink link;
+  final TrackingController? Function()? tracking;
   final http.Client Function()? createClient;
 
   @override
@@ -192,6 +203,7 @@ class _CalendarRidePageState extends State<_CalendarRidePage> {
     if (_controller case final controller?) {
       return RidePlannerScreen(
         controller: controller,
+        tracking: widget.tracking?.call(),
         tokenService: _mapTokens,
       );
     }

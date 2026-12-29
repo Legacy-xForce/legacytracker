@@ -4,10 +4,14 @@ import { optimizeRide, RideRefusal } from '../api/rides';
 import { ApiError } from '../api/tracker';
 import { assignmentChanges, type CalendarRideDraft, type CalendarRideLink } from '../lib/calendar-ride';
 import { decodeJwt } from '../lib/jwt';
+import { metersBetween } from '../lib/geo';
+import { hasPosition } from '../lib/peers';
 import type { PlaceResult } from '../lib/places';
+import { carIndexOf } from '../lib/ride-plan';
 import type {
     RideDirection,
     RideLocation,
+    RideMapPerson,
     RideMode,
     RidePlan,
     RideRequest,
@@ -173,6 +177,37 @@ export const useRidesStore = defineStore('rides', () => {
                 (isYou(userId) ? checkpoints.homeId : peers.peers.get(userId)?.homeCheckpointId)
         );
     }
+
+    const mapPeople = computed(() =>
+        members.value.flatMap((member): RideMapPerson[] => {
+            const peer = peers.peers.get(member.id);
+            const carIndex = carIndexOf(plan.value, member.id);
+            const start = plan.value?.cars[carIndex]?.stops.find(
+                (stop) =>
+                    stop.userId === member.id &&
+                    (stop.type === 'start' || stop.type === 'pickup') &&
+                    (stop.source !== 'live' || peer?.sharing !== false)
+            );
+            const live = peer && hasPosition(peer) ? { lat: peer.latitude!, lng: peer.longitude! } : null;
+            const home = homeOf(member.id);
+            const center = home ? { lat: home.latitude, lng: home.longitude } : null;
+            const position =
+                live && home && center && metersBetween(live, center) <= home.radius
+                    ? center
+                    : (live ?? start?.position);
+            return position
+                ? [
+                      {
+                          id: member.id,
+                          name: member.manualName ?? peer?.name ?? nameOf(member.id),
+                          position,
+                          carIndex,
+                          planned: !live
+                      }
+                  ]
+                : [];
+        })
+    );
 
     function hasHome(userId: string): boolean {
         return calendar.value?.profiles.has(userId)
@@ -664,6 +699,7 @@ export const useRidesStore = defineStore('rides', () => {
         objectOf,
         possessiveOf,
         homeOf,
+        mapPeople,
         sharesWithMe,
         checkpointById,
         describeError,

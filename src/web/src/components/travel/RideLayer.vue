@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import { Marker, type GeoJSONSource } from 'mapbox-gl';
-import { onBeforeUnmount, watch } from 'vue';
+import { onBeforeUnmount, shallowRef, watch } from 'vue';
 import { centerShowing, framePadding } from '../../lib/camera';
 import { escapeHtml } from '../../lib/format';
 import { boundsOf, metersBetween, type LatLng } from '../../lib/geo';
 import { redrawAfterStyleLoad } from '../../lib/mapbox';
 import { useInsets, useMap } from '../../lib/mapContext';
 import { palette, themeColor } from '../../lib/palette';
-import { carColorToken, planGeometryKey, type RidePlan } from '../../lib/ride-plan';
+import { carColorToken, planGeometryKey, type RideMapPerson, type RidePlan } from '../../lib/ride-plan';
 import { useAppearanceStore } from '../../stores/appearance';
 import type { Checkpoint } from '../../stores/checkpoints';
+import UserAvatar from '../UserAvatar.vue';
 
 const props = defineProps<{
     plan: RidePlan | null;
     place: Checkpoint | null;
     /** A newer plan is on its way: the old one stays, faded. */
     dimmed: boolean;
+    people?: RideMapPerson[];
 }>();
 
 const map = useMap();
@@ -35,6 +37,58 @@ const FADED = 0.4;
 const FIT_MARGIN = 72;
 
 let markers: Marker[] = [];
+const personMarkers = new Map<string, Marker>();
+const avatars = shallowRef<Array<RideMapPerson & { element: HTMLElement }>>([]);
+
+function syncPeople() {
+    const target = map.value;
+    const people = target ? (props.people ?? []) : [];
+    const groups = new Map<string, RideMapPerson[]>();
+    for (const person of people) {
+        const key = `${person.position.lat.toFixed(5)},${person.position.lng.toFixed(5)}`;
+        const group = groups.get(key) ?? [];
+        group.push(person);
+        groups.set(key, group);
+    }
+    const active = new Set(people.map(({ id }) => id));
+    for (const [id, marker] of personMarkers) {
+        if (active.has(id)) continue;
+        marker.remove();
+        personMarkers.delete(id);
+    }
+    if (!target) {
+        avatars.value = [];
+        return;
+    }
+    avatars.value = [...groups.values()].flatMap((group) =>
+        group.map((person, index) => {
+            let marker = personMarkers.get(person.id);
+            const position: [number, number] = [person.position.lng, person.position.lat];
+            if (!marker) {
+                const element = document.createElement('span');
+                element.className = 'ride-person lt-marker';
+                element.style.zIndex = `${Z_INDEX + 2}`;
+                marker = new Marker({ element, anchor: 'center' }).setLngLat(position).addTo(target);
+                personMarkers.set(person.id, marker);
+            }
+            const element = marker.getElement();
+            const offset = (index - (group.length - 1) / 2) * 28;
+            element.title = person.planned ? `${person.name} · Planned start` : person.name;
+            element.setAttribute('role', 'img');
+            element.setAttribute('aria-label', element.title);
+            if (marker.getOffset().x !== offset) marker.setOffset([offset, 0]);
+            const previous = marker.getLngLat();
+            if (previous.lng !== position[0] || previous.lat !== position[1]) marker.setLngLat(position);
+            return { ...person, element };
+        })
+    );
+}
+
+function clearPeople() {
+    for (const marker of personMarkers.values()) marker.remove();
+    personMarkers.clear();
+}
+
 // What the camera was last framed on, so a replan to the same route (or a theme change) leaves it alone.
 let fittedKey = '';
 
@@ -91,6 +145,7 @@ function fit(plan: RidePlan | null, place: Checkpoint | null) {
     const key = `${place?.id ?? ''}#${plan ? planGeometryKey(plan) : ''}`;
     if (key === fittedKey) return;
     fittedKey = key;
+    if (plan) points.push(...(props.people ?? []).map(({ position }) => position));
     if (points.length === 1) {
         const zoom = Math.max(target.getZoom(), 13);
         const center = centerShowing(target, points[0], zoom, insets.value);
@@ -195,16 +250,20 @@ watch(
         previous?.off('style.load', draw);
         target?.on('style.load', draw);
         fittedKey = '';
+        clearPeople();
         draw();
+        syncPeople();
     },
     { immediate: true }
 );
 watch(() => [props.plan, props.place], draw);
 watch(() => props.dimmed, fade);
+watch(() => props.people, syncPeople);
 // Paint cannot read CSS variables, so a new theme redraws the roads with its own colours.
 watch(() => appearance.theme, draw, { flush: 'post' });
 onBeforeUnmount(() => {
     map.value?.off('style.load', draw);
+    clearPeople();
     clearMarkers();
     clearLayers();
 });
@@ -216,9 +275,27 @@ defineExpose({
 });
 </script>
 
-<template><span hidden /></template>
+<template>
+    <Teleport v-for="person in avatars" :key="person.id" :to="person.element">
+        <UserAvatar
+            :user-id="person.id"
+            :name="person.name"
+            :size="26"
+            :ring-color="
+                person.carIndex < 0 ? 'var(--color-outline)' : `var(--color-${carColorToken(person.carIndex)})`
+            "
+            :ring-width="3"
+        />
+    </Teleport>
+</template>
 
 <style>
+.ride-person {
+    border-radius: var(--radius-full);
+    box-shadow: var(--shadow-level-1);
+    pointer-events: auto;
+}
+
 .ride-stop {
     display: block;
     border-radius: var(--radius-full);

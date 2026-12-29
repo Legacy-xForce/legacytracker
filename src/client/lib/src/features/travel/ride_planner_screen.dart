@@ -12,6 +12,7 @@ import '../../data/models/ride_plan.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
 import '../../data/network/place_search_service.dart';
+import '../tracking/tracking_controller.dart';
 import '../tracking/widgets/user_avatar.dart';
 import 'ride_planner_controller.dart';
 import 'ride_route_map.dart';
@@ -28,6 +29,7 @@ class RidePlannerScreen extends StatefulWidget {
     this.onClosed,
     this.tokenService,
     this.devToken = '',
+    this.tracking,
     @visibleForTesting this.openUrl,
   });
 
@@ -42,6 +44,7 @@ class RidePlannerScreen extends StatefulWidget {
   /// map area is a placeholder.
   final MapboxTokenService? tokenService;
   final String devToken;
+  final TrackingController? tracking;
   final Future<bool> Function(Uri url)? openUrl;
 
   @override
@@ -63,10 +66,27 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
   double _fittedSheetSize = _sheetRest;
   int _fitRequest = 0;
   Timer? _settle;
+  VoidCallback? _closeRideMap;
+
+  @override
+  void initState() {
+    super.initState();
+    _closeRideMap = widget.tracking?.openRideMap();
+  }
+
+  @override
+  void didUpdateWidget(covariant RidePlannerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tracking != oldWidget.tracking) {
+      _closeRideMap?.call();
+      _closeRideMap = widget.tracking?.openRideMap();
+    }
+  }
 
   @override
   void dispose() {
     _settle?.cancel();
+    _closeRideMap?.call();
     _sheet.dispose();
     _c.dispose();
     widget.onClosed?.call();
@@ -465,6 +485,51 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
+  List<RideMapPerson> _mapPeople(List<Color> colors, Color unassignedColor) {
+    final tracking = widget.tracking;
+    final roster = {
+      if (tracking != null) tracking.selfProfile.id: tracking.selfProfile,
+      for (final peer in tracking?.peers ?? const <UserProfile>[])
+        peer.id: peer,
+    };
+    final cars = _c.plan?.cars;
+    final people = <RideMapPerson>[];
+    for (final member in _c.members) {
+      final profile = tracking == null ? member.user : roster[member.id];
+      final fix = profile?.sharesWithMe == true ? profile?.lastLocation : null;
+      final live = fix == null ? null : LatLng(fix.latitude, fix.longitude);
+      final home = _c.homeOf(member.id);
+      final car = _c.carIndexOf(member.id);
+      final start = car == null
+          ? null
+          : cars?[car].stops
+                .where(
+                  (stop) =>
+                      stop.userId == member.id &&
+                      (stop.type == RideStopType.start ||
+                          stop.type == RideStopType.pickup) &&
+                      (stop.source != RideSource.live ||
+                          profile?.sharesWithMe != false),
+                )
+                .firstOrNull;
+      final position =
+          live != null &&
+              home != null &&
+              const Distance().as(LengthUnit.Meter, live, home.center) <=
+                  home.radiusM
+          ? home.center
+          : live ?? start?.position;
+      if (position == null) continue;
+      people.add((
+        id: member.id,
+        name: member.name,
+        position: position,
+        color: car == null ? unassignedColor : colors[car % colors.length],
+      ));
+    }
+    return people;
+  }
+
   // --- Layout. ---
 
   @override
@@ -473,7 +538,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
       body: ListenableBuilder(
-        listenable: _c,
+        listenable: Listenable.merge([_c, widget.tracking]),
         builder: (context, _) => LayoutBuilder(
           builder: (context, constraints) {
             final height = constraints.maxHeight;
@@ -491,6 +556,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                     plan: _c.plan,
                     place: _c.place,
                     colors: colors,
+                    people: _mapPeople(colors, scheme.outline),
                     dimmed: _c.loading,
                     tokenService: widget.tokenService,
                     devToken: widget.devToken,
@@ -1094,7 +1160,7 @@ List<Color> rideCarColors(ColorScheme scheme) => [
   scheme.primary,
   AppPalette.paused,
   AppPalette.online,
-  AppPalette.beam,
+  AppPalette.arrival,
 ];
 
 String _capitalized(String text) =>

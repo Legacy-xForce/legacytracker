@@ -301,6 +301,25 @@ class MarkerIconFactory extends ChangeNotifier {
   static const _badgeGap = 4.0;
   static const _badgePadX = 8.0;
 
+  /// A compact ride avatar with a ring matching its car's route.
+  Future<MarkerImage> rideAvatar(MarkerPerson person, Color color) {
+    final id = 'ride-avatar-${color.toARGB32()}-${_personToken(person)}';
+    final cached = _cached(id);
+    if (cached != null) return Future.value(cached);
+    final avatar = _avatarFor(person);
+    const center = Offset(13, 13);
+    return _render(26, 26, (canvas) {
+      canvas.drawCircle(center, 13, Paint()..color = color);
+      _drawRoundAvatar(
+        canvas,
+        person: person,
+        image: avatar,
+        center: center,
+        size: 20,
+      );
+    }, id: id);
+  }
+
   /// The web client's person marker: the avatar inside a ring, a speed badge
   /// while moving and the battery badge below. Selection and
   /// motion scaling are applied by the caller as the annotation's icon size.
