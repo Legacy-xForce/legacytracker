@@ -43,9 +43,9 @@ export interface RouteResult {
  */
 export interface RoutingProvider {
   /** Travel times and distances between every pair of `points`. */
-  matrix(points: LatLng[]): Promise<MatrixResult>;
+  matrix(points: LatLng[], avoidHighways?: boolean): Promise<MatrixResult>;
   /** The driven route through `waypoints` in order. */
-  route(waypoints: LatLng[]): Promise<RouteResult>;
+  route(waypoints: LatLng[], avoidHighways?: boolean): Promise<RouteResult>;
 }
 
 /** A routing engine that could not answer (network, timeout, bad reply). */

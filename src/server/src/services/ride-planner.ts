@@ -251,7 +251,7 @@ export async function planRide(
   };
   const originNode = origins.map(nodeFor);
   const destinationNode = destinations.map(nodeFor);
-  const matrix = await deps.routing.matrix(points);
+  const matrix = await deps.routing.matrix(points, request.avoidHighways);
 
   // ---- the plan -------------------------------------------------------------
 
@@ -327,6 +327,7 @@ export async function planRide(
         points,
         matrixDurations: matrix.durations,
         routing: deps.routing,
+        avoidHighways: request.avoidHighways,
         departAt,
         dwellS,
       }),
@@ -394,6 +395,7 @@ interface BuildRouteInput {
   points: LatLng[];
   matrixDurations: number[][];
   routing: RoutingProvider;
+  avoidHighways?: boolean;
   departAt: Date;
   dwellS: number;
 }
@@ -474,7 +476,7 @@ async function buildRoute(input: BuildRouteInput): Promise<{
     source: "osrm" as "osrm" | "estimate",
   };
   if (waypoints.length >= 2) {
-    routed = await input.routing.route(waypoints);
+    routed = await input.routing.route(waypoints, input.avoidHighways);
   }
 
   const detours = new Map(
@@ -517,7 +519,13 @@ async function buildRoute(input: BuildRouteInput): Promise<{
   const through = waypoints.slice(1, waypoints.length - 1);
   const start = waypoints[0];
   const end = waypoints[waypoints.length - 1];
-  const maps = googleMapsUrl(start, through, end);
+  const maps = googleMapsUrl(
+    start,
+    through,
+    end,
+    undefined,
+    input.avoidHighways,
+  );
 
   return {
     route: {

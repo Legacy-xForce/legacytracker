@@ -1676,6 +1676,11 @@ export const openApiDocument = {
                         default: 0.6,
                         description: 'Only for `balanced_detours`.'
                     },
+                    avoid_highways: {
+                        type: 'boolean',
+                        default: false,
+                        description: 'Avoid motorways in routing and navigation links.'
+                    },
                     refresh_stale: {
                         type: 'boolean',
                         default: false,

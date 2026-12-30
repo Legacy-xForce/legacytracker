@@ -54,6 +54,13 @@ describe("a valid request", () => {
     });
   });
 
+  it("validates and parses the highway preference", () => {
+    const enabled = parse((body) => ({ ...body, avoid_highways: true }));
+    assert.ok(enabled.ok);
+    assert.equal(enabled.value.avoidHighways, true);
+    rejects((body) => ({ ...body, avoid_highways: "yes" }), /avoid_highways/);
+  });
+
   it("accepts a place given as coordinates", () => {
     const result = parse((b) => {
       b.trip.place = {

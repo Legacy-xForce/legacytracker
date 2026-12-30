@@ -124,6 +124,8 @@ class RidePlannerController extends ChangeNotifier {
 
   RideDirection _direction = RideDirection.toPlace;
   RideMode _mode = RideMode.fastestTotal;
+  bool _avoidHighways = false;
+  bool get avoidHighways => _avoidHighways;
   Checkpoint? _place;
   DateTime? _departAt;
 
@@ -142,6 +144,7 @@ class RidePlannerController extends ChangeNotifier {
     eventTitle = draft.title;
     _ignorePreviousPlan = false;
     _allCarsAlwaysNeeded = true;
+    _avoidHighways = false;
     venueQuery = draft.place == null ? draft.address : null;
     _direction = link.direction;
     _place = draft.place;
@@ -538,6 +541,7 @@ class RidePlannerController extends ChangeNotifier {
     mode: _mode,
     departAt: _departAt,
     refreshStale: refreshStale,
+    avoidHighways: _avoidHighways,
     participants: [
       for (final member in members)
         RideParticipant(
@@ -568,6 +572,12 @@ class RidePlannerController extends ChangeNotifier {
       member.origin = origin;
       member.destination = destination;
     }
+    _changed();
+  }
+
+  void setAvoidHighways(bool avoid) {
+    if (_avoidHighways == avoid) return;
+    _avoidHighways = avoid;
     _changed();
   }
 

@@ -191,6 +191,16 @@ afterEach(() => {
 });
 
 describe('ride planner panel', () => {
+    it('sends the avoid highways setting when changed', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choosePlace();
+        await addPeople('b');
+        await settle();
+        await wrapper.get('[role="switch"][aria-label="Avoid highways"]').trigger('click');
+        await settle();
+        expect(optimizeBodies.at(-1)?.avoid_highways).toBe(true);
+    });
+
     it('lets a driver require their car and sends the choice to the planner', async () => {
         await mountPlanner(peer('b', 'Bea'));
         await choosePlace();

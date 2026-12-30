@@ -50,7 +50,7 @@ export class CachedRoutingProvider implements RoutingProvider {
     this.now = options.now ?? Date.now;
   }
 
-  async matrix(points: LatLng[]): Promise<MatrixResult> {
+  async matrix(points: LatLng[], avoidHighways = false): Promise<MatrixResult> {
     // Sort by key so that point order does not matter; `order[k]` is the
     // request index of the k-th point in canonical order.
     const keys = points.map(pointKey);
@@ -63,8 +63,8 @@ export class CachedRoutingProvider implements RoutingProvider {
 
     const value = await this.lookup(
       this.matrices,
-      canonicalKey,
-      () => this.inner.matrix(canonical),
+      `${avoidHighways}:${canonicalKey}`,
+      () => this.inner.matrix(canonical, avoidHighways),
       (result) => result.source === "osrm",
     );
 
@@ -89,11 +89,11 @@ export class CachedRoutingProvider implements RoutingProvider {
     };
   }
 
-  route(waypoints: LatLng[]): Promise<RouteResult> {
+  route(waypoints: LatLng[], avoidHighways = false): Promise<RouteResult> {
     return this.lookup(
       this.routes,
-      waypoints.map(pointKey).join(";"),
-      () => this.inner.route(waypoints),
+      `${avoidHighways}:${waypoints.map(pointKey).join(";")}`,
+      () => this.inner.route(waypoints, avoidHighways),
       (result) => result.source === "osrm",
     );
   }

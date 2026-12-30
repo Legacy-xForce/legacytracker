@@ -201,6 +201,36 @@ describe("OsrmClient", () => {
     assert.match(seen[0], /overview=full&geometries=polyline6&steps=false$/);
   });
 
+  it("passes motorway exclusion to both OSRM services", async () => {
+    respond = (url, res) =>
+      url.startsWith("/table")
+        ? json(res, {
+            code: "Ok",
+            durations: [
+              [0, 1],
+              [1, 0],
+            ],
+            distances: [
+              [0, 1],
+              [1, 0],
+            ],
+            sources: [{ distance: 0 }, { distance: 0 }],
+          })
+        : json(res, {
+            code: "Ok",
+            routes: [{ geometry: "x", legs: [{ duration: 1, distance: 1 }] }],
+          });
+    const client = new OsrmClient({ baseUrl });
+    await client.table([A, B], true);
+    await client.route([A, B], true);
+    assert.ok(
+      seen.every(
+        (url) =>
+          new URL(url, baseUrl).searchParams.get("exclude") === "motorway",
+      ),
+    );
+  });
+
   it("does not call out for nothing to do", async () => {
     const client = new OsrmClient({ baseUrl });
     assert.deepEqual(await client.table([]), {
@@ -467,6 +497,19 @@ class CountingProvider implements RoutingProvider {
 }
 
 describe("CachedRoutingProvider", () => {
+  it("separates cached routes and matrices by highway preference", async () => {
+    const inner = new CountingProvider();
+    const cache = new CachedRoutingProvider(inner);
+    await cache.matrix([A, B]);
+    await cache.matrix([A, B], true);
+    await cache.matrix([A, B], true);
+    await cache.route([A, B]);
+    await cache.route([A, B], true);
+    await cache.route([A, B], true);
+    assert.equal(inner.matrices, 2);
+    assert.equal(inner.routes, 2);
+  });
+
   it("answers the same group from memory", async () => {
     const inner = new CountingProvider();
     const cache = new CachedRoutingProvider(inner);

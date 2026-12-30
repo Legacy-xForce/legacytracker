@@ -31,7 +31,7 @@ export class FallbackProvider implements RoutingProvider {
     private readonly log: FallbackLogger = { warn() {} },
   ) {}
 
-  async matrix(points: LatLng[]): Promise<MatrixResult> {
+  async matrix(points: LatLng[], avoidHighways = false): Promise<MatrixResult> {
     if (points.length <= 1) {
       return {
         durations: points.map(() => [0]),
@@ -45,9 +45,9 @@ export class FallbackProvider implements RoutingProvider {
     }
     let table;
     try {
-      table = await this.osrm.table(points);
+      table = await this.osrm.table(points, avoidHighways);
     } catch (error) {
-      this.breaker.failure();
+      if (!avoidHighways) this.breaker.failure();
       this.log.warn("[routing] OSRM /table failed; estimating", error);
       return this.estimate.matrix(points);
     }
@@ -94,7 +94,10 @@ export class FallbackProvider implements RoutingProvider {
     };
   }
 
-  async route(waypoints: LatLng[]): Promise<RouteResult> {
+  async route(
+    waypoints: LatLng[],
+    avoidHighways = false,
+  ): Promise<RouteResult> {
     if (waypoints.length < 2) {
       return this.estimate.route(waypoints);
     }
@@ -102,11 +105,11 @@ export class FallbackProvider implements RoutingProvider {
       return this.estimate.route(waypoints);
     }
     try {
-      const route = await this.osrm.route(waypoints);
+      const route = await this.osrm.route(waypoints, avoidHighways);
       this.breaker.success();
       return { ...route, source: "osrm" };
     } catch (error) {
-      this.breaker.failure();
+      if (!avoidHighways) this.breaker.failure();
       this.log.warn("[routing] OSRM /route failed; estimating", error);
       return this.estimate.route(waypoints);
     }

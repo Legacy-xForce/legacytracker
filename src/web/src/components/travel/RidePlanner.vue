@@ -432,6 +432,15 @@ function tokenColor(index: number): string {
                 />
             </div>
 
+            <div class="flex items-center justify-between gap-3 px-1">
+                <span class="type-label-lg">Avoid highways</span>
+                <Switch
+                    label="Avoid highways"
+                    :model-value="rides.avoidHighways"
+                    @update:model-value="rides.setAvoidHighways"
+                />
+            </div>
+
             <div class="bg-surface-container-high overflow-hidden rounded-lg">
                 <button
                     type="button"

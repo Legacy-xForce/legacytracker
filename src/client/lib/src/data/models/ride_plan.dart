@@ -155,6 +155,7 @@ class RideRequest {
     required this.participants,
     this.departAt,
     this.refreshStale = false,
+    this.avoidHighways = false,
   });
 
   final RideDirection direction;
@@ -168,6 +169,7 @@ class RideRequest {
 
   /// Ask phones with an old position for a fresh one first (slower).
   final bool refreshStale;
+  final bool avoidHighways;
 
   Map<String, dynamic> toJson() => {
     'trip': {
@@ -182,6 +184,7 @@ class RideRequest {
       if (departAt != null) 'depart_at': departAt!.toUtc().toIso8601String(),
     },
     'mode': mode.wire,
+    if (avoidHighways) 'avoid_highways': true,
     if (refreshStale) 'refresh_stale': true,
     'participants': [for (final p in participants) p.toJson()],
   };

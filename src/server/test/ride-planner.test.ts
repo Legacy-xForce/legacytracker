@@ -164,6 +164,32 @@ const crew = [
 ];
 
 describe("going to a place", () => {
+  it("uses the highway preference for the matrix, routes and navigation", async () => {
+    const roads = new FakeRoads();
+    const preferences: (boolean | undefined)[] = [];
+    const routing: RoutingProvider = {
+      matrix: (points, avoid) => {
+        preferences.push(avoid);
+        return roads.matrix(points);
+      },
+      route: (points, avoid) => {
+        preferences.push(avoid);
+        return roads.route(points);
+      },
+    };
+    const result = ok(
+      await plan(
+        { ...squad, roads: routing },
+        { participants: crew, avoid_highways: true },
+      ),
+    );
+    assert.ok(preferences.length >= 2 && preferences.every(Boolean));
+    assert.equal(
+      new URL(result.routes[0].google_maps_url).searchParams.get("avoid"),
+      "highways",
+    );
+  });
+
   it("collects riders on the way and arrives with all of them", async () => {
     const result = ok(await plan(squad, { participants: crew }));
     assert.equal(result.routes.length, 1);

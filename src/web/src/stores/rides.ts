@@ -81,6 +81,7 @@ export const useRidesStore = defineStore('rides', () => {
     const members = ref<RideMember[]>([]);
     const direction = ref<RideDirection>('to_place');
     const mode = ref<RideMode>('fastest_total');
+    const avoidHighways = ref(false);
     const placeId = ref<string | null>(null);
     const searchedPlace = ref<PlaceResult | null>(null);
     const calendar = shallowRef<{
@@ -347,6 +348,7 @@ export const useRidesStore = defineStore('rides', () => {
                 ...(departAt.value !== null ? { depart_at: new Date(departAt.value).toISOString() } : {})
             },
             mode: mode.value,
+            ...(avoidHighways.value ? { avoid_highways: true } : {}),
             ...(refreshStale ? { refresh_stale: true } : {}),
             participants: members.value.map((member) => {
                 const origin = effectiveOrigin(member);
@@ -484,6 +486,7 @@ export const useRidesStore = defineStore('rides', () => {
         allCarsAlwaysNeeded.value = false;
         direction.value = 'to_place';
         mode.value = 'fastest_total';
+        avoidHighways.value = false;
         placeId.value = null;
         searchedPlace.value = null;
         departAt.value = null;
@@ -500,6 +503,12 @@ export const useRidesStore = defineStore('rides', () => {
             member.origin = null;
             member.destination = null;
         }
+        changed();
+    }
+
+    function setAvoidHighways(avoid: boolean) {
+        if (avoidHighways.value === avoid) return;
+        avoidHighways.value = avoid;
         changed();
     }
 
@@ -734,6 +743,8 @@ export const useRidesStore = defineStore('rides', () => {
         reset,
         setDirection,
         setMode,
+        avoidHighways,
+        setAvoidHighways,
         setPlace,
         setSearchedPlace,
         setDepartAt,

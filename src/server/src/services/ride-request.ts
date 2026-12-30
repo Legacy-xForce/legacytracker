@@ -37,6 +37,7 @@ export interface RideRequest {
   mode: RideMode;
   alpha: number;
   refreshStale: boolean;
+  avoidHighways?: boolean;
   participants: ParsedParticipant[];
 }
 
@@ -167,6 +168,12 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
 
   if (body.mode !== "fastest_total" && body.mode !== "balanced_detours") {
     return fail("mode must be fastest_total or balanced_detours");
+  }
+  if (
+    body.avoid_highways !== undefined &&
+    typeof body.avoid_highways !== "boolean"
+  ) {
+    return fail("avoid_highways must be a boolean");
   }
   let alpha = DEFAULT_ALPHA;
   if (body.alpha !== undefined && body.alpha !== null) {
@@ -316,6 +323,7 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
       mode: body.mode,
       alpha,
       refreshStale: body.refresh_stale === true,
+      avoidHighways: body.avoid_highways === true,
       participants,
     },
   };

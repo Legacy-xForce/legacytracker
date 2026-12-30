@@ -23,6 +23,11 @@ describe("googleMapsUrl", () => {
     assert.equal(dropped, 0);
   });
 
+  it("passes the highway preference to navigation", () => {
+    const { url } = googleMapsUrl(p(0), [], p(1), undefined, true);
+    assert.equal(new URL(url).searchParams.get("avoid"), "highways");
+  });
+
   it("leaves waypoints out when there are none", () => {
     const { url } = googleMapsUrl(p(0), [], p(1));
     assert.equal(new URL(url).searchParams.has("waypoints"), false);

@@ -162,6 +162,13 @@ void main() {
       isNull,
     );
 
+    expect(
+      controller.buildRequest().toJson().containsKey('avoid_highways'),
+      false,
+    );
+    controller.setAvoidHighways(true);
+    expect(controller.buildRequest().toJson()['avoid_highways'], true);
+    controller.setAvoidHighways(false);
     expect(controller.allCarsAlwaysNeeded, true);
     expect(controller.buildRequest().participants.first.driverRequired, true);
     controller.setAllCarsAlwaysNeeded(false);

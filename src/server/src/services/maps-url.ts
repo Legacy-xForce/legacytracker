@@ -27,6 +27,7 @@ export function googleMapsUrl(
   waypoints: LatLng[],
   destination: LatLng,
   maxWaypoints = MAPS_URL_MAX_WAYPOINTS,
+  avoidHighways = false,
 ): MapsUrl {
   const kept = thin(waypoints, maxWaypoints);
   const params = new URLSearchParams({
@@ -35,6 +36,7 @@ export function googleMapsUrl(
     destination: coordinate(destination),
     travelmode: "driving",
   });
+  if (avoidHighways) params.set("avoid", "highways");
   if (kept.length > 0) {
     params.set("waypoints", kept.map(coordinate).join("|"));
   }

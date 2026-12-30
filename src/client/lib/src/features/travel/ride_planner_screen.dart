@@ -707,6 +707,12 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             selected: _c.direction,
             onSelected: _c.setDirection,
           ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Avoid highways'),
+          value: _c.avoidHighways,
+          onChanged: _c.setAvoidHighways,
+        ),
         const SizedBox(height: 12),
         Material(
           color: scheme.surfaceContainerHigh,

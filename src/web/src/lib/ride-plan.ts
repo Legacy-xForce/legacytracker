@@ -36,6 +36,7 @@ export interface RideRequest {
         depart_at?: string;
     };
     mode: RideMode;
+    avoid_highways?: boolean;
     /** Ask phones with an old position for a fresh one first (slower). */
     refresh_stale?: boolean;
     participants: RideParticipant[];

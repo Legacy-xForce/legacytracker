@@ -48,12 +48,12 @@ export class OsrmClient {
     this.fetchImpl = options.fetch ?? fetch;
   }
 
-  async table(points: LatLng[]): Promise<OsrmTable> {
+  async table(points: LatLng[], avoidHighways = false): Promise<OsrmTable> {
     if (points.length === 0) {
       return { durations: [], distances: [], unroutable: [] };
     }
     const body = await this.get(
-      `/table/v1/driving/${coordinates(points)}?annotations=duration,distance`,
+      `/table/v1/driving/${coordinates(points)}?annotations=duration,distance${avoidHighways ? "&exclude=motorway" : ""}`,
     );
     const durations = body.durations;
     const distances = body.distances;
@@ -78,13 +78,13 @@ export class OsrmClient {
     return { durations, distances, unroutable };
   }
 
-  async route(waypoints: LatLng[]): Promise<OsrmRoute> {
+  async route(waypoints: LatLng[], avoidHighways = false): Promise<OsrmRoute> {
     if (waypoints.length < 2) {
       throw new RoutingError("A route needs at least two waypoints");
     }
     const body = await this.get(
       `/route/v1/driving/${coordinates(waypoints)}` +
-        "?overview=full&geometries=polyline6&steps=false",
+        `?overview=full&geometries=polyline6&steps=false${avoidHighways ? "&exclude=motorway" : ""}`,
     );
     const route = Array.isArray(body.routes) ? body.routes[0] : undefined;
     if (
