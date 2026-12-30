@@ -1034,14 +1034,11 @@ function tokenColor(index: number): string {
                     </div>
                 </div>
 
-                <div
-                    v-if="member.isDriver"
-                    class="type-label-sm flex items-center justify-between gap-2"
-                >
+                <div v-if="member.isDriver" class="type-label-sm flex items-center justify-between gap-2">
                     <span>Car always needed</span>
                     <Switch
                         label="Car always needed"
-                        :model-value="member.driverRequired ?? (rides.direction === 'from_place')"
+                        :model-value="member.driverRequired ?? rides.direction === 'from_place'"
                         @update:model-value="rides.setDriverRequired(member.id, $event)"
                     />
                 </div>
