@@ -357,8 +357,7 @@ class _CalendarCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      IconButton.filledTonal(
-                        style: raisedActionStyle,
+                      IconButton(
                         tooltip: 'Previous month',
                         onPressed: canGoBack
                             ? () => onMonthChanged(
@@ -376,8 +375,7 @@ class _CalendarCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      IconButton.filledTonal(
-                        style: raisedActionStyle,
+                      IconButton(
                         tooltip: 'Next month',
                         onPressed: canGoForward
                             ? () => onMonthChanged(
@@ -429,10 +427,8 @@ class _CalendarCard extends StatelessWidget {
                                   summary: summary,
                                   distanceRatio:
                                       summary != null && maxDistance > 0
-                                      ? math.sqrt(
-                                          math.max(0, summary.distanceMeters) /
-                                              maxDistance,
-                                        )
+                                      ? math.max(0, summary.distanceMeters) /
+                                            maxDistance
                                       : 0,
                                   isToday: day == today,
                                   isFuture: day.isAfter(today),
@@ -482,11 +478,11 @@ class _DayCell extends StatelessWidget {
     final Color? fill;
     final Color textColor;
     if (isSelected) {
-      fill = scheme.primaryAction;
-      textColor = AppPalette.black;
+      fill = const Color(0xFF7259A9);
+      textColor = Colors.white;
     } else if (hasTrips) {
-      fill = scheme.secondaryAction;
-      textColor = AppPalette.black;
+      fill = const Color(0xFF574485);
+      textColor = Colors.white;
     } else {
       fill = null;
       textColor = isFuture
@@ -505,7 +501,7 @@ class _DayCell extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
-              final minDiameter = math.min(30.0, width * 0.72);
+              final minDiameter = math.min(26.0, width * 0.60);
               final maxDiameter = math.min(44.0, width * 0.96);
               final diameter = hasTrips
                   ? minDiameter + (maxDiameter - minDiameter) * distanceRatio
@@ -516,10 +512,12 @@ class _DayCell extends StatelessWidget {
                   dimension: diameter,
                   child: Material(
                     color: fill ?? AppPalette.transparent,
-                    elevation: hasTrips ? 2 : 0,
+                    elevation: 0,
                     surfaceTintColor: AppPalette.transparent,
                     shape: CircleBorder(
-                      side: isToday && !isSelected
+                      side: isSelected
+                          ? const BorderSide(color: Colors.white, width: 2)
+                          : isToday
                           ? BorderSide(color: scheme.primary, width: 1.5)
                           : BorderSide.none,
                     ),

@@ -49,7 +49,7 @@ const cells = computed(() => {
             date,
             trips,
             km: trips ? formatDayKilometers(distance) : '',
-            distanceRatio: maxDistance > 0 ? Math.sqrt(Math.max(0, distance) / maxDistance) : 0,
+            distanceRatio: maxDistance > 0 ? Math.max(0, distance) / maxDistance : 0,
             today: date.getTime() === today,
             future: date.getTime() > today,
             selected: date.getTime() === selected
@@ -73,8 +73,7 @@ function ariaLabel(cell: Cell): string {
                 <IconButton
                     icon="chevronLeft"
                     label="Previous month"
-                    variant="tonal"
-                    class="raised-control"
+                    variant="muted"
                     :disabled="!canGoBack"
                     @click="emit('month', -1)"
                 />
@@ -82,8 +81,7 @@ function ariaLabel(cell: Cell): string {
                 <IconButton
                     icon="chevronRight"
                     label="Next month"
-                    variant="tonal"
-                    class="raised-control"
+                    variant="muted"
                     :disabled="!canGoForward"
                     @click="emit('month', 1)"
                 />
@@ -108,11 +106,11 @@ function ariaLabel(cell: Cell): string {
                         <span
                             class="flex aspect-square max-w-full flex-col items-center justify-center rounded-full whitespace-nowrap"
                             :class="[
-                                cell.trips ? 'distance-marker motion-safe:group-active:translate-y-px' : 'w-10',
+                                cell.trips ? 'distance-marker' : 'w-10',
                                 cell.selected
-                                    ? 'primary-action raised-control'
+                                    ? 'distance-selected'
                                     : cell.trips
-                                      ? 'secondary-action raised-control group-hover:brightness-110'
+                                      ? 'distance-fill group-hover:brightness-110'
                                       : cell.future
                                         ? 'text-on-surface/25'
                                         : 'text-on-surface-variant',
@@ -135,8 +133,15 @@ function ariaLabel(cell: Cell): string {
 <style scoped>
 .distance-marker {
     /* Scale within the column on narrow calendars too. */
-    --min-diameter: min(30px, 72%);
+    --min-diameter: min(26px, 60%);
     --max-diameter: min(44px, 96%);
+    color: white;
+    background: #574485;
     width: calc(var(--min-diameter) + (var(--max-diameter) - var(--min-diameter)) * var(--distance-ratio));
+}
+.distance-selected {
+    background: #7259a9;
+    outline: 2px solid white;
+    outline-offset: -2px;
 }
 </style>
