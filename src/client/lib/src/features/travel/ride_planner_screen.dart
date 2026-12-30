@@ -18,6 +18,7 @@ import '../tracking/tracking_controller.dart';
 import '../tracking/widgets/user_avatar.dart';
 import 'ride_planner_controller.dart';
 import 'ride_route_map.dart';
+import 'travel_skeleton.dart';
 
 /// Plans a group ride on the server: who drives, who rides with whom, in which
 /// order everyone is picked up and dropped, going to a place or coming back
@@ -1481,34 +1482,49 @@ class _PlanLoading extends StatelessWidget {
   const _PlanLoading({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: AppShape.lg,
-      ),
-      child: Column(
-        children: [
-          const SizedBox(
-            width: 28,
-            height: 28,
-            child: CircularProgressIndicator(strokeWidth: 3),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Finding the best way to share the cars…',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: scheme.onSurfaceVariant,
+  Widget build(BuildContext context) => Semantics(
+    label: 'Planning rides',
+    liveRegion: true,
+    child: const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TravelSkeletonBlock(width: 132, height: 14),
+        SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            TravelSkeletonBlock(width: 90, height: 34),
+            TravelSkeletonBlock(width: 96, height: 14),
+          ],
+        ),
+        SizedBox(height: 14),
+        Card(
+          shape: RoundedRectangleBorder(borderRadius: AppShape.lg),
+          child: Padding(
+            padding: EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    TravelSkeletonBlock(width: 36, height: 36),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: TravelSkeletonBlock(width: 112, height: 16),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 14),
+                TravelSkeletonBlock(width: 142, height: 12),
+                SizedBox(height: 10),
+                TravelSkeletonBlock(width: 114, height: 12),
+              ],
             ),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 enum _BannerTone { info, error }

@@ -203,6 +203,24 @@ describe('leaderboard view', () => {
         expect(wrapper.get('[data-next]').attributes('disabled')).toBeUndefined();
     });
 
+    it('shows skeletons while a different period loads', async () => {
+        const board = useLeaderboardStore();
+        board.open();
+        const wrapper = mount(TravelLeaderboard, { props: { selfId: 'me' } });
+        expect(wrapper.get('[role="status"]').text()).toBe('Loading travel');
+        await vi.waitFor(() => expect(wrapper.findAll('[data-entry]')).toHaveLength(2));
+
+        let respond!: (response: Response) => void;
+        fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (respond = resolve)));
+        await wrapper.get('[data-kind="month"]').trigger('click');
+        expect(wrapper.get('[role="status"]').text()).toBe('Loading travel');
+        expect(wrapper.find('[data-entry]').exists()).toBe(false);
+
+        respond(jsonResponse({ entries: [] }));
+        await vi.waitFor(() => expect(wrapper.text()).toContain('Nobody travelled in this period.'));
+        expect(wrapper.find('[role="status"]').exists()).toBe(false);
+    });
+
     it('asks for a picked range and refuses one that is too long', async () => {
         const board = useLeaderboardStore();
         board.open();

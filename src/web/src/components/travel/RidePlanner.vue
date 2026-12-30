@@ -387,9 +387,20 @@ function tokenColor(index: number): string {
 </script>
 
 <template>
-    <div v-if="importing || importError" class="space-y-4 p-4" aria-live="polite">
-        <p>{{ importing ? 'Loading the Calendar carpool…' : importError }}</p>
-        <button v-if="importError" type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
+    <div v-if="importing" class="mx-auto w-full max-w-[640px] px-4 pt-1 pb-8" role="status">
+        <span class="sr-only">Loading the Calendar carpool</span>
+        <div class="space-y-3 motion-safe:animate-pulse" aria-hidden="true">
+            <div class="bg-surface-container-highest h-5 w-42 rounded-full" />
+            <div class="bg-surface-container-highest h-14 rounded-lg" />
+            <div class="bg-surface-container-highest h-14 rounded-lg" />
+            <div class="bg-surface-container-highest mt-6 h-4 w-28 rounded-full" />
+            <div class="bg-surface-container-highest h-16 rounded-lg" />
+            <div class="bg-surface-container-highest h-16 rounded-lg" />
+        </div>
+    </div>
+    <div v-else-if="importError" class="space-y-4 p-4" aria-live="polite">
+        <p>{{ importError }}</p>
+        <button type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
     </div>
     <div v-else class="mx-auto w-full max-w-[640px] space-y-5 px-4 pt-1 pb-8" data-ride-planner>
         <h3 v-if="rides.calendar" class="type-title-md font-bold">{{ rides.calendar.title }}</h3>
@@ -698,8 +709,25 @@ function tokenColor(index: number): string {
                     </p>
                 </div>
             </template>
-            <div v-else-if="rides.loading" class="pt-2">
-                <ProgressBar loading label="Planning rides" />
+            <div v-else-if="rides.loading" role="status">
+                <span class="sr-only">Planning rides</span>
+                <div class="space-y-3.5 motion-safe:animate-pulse" aria-hidden="true">
+                    <div class="px-1">
+                        <div class="bg-surface-container-highest mb-2 h-3.5 w-33 rounded-full" />
+                        <div class="flex items-end justify-between">
+                            <div class="bg-surface-container-highest h-8.5 w-22.5 rounded-full" />
+                            <div class="bg-surface-container-highest h-3.5 w-24 rounded-full" />
+                        </div>
+                    </div>
+                    <div class="bg-surface-container rounded-lg p-3.5">
+                        <div class="mb-3.5 flex items-center gap-3">
+                            <div class="bg-surface-container-highest size-9 shrink-0 rounded-full" />
+                            <div class="bg-surface-container-highest h-4 w-28 rounded-full" />
+                        </div>
+                        <div class="bg-surface-container-highest mb-2.5 h-3 w-36 rounded-full" />
+                        <div class="bg-surface-container-highest h-3 w-28 rounded-full" />
+                    </div>
+                </div>
             </div>
         </section>
 

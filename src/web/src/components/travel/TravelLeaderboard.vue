@@ -4,8 +4,6 @@ import { computed, ref, watch } from 'vue';
 import UserAvatar from '../UserAvatar.vue';
 import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
-import ProgressBar from '../ui/ProgressBar.vue';
-import Spinner from '../ui/Spinner.vue';
 import SegmentedControl from '../ui/SegmentedControl.vue';
 import { formatDistance, formatSpeed, formatTripDuration } from '../../lib/format';
 import { formatPeriod, fromDateInput, MAX_PERIOD_DAYS, toDateInput, type PeriodKind } from '../../lib/periods';
@@ -84,8 +82,7 @@ function kmh(metersPerSecond: number): string {
             :aria-labelledby="`travel-panel-tab-${board.period.kind}`"
             class="bg-surface-container mt-3 overflow-hidden rounded-md"
         >
-            <ProgressBar :loading="board.loading" label="Loading travel" />
-            <div class="flex items-center px-2 pt-1 pb-1.5">
+            <div class="flex items-center px-2 pt-[7px] pb-1.5">
                 <IconButton
                     icon="chevronLeft"
                     :label="`Previous ${board.period.kind === 'custom' ? 'range' : board.period.kind}`"
@@ -141,12 +138,29 @@ function kmh(metersPerSecond: number): string {
                     Retry
                 </button>
             </div>
-            <div v-else-if="!board.loaded" class="text-primary flex justify-center p-6"><Spinner :size="28" /></div>
-            <div
-                v-else-if="totals.trips === 0"
-                class="text-on-surface-variant py-6 text-center"
-                :class="{ 'opacity-60': board.loading }"
-            >
+            <div v-else-if="board.loading || !board.loaded" role="status">
+                <span class="sr-only">Loading travel</span>
+                <div class="space-y-2.5 motion-safe:animate-pulse" aria-hidden="true">
+                    <div class="bg-surface-container-highest mx-1 mt-1 mb-4 h-3.5 w-39 rounded-full" />
+                    <div v-for="row in 3" :key="row" class="bg-surface-container rounded-lg px-3 pt-3 pb-2.5">
+                        <div class="flex items-center gap-3">
+                            <div class="bg-surface-container-highest size-7 shrink-0 rounded-full" />
+                            <div class="bg-surface-container-highest size-10 shrink-0 rounded-full" />
+                            <div class="min-w-0 flex-1 space-y-1.5">
+                                <div class="bg-surface-container-highest h-3.5 w-24 max-w-full rounded-full" />
+                                <div class="bg-surface-container-highest h-2.5 w-18 max-w-full rounded-full" />
+                            </div>
+                            <div class="bg-surface-container-highest h-5 w-14 shrink-0 rounded-full" />
+                        </div>
+                        <div class="bg-surface-container-highest mt-3 h-1.5 rounded-full" />
+                        <div class="mt-2.5 flex flex-wrap gap-1.5">
+                            <div class="bg-surface-container-highest h-6.5 w-21 rounded-full" />
+                            <div class="bg-surface-container-highest h-6.5 w-21 rounded-full" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div v-else-if="totals.trips === 0" class="text-on-surface-variant py-6 text-center">
                 <Icon name="directionsCar" :size="32" class="mx-auto" />
                 <p class="type-body-md mt-2.5">Nobody travelled in this period.</p>
             </div>
@@ -155,7 +169,7 @@ function kmh(metersPerSecond: number): string {
                     {{ formatDistance(totals.distance) }} together · {{ totals.trips }}
                     {{ totals.trips === 1 ? 'trip' : 'trips' }}
                 </p>
-                <ol class="space-y-2.5 transition-opacity" :class="{ 'opacity-60': board.loading }">
+                <ol class="space-y-2.5">
                     <li
                         v-for="entry in board.entries"
                         :key="entry.userId"

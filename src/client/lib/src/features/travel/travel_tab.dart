@@ -16,6 +16,7 @@ import '../tracking/widgets/location_history_screen.dart';
 import '../tracking/widgets/user_avatar.dart';
 import 'ride_planner_controller.dart';
 import 'ride_planner_screen.dart';
+import 'travel_skeleton.dart';
 import '../../core/tokens.dart';
 import '../../core/palette.dart';
 
@@ -54,7 +55,6 @@ class _TravelTabState extends State<TravelTab> {
   late final LeaderboardService _service;
   Period _period = Period.containing(PeriodKind.week, DateTime.now());
   List<LeaderboardEntry>? _entries;
-  bool _loading = false;
   bool _failed = false;
   // Answers to superseded requests (a quick tap through weeks) must not land.
   int _request = 0;
@@ -85,12 +85,11 @@ class _TravelTabState extends State<TravelTab> {
     final mine = ++_request;
     setState(() {
       _period = next ?? _period;
-      _loading = true;
+      _entries = null;
       _failed = false;
     });
     if (token == null) {
       setState(() {
-        _loading = false;
         _failed = true;
       });
       return;
@@ -104,13 +103,10 @@ class _TravelTabState extends State<TravelTab> {
       if (!mounted || mine != _request) return;
       setState(() {
         _entries = entries;
-        _loading = false;
       });
     } catch (_) {
       if (!mounted || mine != _request) return;
       setState(() {
-        _entries = null;
-        _loading = false;
         _failed = true;
       });
     }
@@ -267,7 +263,6 @@ class _TravelTabState extends State<TravelTab> {
             const SizedBox(height: 12),
             _PeriodCard(
               period: _period,
-              loading: _loading,
               onShift: (delta) => _load(_period.shift(delta)),
               onEdit: _period.kind == PeriodKind.custom ? _pickRange : null,
             ),
@@ -282,48 +277,41 @@ class _TravelTabState extends State<TravelTab> {
                 ),
               )
             else if (entries == null)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const _LeaderboardSkeleton()
             else if (trips == 0)
               const MessageState(
                 icon: Icons.directions_car_rounded,
                 text: 'Nobody travelled in this period.',
               )
             else
-              AnimatedOpacity(
-                opacity: _loading ? 0.6 : 1,
-                duration: AppMotion.of(context, AppMotion.medium),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-                      child: Text(
-                        '${formatDistance(distance)} together · '
-                        '$trips ${trips == 1 ? 'trip' : 'trips'}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                    child: Text(
+                      '${formatDistance(distance)} together · '
+                      '$trips ${trips == 1 ? 'trip' : 'trips'}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    for (final entry in entries) ...[
-                      _EntryCard(
-                        // Each card follows its person when the order changes.
-                        key: ValueKey(entry.userId),
-                        entry: entry,
-                        isSelf: entry.userId == widget.selfId,
-                        share: leader > 0 ? entry.distanceMeters / leader : 0,
-                        medal: entry.rank <= 3 && entry.tripCount > 0
-                            ? _medals[entry.rank - 1]
-                            : null,
-                        onTap: () => _openHistory(entry),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
+                  ),
+                  for (final entry in entries) ...[
+                    _EntryCard(
+                      // Each card follows its person when the order changes.
+                      key: ValueKey(entry.userId),
+                      entry: entry,
+                      isSelf: entry.userId == widget.selfId,
+                      share: leader > 0 ? entry.distanceMeters / leader : 0,
+                      medal: entry.rank <= 3 && entry.tripCount > 0
+                          ? _medals[entry.rank - 1]
+                          : null,
+                      onTap: () => _openHistory(entry),
+                    ),
+                    const SizedBox(height: 10),
                   ],
-                ),
+                ],
               ),
           ],
         ),
@@ -335,13 +323,11 @@ class _TravelTabState extends State<TravelTab> {
 class _PeriodCard extends StatelessWidget {
   const _PeriodCard({
     required this.period,
-    required this.loading,
     required this.onShift,
     required this.onEdit,
   });
 
   final Period period;
-  final bool loading;
   final ValueChanged<int> onShift;
 
   /// Custom ranges reopen the picker from their label.
@@ -360,10 +346,7 @@ class _PeriodCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          SizedBox(
-            height: 3,
-            child: loading ? const LinearProgressIndicator() : null,
-          ),
+          const SizedBox(height: 3),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
             child: Row(
@@ -402,6 +385,70 @@ class _PeriodCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _LeaderboardSkeleton extends StatelessWidget {
+  const _LeaderboardSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Loading travel',
+    liveRegion: true,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 3, 4, 15),
+          child: TravelSkeletonBlock(width: 156, height: 14),
+        ),
+        for (var i = 0; i < 3; i++) ...[
+          const Card(
+            shape: RoundedRectangleBorder(borderRadius: AppShape.lg),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 12, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      TravelSkeletonBlock(width: 28, height: 28),
+                      SizedBox(width: 12),
+                      TravelSkeletonBlock(width: 40, height: 40),
+                      SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TravelSkeletonBlock(width: 96, height: 14),
+                            SizedBox(height: 6),
+                            TravelSkeletonBlock(width: 72, height: 10),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: 8),
+                      TravelSkeletonBlock(width: 54, height: 20),
+                    ],
+                  ),
+                  SizedBox(height: 12),
+                  TravelSkeletonBlock(width: double.infinity, height: 6),
+                  SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      TravelSkeletonBlock(width: 84, height: 26),
+                      TravelSkeletonBlock(width: 84, height: 26),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    ),
+  );
 }
 
 class _EntryCard extends StatelessWidget {

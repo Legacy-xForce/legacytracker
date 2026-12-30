@@ -16,6 +16,7 @@ import '../checkpoints/checkpoints_provider.dart';
 import '../tracking/tracking_controller.dart';
 import 'ride_planner_controller.dart';
 import 'ride_planner_screen.dart';
+import 'travel_skeleton.dart';
 
 /// Keeps the most recent ride link while the app restores or starts a session.
 class CalendarRideLinkGate extends StatefulWidget {
@@ -221,12 +222,35 @@ class _CalendarRidePageState extends State<CalendarRidePage> {
           widget.link.leg == 'return' ? 'Plan ride home' : 'Plan ride there',
         ),
       ),
-      body: Center(
-        child: _error == null
-            ? const CircularProgressIndicator(
-                semanticsLabel: 'Loading the Calendar carpool',
-              )
-            : Padding(
+      body: _error == null
+          ? Semantics(
+              label: 'Loading the Calendar carpool',
+              liveRegion: true,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: const [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TravelSkeletonBlock(width: 168, height: 20),
+                  ),
+                  SizedBox(height: 16),
+                  TravelSkeletonBlock(height: 56),
+                  SizedBox(height: 12),
+                  TravelSkeletonBlock(height: 56),
+                  SizedBox(height: 24),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TravelSkeletonBlock(width: 112, height: 16),
+                  ),
+                  SizedBox(height: 12),
+                  TravelSkeletonBlock(height: 64),
+                  SizedBox(height: 8),
+                  TravelSkeletonBlock(height: 64),
+                ],
+              ),
+            )
+          : Center(
+              child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -239,7 +263,7 @@ class _CalendarRidePageState extends State<CalendarRidePage> {
                   ],
                 ),
               ),
-      ),
+            ),
     );
   }
 }

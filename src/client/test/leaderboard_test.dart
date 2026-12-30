@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -83,11 +84,13 @@ void main() {
 
   group('travel tab', () {
     late List<Uri> requests;
+    Completer<http.Response>? pending;
 
     LeaderboardService service() => LeaderboardService(
       baseUrl: 'https://example.test',
       httpClient: MockClient((request) async {
         requests.add(request.url);
+        if (pending case final response?) return response.future;
         return http.Response(
           jsonEncode({
             'entries': [
@@ -135,15 +138,13 @@ void main() {
           ),
         ),
       );
-      // Not shown yet, the tab only spins: there is nothing to settle.
-      if (active) {
-        await tester.pumpAndSettle();
-      } else {
-        await tester.pump();
-      }
+      await tester.pumpAndSettle();
     }
 
-    setUp(() => requests = []);
+    setUp(() {
+      requests = [];
+      pending = null;
+    });
 
     testWidgets('ranks this week and marks you', (tester) async {
       await pump(tester);
@@ -214,6 +215,24 @@ void main() {
     testWidgets('waits to be shown before loading', (tester) async {
       await pump(tester, active: false);
       expect(requests, isEmpty);
+    });
+
+    testWidgets('shows skeletons while a different period loads', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.text('Bo'), findsOneWidget);
+
+      pending = Completer<http.Response>();
+      await tester.tap(find.text('Month'));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Loading travel'), findsOneWidget);
+      expect(find.text('Bo'), findsNothing);
+
+      pending!.complete(http.Response('{"entries":[]}', 200));
+      await tester.pumpAndSettle();
+      expect(find.text('Nobody travelled in this period.'), findsOneWidget);
+      expect(find.bySemanticsLabel('Loading travel'), findsNothing);
     });
   });
 }
