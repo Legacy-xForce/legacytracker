@@ -233,23 +233,6 @@ final raisedActionStyle = ButtonStyle(
   ),
   shadowColor: const WidgetStatePropertyAll(Colors.black),
   surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-  backgroundBuilder: (context, states, child) {
-    if (states.contains(WidgetState.disabled)) {
-      return child ?? const SizedBox.shrink();
-    }
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        shape: const StadiumBorder(),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white.withValues(alpha: 0.26), Colors.transparent],
-          stops: const [0, 0.68],
-        ),
-      ),
-      child: child,
-    );
-  },
 );
 
 ThemeData buildAppTheme(ColorScheme scheme) {
