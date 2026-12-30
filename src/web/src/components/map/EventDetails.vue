@@ -62,7 +62,7 @@ const canRide = computed(() => isCalendarEventId(props.event.id));
                 :href="directionsHref"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="primary-action type-label-lg flex h-[52px] w-full items-center justify-center gap-2 rounded-lg transition hover:brightness-110"
+                class="primary-action type-label-lg flex h-[52px] w-full items-center justify-center gap-2 rounded-full transition hover:brightness-110"
             >
                 <Icon name="directions" :size="18" />
                 Go
