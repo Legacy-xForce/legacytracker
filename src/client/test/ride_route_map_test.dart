@@ -88,7 +88,7 @@ void main() {
         const road = [LatLng(43, 11), LatLng(43.2, 11.2)];
         final plan = _plan([_car('a', line: road), _car('b', line: road)]);
         final lines = rideLines(plan, _colors);
-        expect(lines.map((line) => line.offset), [0, 0, 4, 4]);
+        expect(lines.map((line) => line.offset), [-2, -2, 2, 2]);
 
         final solo = rideLines(plan, _colors, visibleDriverIds: {'b'});
         expect(solo.map((line) => line.id), ['casing-b', 'route-b']);
@@ -106,10 +106,30 @@ void main() {
       ]);
     });
 
+    test('centers independent sections and offsets the shared section', () {
+      const a = LatLng(43, 11);
+      const b = LatLng(43.1, 11.1);
+      const c = LatLng(43.2, 11.2);
+      const d = LatLng(43.3, 11.3);
+      final lines = rideLines(
+        _plan([
+          _car('a', line: [a, b, c]),
+          _car('b', line: [d, b, c]),
+        ]),
+        _colors,
+      );
+      expect(
+        lines
+            .where((line) => line.layer == MapPolylineLayer.route)
+            .map((line) => line.offset),
+        [0, -2, 0, 2],
+      );
+    });
+
     test('limits the offset when many cars share a route', () {
       final plan = _plan(List.generate(8, (index) => _car('$index')));
       final offsets = rideLines(plan, _colors).map((line) => line.offset);
-      expect(offsets.reduce((a, b) => a > b ? a : b), closeTo(8, 0.0001));
+      expect(offsets.reduce((a, b) => a > b ? a : b), closeTo(4, 0.0001));
     });
 
     test('reuses colours when there are more cars than colours', () {

@@ -49,50 +49,85 @@ List<MapPolyline> rideLines(
 }) {
   if (plan == null || colors.isEmpty) return const [];
   final lines = <MapPolyline>[];
-  final visibleCount = plan.cars
+  final cars = plan.cars
+      .asMap()
+      .entries
       .where(
-        (car) =>
-            (visibleDriverIds == null ||
-                visibleDriverIds.contains(car.driverId)) &&
-            (car.line.length >= 2 || car.stops.length >= 2),
+        (e) =>
+            visibleDriverIds == null ||
+            visibleDriverIds.contains(e.value.driverId),
       )
-      .length;
-  final spacing = visibleCount > 3 ? 8.0 / (visibleCount - 1) : _stripeWidth;
-  var offset = 0.0;
-  for (var i = 0; i < plan.cars.length; i++) {
-    final car = plan.cars[i];
-    if (visibleDriverIds != null && !visibleDriverIds.contains(car.driverId)) {
-      continue;
+      .toList();
+  final routes = [
+    for (final e in cars)
+      e.value.line.length >= 2
+          ? e.value.line
+          : [for (final stop in e.value.stops) stop.position],
+  ];
+  String pointKey(LatLng p) =>
+      '${p.latitude.toStringAsFixed(6)},${p.longitude.toStringAsFixed(6)}';
+  String segmentKey(LatLng a, LatLng b) =>
+      ([pointKey(a), pointKey(b)]..sort()).join('|');
+  final users = <String, List<int>>{};
+  for (var index = 0; index < routes.length; index++) {
+    final points = routes[index];
+    for (var i = 1; i < points.length; i++) {
+      final owners = users.putIfAbsent(
+        segmentKey(points[i - 1], points[i]),
+        () => [],
+      );
+      if (!owners.contains(index)) owners.add(index);
     }
-    final points = car.line.length >= 2
-        ? car.line
-        : [for (final stop in car.stops) stop.position];
-    if (points.length < 2) continue;
-    final stripeOffset = offset;
-    // Distinct rightward offsets also separate opposite directions.
-    offset += spacing;
-    lines.add(
-      MapPolyline(
-        id: 'casing-${car.driverId}',
-        points: points,
-        color: AppPalette.black,
-        opacity: 0.35 * opacity,
-        width: _stripeWidth + 4,
-        offset: stripeOffset,
-        layer: MapPolylineLayer.casing,
-      ),
-    );
-    lines.add(
-      MapPolyline(
-        id: 'route-${car.driverId}',
-        points: points,
-        color: colors[i % colors.length],
-        opacity: opacity,
-        width: _stripeWidth,
-        offset: stripeOffset,
-        layer: MapPolylineLayer.route,
-      ),
-    );
+  }
+  for (var index = 0; index < routes.length; index++) {
+    final points = routes[index];
+    final segments = <({double offset, List<LatLng> points})>[];
+    for (var i = 1; i < points.length; i++) {
+      final owners = users[segmentKey(points[i - 1], points[i])]!;
+      final spacing = owners.length > 3
+          ? 8.0 / (owners.length - 1)
+          : _stripeWidth;
+      final direction =
+          pointKey(points[i - 1]).compareTo(pointKey(points[i])) < 0 ? 1 : -1;
+      final offset =
+          (owners.indexOf(index) - (owners.length - 1) / 2) *
+          spacing *
+          direction;
+      if (segments.isNotEmpty && segments.last.offset == offset) {
+        segments.last.points.add(points[i]);
+      } else {
+        segments.add((offset: offset, points: [points[i - 1], points[i]]));
+      }
+    }
+    final car = cars[index].value;
+    for (var segment = 0; segment < segments.length; segment++) {
+      final part = segments[segment];
+      final suffix = segments.length == 1
+          ? car.driverId
+          : '${car.driverId}-$segment';
+      lines.add(
+        MapPolyline(
+          id: 'casing-$suffix',
+          points: part.points,
+          color: AppPalette.black,
+          opacity: 0.35 * opacity,
+          width: _stripeWidth + 4,
+          offset: part.offset,
+          layer: MapPolylineLayer.casing,
+        ),
+      );
+      lines.add(
+        MapPolyline(
+          id: 'route-$suffix',
+          points: part.points,
+          color: colors[cars[index].key % colors.length],
+          opacity: opacity,
+          width: _stripeWidth,
+          offset: part.offset,
+          layer: MapPolylineLayer.route,
+        ),
+      );
+    }
   }
   return lines;
 }
