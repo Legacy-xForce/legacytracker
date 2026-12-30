@@ -1035,13 +1035,13 @@ function tokenColor(index: number): string {
                 </div>
 
                 <div
-                    v-if="rides.calendar && member.isDriver && rides.direction === 'from_place'"
+                    v-if="member.isDriver"
                     class="type-label-sm flex items-center justify-between gap-2"
                 >
-                    <span>Keep this car on the return trip</span>
+                    <span>Car always needed</span>
                     <Switch
-                        label="Keep this car on the return trip"
-                        :model-value="member.driverRequired !== false"
+                        label="Car always needed"
+                        :model-value="member.driverRequired ?? (rides.direction === 'from_place')"
                         @update:model-value="rides.setDriverRequired(member.id, $event)"
                     />
                 </div>

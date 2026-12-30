@@ -191,6 +191,22 @@ afterEach(() => {
 });
 
 describe('ride planner panel', () => {
+    it('lets a driver require their car and sends the choice to the planner', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choosePlace();
+        await addPeople('b');
+        await settle();
+        await wrapper.get(`[data-edit-member="${ME}"]`).trigger('click');
+        const toggle = dialog().get('[role="switch"][aria-label="Car always needed"]');
+        expect(toggle.attributes('aria-checked')).toBe('false');
+        await toggle.trigger('click');
+        expect(toggle.attributes('aria-checked')).toBe('true');
+        await settle();
+        expect(optimizeBodies.at(-1)?.participants).toContainEqual(
+            expect.objectContaining({ user_id: ME, driver_required: true })
+        );
+    });
+
     it('starts with you as the driver and asks for a place', async () => {
         await mountPlanner(peer('b', 'Bea'));
         expect(wrapper.findAll('[data-member]')).toHaveLength(1);

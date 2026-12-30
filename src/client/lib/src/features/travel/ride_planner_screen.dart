@@ -381,9 +381,10 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 ? () => _pickLocation(current.first, origin: false)
                 : null,
             onDriverRequired:
-                _c.calendarRide && !_going && current.first.isDriver
+                current.first.isDriver
                 ? (required) => _c.setDriverRequired(member.id, required)
                 : null,
+            driverRequired: current.first.driverRequired ?? !_going,
             onRemove: () {
               Navigator.of(sheetContext).pop();
               _c.removeMember(member.id);
@@ -1951,6 +1952,7 @@ class _PersonSheet extends StatelessWidget {
     required this.onPickFrom,
     required this.onPickTo,
     required this.onRemove,
+    required this.driverRequired,
     this.onDriverRequired,
   });
 
@@ -1968,6 +1970,7 @@ class _PersonSheet extends StatelessWidget {
   final VoidCallback? onPickFrom;
   final VoidCallback? onPickTo;
   final ValueChanged<bool>? onDriverRequired;
+  final bool driverRequired;
   final VoidCallback onRemove;
 
   @override
@@ -2114,8 +2117,8 @@ class _PersonSheet extends StatelessWidget {
             ],
             if (onDriverRequired != null)
               SwitchListTile(
-                title: const Text('Keep this car on the return trip'),
-                value: member.driverRequired != false,
+                title: const Text('Car always needed'),
+                value: driverRequired,
                 onChanged: onDriverRequired,
               ),
             label('Route'),
