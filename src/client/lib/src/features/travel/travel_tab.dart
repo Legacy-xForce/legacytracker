@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/formatters.dart';
+import '../../core/segmented_control.dart';
 import '../../core/widgets.dart';
 import '../../core/periods.dart';
 import '../../data/models/leaderboard_entry.dart';
@@ -250,19 +251,18 @@ class _TravelTabState extends State<TravelTab> {
               ],
             ),
             const SizedBox(height: 16),
-            SegmentedButton<PeriodKind>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: PeriodKind.week, label: Text('Week')),
-                ButtonSegment(value: PeriodKind.month, label: Text('Month')),
-                ButtonSegment(
+            AppSegmentedControl<PeriodKind>(
+              options: const [
+                SegmentOption(value: PeriodKind.week, label: 'Week'),
+                SegmentOption(value: PeriodKind.month, label: 'Month'),
+                SegmentOption(
                   value: PeriodKind.custom,
-                  label: Text('Custom'),
-                  icon: Icon(Icons.date_range_rounded, size: 18),
+                  label: 'Custom',
+                  icon: Icons.date_range_rounded,
                 ),
               ],
-              selected: {_period.kind},
-              onSelectionChanged: (kinds) => _setKind(kinds.single),
+              selected: _period.kind,
+              onSelected: _setKind,
             ),
             const SizedBox(height: 12),
             _PeriodCard(

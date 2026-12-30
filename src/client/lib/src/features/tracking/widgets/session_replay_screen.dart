@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../../core/theme.dart';
 import '../../../core/constants.dart';
 import '../../../core/formatters.dart';
+import '../../../core/segmented_control.dart';
 import '../../../core/speed_color.dart';
 import '../../../data/models/location_model.dart';
 import '../../../data/models/location_session.dart';
@@ -863,16 +864,15 @@ class _PlaybackBar extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: SegmentedButton<double>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: 1.0, label: Text('1x')),
-                        ButtonSegment(value: 2.0, label: Text('2x')),
-                        ButtonSegment(value: 4.0, label: Text('4x')),
+                    child: AppSegmentedControl<double>(
+                      dense: true,
+                      options: const [
+                        SegmentOption(value: 1.0, label: '1x'),
+                        SegmentOption(value: 2.0, label: '2x'),
+                        SegmentOption(value: 4.0, label: '4x'),
                       ],
-                      selected: {speed},
-                      onSelectionChanged: (selection) =>
-                          onSpeedChanged(selection.first),
+                      selected: speed,
+                      onSelected: onSpeedChanged,
                     ),
                   ),
                   const SizedBox(width: 16),

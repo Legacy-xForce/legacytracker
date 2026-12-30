@@ -193,7 +193,10 @@ describe('API tokens dialog', () => {
         const input = document.body.querySelector('input') as HTMLInputElement;
         input.value = 'Uploader';
         input.dispatchEvent(new Event('input'));
-        (document.body.querySelector('[role=radio]:nth-child(2)') as HTMLButtonElement).click();
+        const scopes = document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Scope"] [role="radio"]');
+        const writeScope = [...scopes].find((button) => button.textContent?.trim() === 'Write');
+        expect(writeScope).toBeDefined();
+        writeScope?.click();
         document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
         await flushPromises();
 

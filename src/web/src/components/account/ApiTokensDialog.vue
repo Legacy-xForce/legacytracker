@@ -23,12 +23,30 @@ import StateBlock from '../ui/StateBlock.vue';
 import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
 import TextField from '../ui/TextField.vue';
+import SegmentedControl from '../ui/SegmentedControl.vue';
+import type { IconName } from '../../lib/icons';
 
 const emit = defineEmits<{ close: [] }>();
 
-const SCOPES: { id: ApiTokenScope; label: string; detail: string }[] = [
-    { id: 'read', label: 'Read', detail: 'See locations, trips, places and the live map' },
-    { id: 'write', label: 'Write', detail: 'Everything you can do, including uploading locations' }
+const TOKEN_LISTS = [
+    { id: 'mine', label: 'Your tokens' },
+    { id: 'all', label: 'Everyone' }
+] as const;
+const SCOPES: { id: ApiTokenScope; label: string; icon: IconName; detail: string; descriptionId: string }[] = [
+    {
+        id: 'read',
+        label: 'Read',
+        icon: 'visibility',
+        descriptionId: 'token-scope-read',
+        detail: 'See locations, trips, places and the live map'
+    },
+    {
+        id: 'write',
+        label: 'Write',
+        icon: 'edit',
+        descriptionId: 'token-scope-write',
+        detail: 'Everything you can do, including uploading locations'
+    }
 ];
 
 const tokens = ref<ApiToken[] | null>(null);
@@ -232,35 +250,22 @@ onMounted(() => void load());
             <IconButton icon="close" label="Close" variant="muted" @click="emit('close')" />
         </header>
 
-        <div
-            class="bg-surface-container-high mx-6 mb-2 grid grid-cols-2 gap-1 rounded-full p-1"
-            role="tablist"
-            aria-label="API token lists"
-        >
-            <button
-                type="button"
-                role="tab"
-                :aria-selected="view === 'mine'"
-                class="type-label-lg rounded-full px-3 py-1.5 transition-colors"
-                :class="view === 'mine' ? 'primary-action' : 'text-on-surface-variant hover:bg-on-surface/6'"
-                @click="view = 'mine'"
-            >
-                Your tokens
-            </button>
-            <button
-                type="button"
-                role="tab"
-                :aria-selected="view === 'all'"
-                class="type-label-lg rounded-full px-3 py-1.5 transition-colors"
-                :class="view === 'all' ? 'primary-action' : 'text-on-surface-variant hover:bg-on-surface/6'"
-                data-everyone-tab
-                @click="showAll"
-            >
-                Everyone
-            </button>
-        </div>
+        <SegmentedControl
+            class="mx-6 mb-2"
+            kind="token-list"
+            panel-id="api-token-panel"
+            label="API token lists"
+            :options="TOKEN_LISTS"
+            :value="view"
+            @select="$event === 'all' ? showAll() : (view = 'mine')"
+        />
 
-        <div class="flex flex-col gap-6 px-6 pt-2 pb-6">
+        <div
+            id="api-token-panel"
+            role="tabpanel"
+            :aria-labelledby="`api-token-panel-tab-${view}`"
+            class="flex flex-col gap-6 px-6 pt-2 pb-6"
+        >
             <template v-if="view === 'mine'">
                 <p class="type-body-md text-on-surface-variant">
                     Let scripts and other apps use the tracker as you. Send a token in the
@@ -299,31 +304,9 @@ onMounted(() => void load());
                 <form class="flex flex-col gap-3" @submit.prevent="create">
                     <h3 class="type-label-md text-on-surface-variant tracking-[0.8px] uppercase">New token</h3>
                     <TextField v-model="name" label="Name (e.g. Home Assistant)" icon="key" maxlength="60" />
-                    <div role="radiogroup" aria-label="Scope" class="grid grid-cols-2 gap-2">
-                        <button
-                            v-for="option in SCOPES"
-                            :key="option.id"
-                            type="button"
-                            role="radio"
-                            :aria-checked="scope === option.id"
-                            class="rounded-lg border p-3 text-left transition-colors"
-                            :class="
-                                scope === option.id
-                                    ? 'primary-action border-action-primary'
-                                    : 'border-outline-variant hover:bg-on-surface/4'
-                            "
-                            @click="scope = option.id"
-                        >
-                            <span class="type-title-sm flex items-center gap-1.5">
-                                <Icon v-if="scope === option.id" name="check" :size="16" />
-                                {{ option.label }}
-                            </span>
-                            <span
-                                class="type-body-sm mt-1 block"
-                                :class="{ 'text-on-surface-variant': scope !== option.id }"
-                                >{{ option.detail }}</span
-                            >
-                        </button>
+                    <SegmentedControl label="Scope" radio :options="SCOPES" :value="scope" @select="scope = $event" />
+                    <div class="type-body-sm text-on-surface-variant grid grid-cols-2 gap-3 px-2">
+                        <p v-for="option in SCOPES" :id="option.descriptionId" :key="option.id">{{ option.detail }}</p>
                     </div>
                     <button
                         type="submit"

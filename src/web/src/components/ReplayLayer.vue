@@ -4,6 +4,7 @@ import { Marker, type ExpressionSpecification } from 'mapbox-gl';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import PeerMarker from './map/PeerMarker.vue';
 import IconButton from './ui/IconButton.vue';
+import SegmentedControl from './ui/SegmentedControl.vue';
 import Slider from './ui/Slider.vue';
 import UserAvatar from './UserAvatar.vue';
 import type { HistorySession } from '../api/history';
@@ -27,6 +28,7 @@ const card = ref<HTMLElement | null>(null);
 const elapsed = ref(0);
 const playing = ref(false);
 const speed = ref<number>(1);
+const speedOptions = PLAYBACK_SPEEDS.map((id) => ({ id, label: `${id}x` }));
 const position = computed(() => props.track.positionAt(elapsed.value));
 const current = computed(() => props.track.points[position.value.index]);
 
@@ -334,27 +336,14 @@ onBeforeUnmount(() => {
                 @update:model-value="seek"
             />
             <div class="flex items-center gap-4">
-                <div
-                    class="border-outline flex h-10 flex-1 overflow-hidden rounded-full border"
-                    role="group"
-                    aria-label="Speed"
-                >
-                    <button
-                        v-for="(option, i) in PLAYBACK_SPEEDS"
-                        :key="option"
-                        class="type-label-lg flex-1 transition-colors"
-                        :class="[
-                            speed === option
-                                ? 'primary-action raised-control'
-                                : 'text-on-surface hover:bg-on-surface/5',
-                            i > 0 ? 'border-outline border-l' : ''
-                        ]"
-                        :aria-pressed="speed === option"
-                        @click="speed = option"
-                    >
-                        {{ option }}x
-                    </button>
-                </div>
+                <SegmentedControl
+                    class="min-w-0 flex-1"
+                    label="Speed"
+                    dense
+                    :options="speedOptions"
+                    :value="speed"
+                    @select="speed = $event"
+                />
                 <IconButton
                     :icon="playing ? 'pause' : 'playArrow'"
                     :label="playing ? 'Pause' : 'Play'"

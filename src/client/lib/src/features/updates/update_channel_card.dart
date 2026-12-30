@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/segmented_control.dart';
 import 'update_channel.dart';
 
 /// Picks which release channel the native updater follows. The choice is saved
@@ -22,30 +23,28 @@ class UpdateChannelCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               settings.channel.description,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: SegmentedButton<UpdateChannel>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
+              child: AppSegmentedControl<UpdateChannel>(
+                options: const [
+                  SegmentOption(
                     value: UpdateChannel.stable,
-                    icon: Icon(Icons.verified_outlined),
-                    label: Text('Stable'),
+                    icon: Icons.verified_outlined,
+                    label: 'Stable',
                   ),
-                  ButtonSegment(
+                  SegmentOption(
                     value: UpdateChannel.nightly,
-                    icon: Icon(Icons.science_outlined),
-                    label: Text('Nightly'),
+                    icon: Icons.science_outlined,
+                    label: 'Nightly',
                   ),
                 ],
-                selected: {settings.channel},
-                onSelectionChanged: (selection) =>
-                    settings.setChannel(selection.first),
+                selected: settings.channel,
+                onSelected: settings.setChannel,
               ),
             ),
           ],

@@ -17,6 +17,30 @@ void main() {
   bool selected(WidgetTester tester, String label) =>
       tester.widget<Semantics>(pill(label)).properties.selected ?? false;
 
+  testWidgets('the compact map style menu selects a layer and closes', (
+    tester,
+  ) async {
+    final layers = <MapLayer>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MapLayerButton(
+            selectedLayer: MapLayer.standard,
+            onLayerSelected: layers.add,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Map style'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Satellite'));
+    await tester.pumpAndSettle();
+
+    expect(layers, [MapLayer.satellite]);
+    expect(find.text('Satellite'), findsNothing);
+  });
+
   testWidgets('the layers sheet offers map lighting and reports changes', (
     tester,
   ) async {

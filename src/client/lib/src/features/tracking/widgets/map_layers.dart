@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme.dart';
+import '../../../core/segmented_control.dart';
 import '../map_variant.dart';
 import 'tracking_map_layer.dart';
 import 'map_variant_selector.dart';
@@ -84,17 +84,23 @@ class MapLayerButton extends StatelessWidget {
   final MapLayer selectedLayer;
   final ValueChanged<MapLayer> onLayerSelected;
 
-  static const _options = [
-    (MapLayer.standard, 'Standard', Icons.map_outlined),
-    (MapLayer.satellite, 'Satellite', Icons.satellite_alt_outlined),
+  static const options = [
+    SegmentOption(
+      value: MapLayer.standard,
+      label: 'Standard',
+      icon: Icons.map_outlined,
+    ),
+    SegmentOption(
+      value: MapLayer.satellite,
+      label: 'Satellite',
+      icon: Icons.satellite_alt_outlined,
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return PopupMenuButton<MapLayer>(
       tooltip: 'Map style',
-      initialValue: selectedLayer,
       onSelected: onLayerSelected,
       position: PopupMenuPosition.under,
       offset: const Offset(-8, 4),
@@ -104,19 +110,18 @@ class MapLayerButton extends StatelessWidget {
       ),
       icon: const Icon(Icons.layers_outlined),
       itemBuilder: (context) => [
-        for (final (layer, label, icon) in _options)
-          PopupMenuItem<MapLayer>(
-            value: layer,
-            child: Row(
-              children: [
-                Icon(icon, size: 20),
-                const SizedBox(width: 12),
-                Expanded(child: Text(label)),
-                if (layer == selectedLayer)
-                  Icon(Icons.check_rounded, size: 18, color: scheme.primary),
-              ],
+        PopupMenuItem<MapLayer>(
+          enabled: false,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: SizedBox(
+            width: 220,
+            child: AppSegmentedControl<MapLayer>(
+              options: options,
+              selected: selectedLayer,
+              onSelected: (layer) => Navigator.pop(context, layer),
             ),
           ),
+        ),
       ],
     );
   }
@@ -215,21 +220,13 @@ class _MapLayersSheetState extends State<_MapLayersSheet> {
           children: [
             Text('Map type', style: theme.textTheme.titleSmall),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                for (final (layer, label, icon) in MapLayerButton._options)
-                  Expanded(
-                    child: _LayerChoice(
-                      label: label,
-                      icon: icon,
-                      selected: layer == _layer,
-                      onTap: () {
-                        setState(() => _layer = layer);
-                        widget.onLayerSelected(layer);
-                      },
-                    ),
-                  ),
-              ],
+            AppSegmentedControl<MapLayer>(
+              options: MapLayerButton.options,
+              selected: _layer,
+              onSelected: (layer) {
+                setState(() => _layer = layer);
+                widget.onLayerSelected(layer);
+              },
             ),
             const SizedBox(height: 8),
             const Divider(),
@@ -296,65 +293,6 @@ class _MapLayersSheetState extends State<_MapLayersSheet> {
                   widget.onShowCheckpointsChanged?.call(value);
                 },
               ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LayerChoice extends StatelessWidget {
-  const _LayerChoice({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: AppShape.lg,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: selected
-                    ? scheme.primaryAction
-                    : scheme.surfaceContainerHighest,
-                borderRadius: AppShape.lg,
-                border: Border.all(
-                  color: selected
-                      ? scheme.primaryAction
-                      : AppPalette.transparent,
-                  width: 2,
-                ),
-              ),
-              child: Icon(
-                icon,
-                color: selected ? AppPalette.black : scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: selected ? scheme.primary : null,
-                fontWeight: selected ? FontWeight.w700 : null,
-              ),
-            ),
           ],
         ),
       ),

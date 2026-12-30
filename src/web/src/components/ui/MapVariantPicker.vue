@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import Icon from './Icon.vue';
+import SegmentedControl from './SegmentedControl.vue';
 import type { IconName } from '../../lib/icons';
 import { MAP_VARIANTS, type MapVariant } from '../../lib/styles';
 import { useAppearanceStore } from '../../stores/appearance';
@@ -17,28 +17,21 @@ const MAP_VARIANT_ICONS: Record<MapVariant, IconName> = {
     dusk: 'partlyCloudyDay',
     night: 'darkMode'
 };
+
+const options = MAP_VARIANTS.map((option) => ({
+    ...option,
+    icon: MAP_VARIANT_ICONS[option.id],
+    accessibleLabel: option.id === 'auto' ? 'Auto, follows the time of day' : option.label
+}));
 </script>
 
 <template>
-    <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Map lighting">
-        <button
-            v-for="option in MAP_VARIANTS"
-            :key="option.id"
-            type="button"
-            role="radio"
-            :aria-checked="appearance.mapVariant === option.id"
-            :aria-label="option.id === 'auto' ? 'Auto, follows the time of day' : option.label"
-            class="flex min-h-11 items-center gap-2 rounded-full border px-3 py-2 transition-colors"
-            :class="
-                appearance.mapVariant === option.id
-                    ? 'primary-action border-action-primary'
-                    : 'border-outline-variant bg-surface-container text-on-surface hover:bg-on-surface/6'
-            "
-            @click="appearance.setMapVariant(option.id)"
-        >
-            <Icon :name="MAP_VARIANT_ICONS[option.id]" :size="18" />
-            <span class="type-label-lg whitespace-nowrap">{{ option.label }}</span>
-            <Icon v-if="appearance.mapVariant === option.id" name="check" :size="16" class="text-current" />
-        </button>
-    </div>
+    <SegmentedControl
+        label="Map lighting"
+        radio
+        stacked
+        :options="options"
+        :value="appearance.mapVariant"
+        @select="appearance.setMapVariant"
+    />
 </template>

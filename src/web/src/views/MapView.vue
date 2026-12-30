@@ -37,7 +37,6 @@ import { useNow } from '../composables/useNow';
 import { useScreensaver } from '../composables/useScreensaver';
 import { config } from '../config';
 import type { Insets } from '../lib/camera';
-import { moveFocus } from '../lib/focus';
 import { decodeJwt } from '../lib/jwt';
 import { hasPosition } from '../lib/peers';
 import { storage } from '../lib/storage';
@@ -223,18 +222,15 @@ async function openCheckpoint(id: string) {
     requestedCheckpoint.value = id;
 }
 
-// 'people' also covers the selected-person view's list, which is not a tab of its own.
-function tabActive(id: 'people' | 'travel' | 'places'): boolean {
-    return id === 'travel'
-        ? view.value === 'travel' || view.value === 'ride'
-        : id === 'places'
-          ? view.value === 'places'
-          : view.value !== 'travel' && view.value !== 'places' && view.value !== 'ride';
-}
+const activePanel = computed(() => {
+    if (view.value === 'travel' || view.value === 'ride') return 'travel';
+    return view.value === 'places' ? 'places' : 'people';
+});
 
-// Arrow keys move between the panel's tabs and select as they go (automatic activation).
-function onTabKey(event: KeyboardEvent) {
-    moveFocus(event, '[role="tab"]')?.click();
+function selectPanel(panel: (typeof TAB_OPTIONS)[number]['id']) {
+    if (panel === 'travel') showTravel();
+    else if (panel === 'places') showPlaces();
+    else showPeople();
 }
 
 function onCrosshair(latitude: number, longitude: number) {
@@ -677,40 +673,16 @@ watch(replaying, (isReplaying) => {
                         >
                     </template>
                     <!-- Switches the panel between the people list and the travel leaderboard. -->
-                    <span
-                        class="bg-surface-container-high ml-auto flex rounded-full p-1"
-                        role="tablist"
-                        aria-label="Panel"
-                        @keydown="onTabKey"
-                    >
-                        <button
-                            v-for="option in TAB_OPTIONS"
-                            :key="option.id"
-                            class="flex h-11 w-12 items-center justify-center rounded-full transition-colors"
-                            :class="
-                                tabActive(option.id)
-                                    ? 'primary-action'
-                                    : 'text-on-surface-variant hover:bg-on-surface/6'
-                            "
-                            role="tab"
-                            :id="`panel-tab-${option.id}`"
-                            aria-controls="panel-tabpanel"
-                            :aria-selected="tabActive(option.id)"
-                            :tabindex="tabActive(option.id) ? 0 : -1"
-                            :aria-label="option.label"
-                            :title="option.label"
-                            :data-view="option.id"
-                            @click="
-                                option.id === 'travel'
-                                    ? showTravel()
-                                    : option.id === 'places'
-                                      ? showPlaces()
-                                      : showPeople()
-                            "
-                        >
-                            <Icon :name="option.icon" :size="20" />
-                        </button>
-                    </span>
+                    <SegmentedControl
+                        class="ml-auto w-[152px] shrink-0"
+                        kind="panel"
+                        label="Panel"
+                        panel-id="panel-tabpanel"
+                        icons-only
+                        :options="TAB_OPTIONS"
+                        :value="activePanel"
+                        @select="selectPanel"
+                    />
                 </template>
                 <div v-else-if="view === 'group'" class="flex w-full min-w-0 items-center gap-3">
                     <IconButton icon="arrowBack" label="All people" class="-ml-2" @click="back" />
@@ -758,7 +730,7 @@ watch(replaying, (isReplaying) => {
                         ? 'group-panel-heading'
                         : view === 'history' || view === 'ride' || selected
                           ? undefined
-                          : `panel-tab-${tabActive('travel') ? 'travel' : tabActive('places') ? 'places' : 'people'}`
+                          : `panel-tabpanel-tab-${activePanel}`
                 "
             >
                 <LocationHistory v-if="view === 'history'" />

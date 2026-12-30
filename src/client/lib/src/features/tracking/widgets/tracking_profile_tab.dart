@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/palette.dart';
+import '../../../core/segmented_control.dart';
 import '../../../core/theme.dart';
 import '../../../core/constants.dart';
 import '../../auth/api_tokens_screen.dart';
@@ -18,6 +19,7 @@ import '../map_settings.dart';
 import '../tracking_controller.dart';
 import 'appearance_card.dart';
 import 'home_checkpoint_card.dart';
+import 'map_layers.dart';
 import 'tracking_map_layer.dart';
 import 'tracking_status_card.dart';
 import 'user_avatar.dart';
@@ -309,22 +311,10 @@ class DefaultMapStyleCard extends StatelessWidget {
             const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              child: SegmentedButton<MapLayer>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: MapLayer.standard,
-                    icon: Icon(Icons.map_outlined),
-                    label: Text('Standard'),
-                  ),
-                  ButtonSegment(
-                    value: MapLayer.satellite,
-                    icon: Icon(Icons.satellite_alt_outlined),
-                    label: Text('Satellite'),
-                  ),
-                ],
-                selected: {settings.defaultLayer},
-                onSelectionChanged: (s) => settings.setDefaultLayer(s.first),
+              child: AppSegmentedControl<MapLayer>(
+                options: MapLayerButton.options,
+                selected: settings.defaultLayer,
+                onSelected: settings.setDefaultLayer,
               ),
             ),
           ],

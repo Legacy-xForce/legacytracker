@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
+import '../../core/segmented_control.dart';
 import '../../core/palette.dart';
 import '../../core/tokens.dart';
 import '../../data/models/checkpoint.dart';
@@ -681,23 +682,23 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             onChanged: _c.setIgnorePreviousPlan,
           ),
         ] else
-          _Segmented(
+          AppSegmentedControl(
             options: const [
-              _Segment(
+              SegmentOption(
                 key: Key('direction-to'),
+                value: RideDirection.toPlace,
                 icon: Icons.near_me_rounded,
                 label: 'Going there',
               ),
-              _Segment(
+              SegmentOption(
                 key: Key('direction-from'),
+                value: RideDirection.fromPlace,
                 icon: Icons.home_rounded,
                 label: 'Heading home',
               ),
             ],
-            selected: _going ? 0 : 1,
-            onSelected: (index) => _c.setDirection(
-              index == 0 ? RideDirection.toPlace : RideDirection.fromPlace,
-            ),
+            selected: _c.direction,
+            onSelected: _c.setDirection,
           ),
         const SizedBox(height: 12),
         Material(
@@ -979,24 +980,24 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                   : null,
             ),
             if (_c.drivers.length >= 2) ...[
-              _Segmented(
+              AppSegmentedControl(
                 dense: true,
                 options: const [
-                  _Segment(
+                  SegmentOption(
                     key: Key('mode-fastest'),
+                    value: RideMode.fastestTotal,
                     icon: Icons.bolt_rounded,
                     label: 'Least driving',
                   ),
-                  _Segment(
+                  SegmentOption(
                     key: Key('mode-balanced'),
+                    value: RideMode.balancedDetours,
                     icon: Icons.balance_rounded,
                     label: 'Fair detours',
                   ),
                 ],
-                selected: _c.mode == RideMode.fastestTotal ? 0 : 1,
-                onSelected: (index) => _c.setMode(
-                  index == 0 ? RideMode.fastestTotal : RideMode.balancedDetours,
-                ),
+                selected: _c.mode,
+                onSelected: _c.setMode,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 6, 4, 14),
@@ -1364,128 +1365,6 @@ class _IconDisc extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(color: background, shape: BoxShape.circle),
       child: child ?? Icon(icon, size: size * 0.55, color: color),
-    );
-  }
-}
-
-class _Segment {
-  const _Segment({required this.key, required this.icon, required this.label});
-  final Key key;
-  final IconData icon;
-  final String label;
-}
-
-/// A row of mutually exclusive choices on one track, the chosen one raised.
-class _Segmented extends StatelessWidget {
-  const _Segmented({
-    required this.options,
-    required this.selected,
-    required this.onSelected,
-    this.dense = false,
-  });
-
-  final List<_Segment> options;
-  final int selected;
-  final ValueChanged<int> onSelected;
-  final bool dense;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final duration = AppMotion.of(context, AppMotion.long);
-    final count = options.length;
-    return Container(
-      height: dense ? 44 : 50,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: AppShape.full,
-      ),
-      child: Stack(
-        children: [
-          // The thumb slides under the chosen option, the full track height.
-          AnimatedAlign(
-            duration: duration,
-            curve: AppMotion.emphasizedDecelerate,
-            alignment: Alignment(
-              count == 1 ? 0 : -1 + 2 * selected / (count - 1),
-              0,
-            ),
-            child: FractionallySizedBox(
-              widthFactor: 1 / count,
-              heightFactor: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: scheme.primaryAction,
-                  borderRadius: AppShape.full,
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppPalette.black.withValues(alpha: 0.18),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var i = 0; i < count; i++)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: i == selected,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: InkWell(
-                        key: options[i].key,
-                        borderRadius: AppShape.full,
-                        onTap: () => onSelected(i),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                options[i].icon,
-                                size: 18,
-                                color: i == selected
-                                    ? AppPalette.black
-                                    : scheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: AnimatedDefaultTextStyle(
-                                  duration: duration,
-                                  style: theme.textTheme.labelLarge!.copyWith(
-                                    fontWeight: i == selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: i == selected
-                                        ? AppPalette.black
-                                        : scheme.onSurfaceVariant,
-                                  ),
-                                  child: Text(
-                                    options[i].label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }
@@ -2158,21 +2037,23 @@ class _PersonSheet extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            _Segmented(
+            AppSegmentedControl(
               options: [
-                _Segment(
+                SegmentOption(
                   key: Key('role-passenger-$id'),
+                  value: false,
                   icon: Icons.airline_seat_recline_normal_rounded,
                   label: 'Passenger',
                 ),
-                _Segment(
+                SegmentOption(
                   key: Key('role-driver-$id'),
+                  value: true,
                   icon: Icons.directions_car_filled_rounded,
                   label: 'Driver',
                 ),
               ],
-              selected: member.isDriver ? 1 : 0,
-              onSelected: (index) => onRole(index == 1),
+              selected: member.isDriver,
+              onSelected: onRole,
             ),
             if (member.isDriver) ...[
               label('Free seats for passengers'),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import IconButton from '../ui/IconButton.vue';
+import SegmentedControl from '../ui/SegmentedControl.vue';
 
 const props = defineProps<{ value: number | null }>();
 const emit = defineEmits<{ confirm: [number]; cancel: [] }>();
@@ -8,6 +9,10 @@ const initial = new Date(props.value ?? Date.now());
 const twelveHour = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 === true;
 const hour = ref(initial.getHours());
 const minute = ref(initial.getMinutes());
+const DAY_PERIODS = [
+    { id: 0, label: 'AM' },
+    { id: 1, label: 'PM' }
+];
 const field = ref<'hour' | 'minute'>('hour');
 const manual = ref(false);
 const displayHour = computed(() => (twelveHour ? hour.value % 12 || 12 : hour.value));
@@ -106,25 +111,16 @@ function confirm() {
                     {{ part === 'hour' ? (twelveHour ? displayHour : pad(displayHour)) : pad(minute) }}
                 </button>
             </template>
-            <div
-                v-if="twelveHour"
-                class="border-outline ml-2 flex h-16 flex-col overflow-hidden rounded-sm border"
-                role="group"
-                aria-label="Time of day"
-            >
-                <button
-                    v-for="(label, period) in ['AM', 'PM']"
-                    :key="label"
-                    type="button"
-                    class="type-label-md flex-1 px-2"
-                    :class="Math.floor(hour / 12) === period ? 'primary-action' : ''"
-                    :aria-pressed="Math.floor(hour / 12) === period"
-                    @click="hour = (hour % 12) + period * 12"
-                >
-                    {{ label }}
-                </button>
-            </div>
         </div>
+        <SegmentedControl
+            v-if="twelveHour"
+            class="mx-auto w-full max-w-48"
+            label="Time of day"
+            dense
+            :options="DAY_PERIODS"
+            :value="Math.floor(hour / 12)"
+            @select="hour = (hour % 12) + $event * 12"
+        />
         <div
             v-if="!manual"
             class="bg-surface-container-highest relative mx-auto aspect-square w-full max-w-64 rounded-full"

@@ -6,7 +6,7 @@ import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
 import ProgressBar from '../ui/ProgressBar.vue';
 import Spinner from '../ui/Spinner.vue';
-import { moveFocus } from '../../lib/focus';
+import SegmentedControl from '../ui/SegmentedControl.vue';
 import { formatDistance, formatSpeed, formatTripDuration } from '../../lib/format';
 import { formatPeriod, fromDateInput, MAX_PERIOD_DAYS, toDateInput, type PeriodKind } from '../../lib/periods';
 import { addDays } from '../../lib/dates';
@@ -19,10 +19,10 @@ const emit = defineEmits<{ history: [entry: LeaderboardEntry]; plan: [] }>();
 
 const board = useLeaderboardStore();
 
-const KINDS: { kind: PeriodKind; label: string }[] = [
-    { kind: 'week', label: 'Week' },
-    { kind: 'month', label: 'Month' },
-    { kind: 'custom', label: 'Custom' }
+const KINDS: { id: PeriodKind; label: string }[] = [
+    { id: 'week', label: 'Week' },
+    { id: 'month', label: 'Month' },
+    { id: 'custom', label: 'Custom' }
 ];
 // Gold, silver, bronze for the podium.
 const MEDALS = palette.medals;
@@ -58,11 +58,6 @@ const totals = computed(() => ({
 function kmh(metersPerSecond: number): string {
     return formatSpeed(metersPerSecond);
 }
-
-// Arrow keys move between periods and select as they go (automatic activation).
-function onTabKey(event: KeyboardEvent) {
-    moveFocus(event, '[role="tab"]')?.click();
-}
 </script>
 
 <template>
@@ -74,32 +69,19 @@ function onTabKey(event: KeyboardEvent) {
         >
             <Icon name="directionsCar" :size="20" /> Plan a group ride
         </button>
-        <div class="bg-surface-container flex rounded-full p-1" role="tablist" aria-label="Period" @keydown="onTabKey">
-            <button
-                v-for="option in KINDS"
-                :key="option.kind"
-                class="type-label-lg min-h-11 flex-1 rounded-full py-2 font-semibold transition-colors"
-                :class="
-                    board.period.kind === option.kind
-                        ? 'primary-action'
-                        : 'text-on-surface-variant hover:bg-on-surface/5'
-                "
-                role="tab"
-                :id="`travel-tab-${option.kind}`"
-                aria-controls="travel-panel"
-                :aria-selected="board.period.kind === option.kind"
-                :tabindex="board.period.kind === option.kind ? 0 : -1"
-                :data-kind="option.kind"
-                @click="board.setKind(option.kind)"
-            >
-                {{ option.label }}
-            </button>
-        </div>
+        <SegmentedControl
+            kind="period"
+            panel-id="travel-panel"
+            label="Period"
+            :options="KINDS"
+            :value="board.period.kind"
+            @select="board.setKind"
+        />
 
         <div
             id="travel-panel"
             role="tabpanel"
-            :aria-labelledby="`travel-tab-${board.period.kind}`"
+            :aria-labelledby="`travel-panel-tab-${board.period.kind}`"
             class="bg-surface-container mt-3 overflow-hidden rounded-md"
         >
             <ProgressBar :loading="board.loading" label="Loading travel" />

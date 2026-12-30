@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:provider/provider.dart';
 
+import '../../core/segmented_control.dart';
 import '../../core/constants.dart';
 import '../../core/formatters.dart';
 import '../../core/widgets.dart';
@@ -374,22 +375,21 @@ class _CreateTokenSheetState extends State<_CreateTokenSheet> {
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: 8),
-          SegmentedButton<ApiTokenScope>(
-            segments: const [
-              ButtonSegment(
+          AppSegmentedControl<ApiTokenScope>(
+            options: const [
+              SegmentOption(
                 value: ApiTokenScope.read,
-                icon: Icon(Icons.visibility_outlined),
-                label: Text('Read'),
+                icon: Icons.visibility_outlined,
+                label: 'Read',
               ),
-              ButtonSegment(
+              SegmentOption(
                 value: ApiTokenScope.write,
-                icon: Icon(Icons.edit_outlined),
-                label: Text('Write'),
+                icon: Icons.edit_outlined,
+                label: 'Write',
               ),
             ],
-            selected: {_scope},
-            onSelectionChanged: (selection) =>
-                setState(() => _scope = selection.first),
+            selected: _scope,
+            onSelected: (scope) => setState(() => _scope = scope),
           ),
           const SizedBox(height: 10),
           Text(
