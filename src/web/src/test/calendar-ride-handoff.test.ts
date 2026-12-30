@@ -168,11 +168,14 @@ describe('Calendar ride handoff', { timeout: 20_000 }, () => {
         );
         const ignore = app.get('[role="switch"][aria-label="Ignore previous plan"]');
         const allCars = app.get('[role="switch"][aria-label="All cars always needed"]');
-        expect(allCars.attributes('aria-checked')).toBe('false');
+        expect(allCars.attributes('aria-checked')).toBe('true');
+        expect(optimized.at(-1)).toMatchObject({ participants: [{ driver_required: true }, expect.anything()] });
         const beforeAllCars = optimized.length;
         await allCars.trigger('click');
         await vi.waitFor(() => expect(optimized.length).toBeGreaterThan(beforeAllCars), handoffWait);
-        expect(optimized.at(-1)).toMatchObject({ participants: [{ driver_required: true }, expect.anything()] });
+        expect(
+            (optimized.at(-1) as { participants: { driver_required?: boolean }[] }).participants[0].driver_required
+        ).toBeUndefined();
         await allCars.trigger('click');
         expect(ignore.attributes('aria-checked')).toBe('false');
         expect(optimized.at(-1)).toMatchObject({

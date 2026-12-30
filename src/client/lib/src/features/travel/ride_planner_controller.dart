@@ -141,7 +141,7 @@ class RidePlannerController extends ChangeNotifier {
   ) {
     eventTitle = draft.title;
     _ignorePreviousPlan = false;
-    _allCarsAlwaysNeeded = false;
+    _allCarsAlwaysNeeded = true;
     venueQuery = draft.place == null ? draft.address : null;
     _direction = link.direction;
     _place = draft.place;

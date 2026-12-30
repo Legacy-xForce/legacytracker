@@ -434,6 +434,7 @@ export const useRidesStore = defineStore('rides', () => {
 
     function beginCalendar(link: CalendarRideLink, draft: CalendarRideDraft, profiles: Map<string, string | null>) {
         reset();
+        allCarsAlwaysNeeded.value = true;
         direction.value = link.leg === 'return' ? 'from_place' : 'to_place';
         const ids = new Map(
             draft.participants.map((person) => [

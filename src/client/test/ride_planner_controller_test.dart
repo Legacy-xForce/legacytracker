@@ -162,6 +162,9 @@ void main() {
       isNull,
     );
 
+    expect(controller.allCarsAlwaysNeeded, true);
+    expect(controller.buildRequest().participants.first.driverRequired, true);
+    controller.setAllCarsAlwaysNeeded(false);
     controller.setDriverRequired('me', false);
     await Future<void>.delayed(Duration.zero);
     request = rides.requests.last;
