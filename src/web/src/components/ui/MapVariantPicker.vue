@@ -14,7 +14,7 @@ const MAP_VARIANT_ICONS: Record<MapVariant, IconName> = {
     auto: 'brightnessAuto',
     dawn: 'wbTwilight',
     day: 'lightMode',
-    dusk: 'partlyCloudyDay',
+    dusk: 'cloud',
     night: 'darkMode'
 };
 
@@ -26,12 +26,18 @@ const options = MAP_VARIANTS.map((option) => ({
 </script>
 
 <template>
-    <SegmentedControl
-        label="Map lighting"
-        radio
-        stacked
-        :options="options"
-        :value="appearance.mapVariant"
-        @select="appearance.setMapVariant"
-    />
+    <div>
+        <p class="type-title-sm">Map lighting</p>
+        <p class="type-body-sm text-on-surface-variant mt-1 mb-3">
+            Auto follows the time of day. Saved on this device only.
+        </p>
+        <SegmentedControl
+            label="Map lighting"
+            radio
+            stacked
+            :options="options"
+            :value="appearance.mapVariant"
+            @select="appearance.setMapVariant"
+        />
+    </div>
 </template>

@@ -14,15 +14,16 @@ import batteryAlert from '@material-symbols/svg-400/rounded/battery_alert-fill.s
 import batteryCharging from '@material-symbols/svg-400/rounded/battery_charging_full-fill.svg?raw';
 import batteryFull from '@material-symbols/svg-400/rounded/battery_full-fill.svg?raw';
 import bolt from '@material-symbols/svg-400/rounded/bolt-fill.svg?raw';
-import brightnessAuto from '@material-symbols/svg-400/rounded/brightness_auto.svg?raw';
+import brightnessAuto from '@material-symbols/svg-400/rounded/brightness_auto-fill.svg?raw';
 import calendarMonth from '@material-symbols/svg-400/rounded/calendar_month-fill.svg?raw';
 import check from '@material-symbols/svg-400/rounded/check.svg?raw';
 import chevronLeft from '@material-symbols/svg-400/rounded/chevron_left.svg?raw';
 import chevronRight from '@material-symbols/svg-400/rounded/chevron_right.svg?raw';
 import close from '@material-symbols/svg-400/rounded/close.svg?raw';
 import contentCopy from '@material-symbols/svg-400/rounded/content_copy.svg?raw';
-import darkMode from '@material-symbols/svg-400/rounded/dark_mode.svg?raw';
+import cloud from '@material-symbols/svg-400/rounded/cloud-fill.svg?raw';
 import cloudOff from '@material-symbols/svg-400/rounded/cloud_off-fill.svg?raw';
+import darkMode from '@material-symbols/svg-400/rounded/dark_mode-fill.svg?raw';
 import directions from '@material-symbols/svg-400/rounded/directions-fill.svg?raw';
 import directionsCar from '@material-symbols/svg-400/rounded/directions_car-fill.svg?raw';
 import error from '@material-symbols/svg-400/rounded/error.svg?raw';
@@ -38,7 +39,7 @@ import homeFill from '@material-symbols/svg-400/rounded/home-fill.svg?raw';
 import key from '@material-symbols/svg-400/rounded/key-fill.svg?raw';
 import keyboardArrowDown from '@material-symbols/svg-400/rounded/keyboard_arrow_down.svg?raw';
 import layers from '@material-symbols/svg-400/rounded/layers.svg?raw';
-import lightMode from '@material-symbols/svg-400/rounded/light_mode.svg?raw';
+import lightMode from '@material-symbols/svg-400/rounded/light_mode-fill.svg?raw';
 import locationOff from '@material-symbols/svg-400/rounded/location_off.svg?raw';
 import lock from '@material-symbols/svg-400/rounded/lock.svg?raw';
 import logout from '@material-symbols/svg-400/rounded/logout.svg?raw';
@@ -50,7 +51,6 @@ import myLocation from '@material-symbols/svg-400/rounded/my_location-fill.svg?r
 import nearMe from '@material-symbols/svg-400/rounded/near_me-fill.svg?raw';
 import openInNew from '@material-symbols/svg-400/rounded/open_in_new.svg?raw';
 import palette from '@material-symbols/svg-400/rounded/palette.svg?raw';
-import partlyCloudyDay from '@material-symbols/svg-400/rounded/partly_cloudy_day.svg?raw';
 import pause from '@material-symbols/svg-400/rounded/pause-fill.svg?raw';
 import person from '@material-symbols/svg-400/rounded/person.svg?raw';
 import place from '@material-symbols/svg-400/rounded/location_on-fill.svg?raw';
@@ -72,7 +72,7 @@ import touchApp from '@material-symbols/svg-400/rounded/touch_app.svg?raw';
 import trendingUp from '@material-symbols/svg-400/rounded/trending_up.svg?raw';
 import visibility from '@material-symbols/svg-400/rounded/visibility.svg?raw';
 import visibilityOff from '@material-symbols/svg-400/rounded/visibility_off.svg?raw';
-import wbTwilight from '@material-symbols/svg-400/rounded/wb_twilight.svg?raw';
+import wbTwilight from '@material-symbols/svg-400/rounded/wb_twilight-fill.svg?raw';
 import zoomIn from '@material-symbols/svg-400/rounded/zoom_in.svg?raw';
 
 import flag from '@material-symbols/svg-400/rounded/flag-fill.svg?raw';
@@ -124,6 +124,7 @@ const raw = {
     chevronLeft,
     chevronRight,
     close,
+    cloud,
     cloudOff,
     contentCopy,
     darkMode,
@@ -154,7 +155,6 @@ const raw = {
     nearMe,
     openInNew,
     palette,
-    partlyCloudyDay,
     pause,
     person,
     place,

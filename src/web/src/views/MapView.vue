@@ -565,10 +565,7 @@ watch(replaying, (isReplaying) => {
                         />
                     </div>
                     <div class="bg-outline-variant mx-3 my-2 h-px" />
-                    <p class="type-body-sm text-on-surface-variant px-4 pb-2">
-                        Map lighting &middot; Auto follows the time of day
-                    </p>
-                    <div class="px-4 pb-4">
+                    <div class="w-[min(400px,calc(100vw-5rem))] px-4 pt-1 pb-4">
                         <MapVariantPicker />
                     </div>
                     <div class="bg-outline-variant mx-3 mb-2 h-px" />
