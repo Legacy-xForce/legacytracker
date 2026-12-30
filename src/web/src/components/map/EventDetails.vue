@@ -9,8 +9,10 @@ import { directionsToUrl, directionsUrl } from '../../lib/navigation';
 const props = defineProps<{ event: CalendarEvent; now: number }>();
 const emit = defineEmits<{ ride: [leg: CalendarRideLeg] }>();
 
-// Open by default, as before, but the long list can be folded away.
-const attendeesOpen = ref(true);
+const attendeesOpen = ref(false);
+const visibleAttendees = computed(() =>
+    attendeesOpen.value ? props.event.attendees : props.event.attendees.slice(0, 3)
+);
 const directionsHref = computed(() => {
     const point = props.event.point;
     if (point) return directionsUrl(point[0], point[1]);
@@ -31,28 +33,25 @@ const canRide = computed(() => isCalendarEventId(props.event.id));
 
         <p v-if="event.attendees.length === 0" class="type-label-lg mt-4">Nobody yet</p>
         <template v-else>
-            <button
-                type="button"
-                class="type-label-lg hover:bg-on-surface/6 mt-4 flex w-full items-center justify-between rounded-sm py-1 text-left"
-                :aria-expanded="attendeesOpen"
-                @click="attendeesOpen = !attendeesOpen"
-            >
-                <span>{{ event.attendees.length }} going</span>
-                <Icon
-                    name="keyboardArrowDown"
-                    :size="20"
-                    class="transition-transform"
-                    :class="{ 'rotate-180': attendeesOpen }"
-                />
-            </button>
-            <ul v-if="attendeesOpen" class="mt-2 flex flex-wrap gap-1.5">
+            <p class="type-label-lg mt-4">{{ event.attendees.length }} going</p>
+            <ul class="mt-2 flex flex-wrap gap-1.5">
                 <li
-                    v-for="person in event.attendees"
+                    v-for="person in visibleAttendees"
                     :key="person.id"
                     class="bg-surface-container-highest type-label-md flex max-w-full min-w-0 items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-0.5"
                 >
                     <UserAvatar :user-id="person.id" :name="person.name" :picture-url="person.pictureUrl" :size="22" />
                     <span class="truncate">{{ person.name }}</span>
+                </li>
+                <li v-if="event.attendees.length > 3">
+                    <button
+                        type="button"
+                        class="bg-surface-container-highest type-label-md hover:bg-on-surface/10 rounded-full px-3 py-1"
+                        :aria-expanded="attendeesOpen"
+                        @click="attendeesOpen = !attendeesOpen"
+                    >
+                        {{ attendeesOpen ? 'Show less' : `+${event.attendees.length - 3} more` }}
+                    </button>
                 </li>
             </ul>
         </template>

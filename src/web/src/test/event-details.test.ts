@@ -27,24 +27,41 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
 }
 
 describe('EventDetails', () => {
-    it('folds the attendees and renders them as pills', async () => {
-        const wrapper = mount(EventDetails, { props: { event: event(), now: NOW } });
+    it('shows a few attendee pills and expands the rest', async () => {
+        const attendees = [
+            ...event().attendees,
+            { id: 'u3', name: 'Cleo', pictureUrl: null },
+            { id: 'u4', name: 'Dan', pictureUrl: null },
+            { id: 'u5', name: 'Eve', pictureUrl: null }
+        ];
+        const wrapper = mount(EventDetails, { props: { event: event({ attendees }), now: NOW } });
         const toggle = wrapper.get('button[aria-expanded]');
-        expect(toggle.text()).toContain('2 going');
-        expect(toggle.attributes('aria-expanded')).toBe('true');
+        expect(wrapper.text()).toContain('5 going');
+        expect(toggle.text()).toBe('+2 more');
+        expect(toggle.attributes('aria-expanded')).toBe('false');
 
-        const pills = wrapper.findAll('ul li');
-        expect(pills).toHaveLength(2);
+        const pills = wrapper.findAll('ul li').filter((li) => !li.find('button').exists());
+        expect(pills).toHaveLength(3);
         expect(pills[0].text()).toContain('Ada');
         expect(pills[1].text()).toContain('Bob');
         for (const pill of pills) expect(pill.classes()).toContain('rounded-full');
 
         await toggle.trigger('click');
-        expect(toggle.attributes('aria-expanded')).toBe('false');
-        expect(wrapper.find('ul').exists()).toBe(false);
+        expect(toggle.attributes('aria-expanded')).toBe('true');
+        expect(toggle.text()).toBe('Show less');
+        expect(wrapper.text()).toContain('Dan');
+        expect(wrapper.text()).toContain('Eve');
 
         await toggle.trigger('click');
-        expect(wrapper.find('ul').exists()).toBe(true);
+        expect(toggle.attributes('aria-expanded')).toBe('false');
+        expect(wrapper.text()).not.toContain('Dan');
+        expect(wrapper.text()).toContain('Ada');
+    });
+
+    it('shows all attendees without a toggle when there are three or fewer', () => {
+        const wrapper = mount(EventDetails, { props: { event: event(), now: NOW } });
+        expect(wrapper.findAll('ul li')).toHaveLength(2);
+        expect(wrapper.find('button[aria-expanded]').exists()).toBe(false);
     });
 
     it('offers directions, both ride legs and the Legacy Calendar button', async () => {
