@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:legacytracker/src/core/theme.dart';
 import 'package:legacytracker/src/data/models/user_model.dart';
 import 'package:legacytracker/src/data/network/checkpoint_service.dart';
 import 'package:legacytracker/src/data/network/oidc_service.dart';
@@ -124,6 +125,52 @@ void main() {
     expect(find.text('People'), findsOneWidget);
     expect(find.text('All people'), findsNothing);
     expect(find.text('Bob'), findsOneWidget);
+  });
+
+  testWidgets('Location history uses the primary pill style on mobile', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final theme = buildThemeFor(AppThemeId.catppuccinMocha);
+    await tester.pumpWidget(
+      _DrawerHost(initialSelection: 'me').build(theme: theme),
+    );
+    await _expand(tester);
+
+    final label = find.text('Location history');
+    final button = find.ancestor(
+      of: label,
+      matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+    );
+    expect(
+      tester.widgetList<Material>(
+        find.descendant(of: button, matching: find.byType(Material)),
+      ),
+      contains(
+        isA<Material>()
+            .having(
+              (material) => material.color,
+              'fill',
+              theme.colorScheme.primaryAction,
+            )
+            .having(
+              (material) => material.shape,
+              'shape',
+              isA<StadiumBorder>(),
+            ),
+      ),
+    );
+    expect(
+      DefaultTextStyle.of(tester.element(label)).style.color,
+      Colors.black,
+    );
+    final icon = find.descendant(
+      of: button,
+      matching: find.byIcon(Icons.calendar_month_rounded),
+    );
+    expect(IconTheme.of(tester.element(icon)).color, Colors.black);
   });
 
   testWidgets('clearing the selection elsewhere returns to the list', (
@@ -324,7 +371,7 @@ class _DrawerHost {
   final _notifier = _Rebuild();
   late final AuthProvider _auth = _anonymousAuth();
 
-  Widget build() {
+  Widget build({ThemeData? theme}) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: _auth),
@@ -336,6 +383,7 @@ class _DrawerHost {
         ),
       ],
       child: MaterialApp(
+        theme: theme,
         home: Scaffold(
           body: SizedBox(
             height: 800,

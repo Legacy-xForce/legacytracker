@@ -27,7 +27,7 @@ import type { CalendarRideLink } from '../../lib/calendar-ride';
 import RideCarCard from './RideCarCard.vue';
 import RideLocationSearch from './RideLocationSearch.vue';
 import RidePickerOption from './RidePickerOption.vue';
-import RideSegments from './RideSegments.vue';
+import SegmentedControl from '../ui/SegmentedControl.vue';
 import RideTimePicker from './RideTimePicker.vue';
 import { useCheckpointsStore, type Checkpoint } from '../../stores/checkpoints';
 import { MAX_DRIVERS, MAX_PASSENGER_SEATS, MAX_PEOPLE, useRidesStore, type RideMember } from '../../stores/rides';
@@ -395,9 +395,10 @@ function tokenColor(index: number): string {
         <h3 v-if="rides.calendar" class="type-title-md font-bold">{{ rides.calendar.title }}</h3>
         <!-- The trip: which way, and the place. -->
         <section class="space-y-3" aria-label="Trip">
-            <RideSegments
+            <SegmentedControl
                 v-if="!rides.calendar"
                 kind="direction"
+                raised
                 label="Direction"
                 :options="DIRECTIONS"
                 :value="rides.direction"
@@ -560,8 +561,9 @@ function tokenColor(index: number): string {
                         <ProgressBar v-if="rides.loading" loading label="Planning rides" />
                     </div>
                     <div v-if="rides.drivers.length >= 2" class="mb-3">
-                        <RideSegments
+                        <SegmentedControl
                             kind="mode"
+                            raised
                             label="Planning mode"
                             dense
                             :options="MODES"
@@ -949,7 +951,7 @@ function tokenColor(index: number): string {
                         "
                     />
                 </div>
-                <RideSegments
+                <SegmentedControl
                     kind="role"
                     label="Role"
                     :options="ROLES"

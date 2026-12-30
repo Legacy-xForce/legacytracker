@@ -878,10 +878,12 @@ class _PlaybackBar extends StatelessWidget {
                   const SizedBox(width: 16),
                   IconButton.filled(
                     iconSize: 30,
-                    style: IconButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primaryAction,
-                      foregroundColor: AppPalette.black,
-                      fixedSize: const Size.square(56),
+                    style: raisedActionStyle.merge(
+                      IconButton.styleFrom(
+                        backgroundColor: theme.colorScheme.primaryAction,
+                        foregroundColor: AppPalette.black,
+                        fixedSize: const Size.square(56),
+                      ),
                     ),
                     tooltip: isPlaying ? 'Pause' : 'Play',
                     icon: Icon(

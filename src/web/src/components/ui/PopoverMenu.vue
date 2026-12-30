@@ -8,7 +8,7 @@ const root = ref<HTMLElement | null>(null);
 const triggerBox = ref<HTMLElement | null>(null);
 const menu = ref<HTMLElement | null>(null);
 
-const ITEMS = '[role="menuitem"]:not([disabled])';
+const ITEMS = ':is([role="menuitem"], [role="menuitemradio"]):not([disabled])';
 
 function trigger(): HTMLElement | null {
     return triggerBox.value?.querySelector<HTMLElement>('button, [tabindex]') ?? null;

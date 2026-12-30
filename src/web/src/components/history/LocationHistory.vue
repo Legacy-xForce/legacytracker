@@ -87,7 +87,7 @@ const daySummary = computed(() => {
                 <Icon name="cloudOff" :size="32" class="mx-auto" />
                 <p class="type-body-md mt-2.5">{{ history.monthError }}</p>
                 <button
-                    class="text-primary type-label-lg hover:bg-on-surface/5 mt-2 rounded-full px-3 py-2"
+                    class="secondary-action raised-control type-label-lg mt-2 rounded-full px-4 py-2"
                     @click="history.showMonth(history.month)"
                 >
                     Retry

@@ -11,7 +11,7 @@ withDefaults(
         iconSize?: number;
         iconClass?: string | Record<string, boolean>;
         size?: 'sm' | 'md' | 'lg';
-        variant?: 'plain' | 'muted' | 'subtle' | 'primary' | 'filled';
+        variant?: 'plain' | 'muted' | 'subtle' | 'primary' | 'filled' | 'tonal';
     }>(),
     { iconSize: 24, size: 'md', variant: 'plain' }
 );
@@ -22,7 +22,8 @@ const VARIANTS = {
     muted: 'text-on-surface-variant hover:bg-on-surface/6',
     subtle: 'text-on-surface-variant hover:bg-on-surface/10',
     primary: 'text-primary hover:bg-on-surface/6',
-    filled: 'primary-action hover:brightness-110'
+    filled: 'primary-action hover:brightness-110',
+    tonal: 'secondary-action hover:brightness-110'
 } as const;
 </script>
 

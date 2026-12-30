@@ -69,7 +69,8 @@ function ariaLabel(cell: Cell): string {
                 <IconButton
                     icon="chevronLeft"
                     label="Previous month"
-                    variant="muted"
+                    variant="tonal"
+                    class="raised-control"
                     :disabled="!canGoBack"
                     @click="emit('month', -1)"
                 />
@@ -77,7 +78,8 @@ function ariaLabel(cell: Cell): string {
                 <IconButton
                     icon="chevronRight"
                     label="Next month"
-                    variant="muted"
+                    variant="tonal"
+                    class="raised-control"
                     :disabled="!canGoForward"
                     @click="emit('month', 1)"
                 />
@@ -96,9 +98,9 @@ function ariaLabel(cell: Cell): string {
                         class="flex h-10 min-w-10 flex-col items-center justify-center rounded-full px-1 whitespace-nowrap transition-colors"
                         :class="[
                             cell.selected
-                                ? 'primary-action'
+                                ? 'primary-action raised-control'
                                 : cell.trips
-                                  ? 'secondary-action hover:brightness-110'
+                                  ? 'secondary-action raised-control hover:brightness-110'
                                   : cell.future
                                     ? 'text-on-surface/25'
                                     : 'text-on-surface-variant',
@@ -113,7 +115,7 @@ function ariaLabel(cell: Cell): string {
                             cell.day
                         }}</span>
                         <!-- Only days with trips lead anywhere: their total, in whole km. -->
-                        <span v-if="cell.trips" class="type-label-sm mt-0.5 leading-none opacity-70">{{
+                        <span v-if="cell.trips" class="type-label-sm mt-0.5 leading-none font-medium">{{
                             cell.km
                         }}</span>
                     </button>

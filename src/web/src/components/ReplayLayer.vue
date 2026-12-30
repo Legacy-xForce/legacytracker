@@ -344,7 +344,9 @@ onBeforeUnmount(() => {
                         :key="option"
                         class="type-label-lg flex-1 transition-colors"
                         :class="[
-                            speed === option ? 'primary-action' : 'text-on-surface hover:bg-on-surface/5',
+                            speed === option
+                                ? 'primary-action raised-control'
+                                : 'text-on-surface hover:bg-on-surface/5',
                             i > 0 ? 'border-outline border-l' : ''
                         ]"
                         :aria-pressed="speed === option"
@@ -359,7 +361,7 @@ onBeforeUnmount(() => {
                     :icon-size="30"
                     size="lg"
                     variant="filled"
-                    class="transition"
+                    class="raised-control"
                     @click="playing ? stop() : play()"
                 />
             </div>

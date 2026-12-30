@@ -233,7 +233,8 @@ class _LocationHistoryScreenState extends State<LocationHistoryScreen> {
                 MessageState(
                   icon: Icons.cloud_off_rounded,
                   text: 'Couldn\'t load this month\'s trips.',
-                  action: TextButton(
+                  action: FilledButton(
+                    style: raisedActionStyle,
                     onPressed: _retryMonth,
                     child: const Text('Retry'),
                   ),
@@ -350,7 +351,8 @@ class _CalendarCard extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      IconButton(
+                      IconButton.filledTonal(
+                        style: raisedActionStyle,
                         tooltip: 'Previous month',
                         onPressed: canGoBack
                             ? () => onMonthChanged(
@@ -368,7 +370,8 @@ class _CalendarCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      IconButton(
+                      IconButton.filledTonal(
+                        style: raisedActionStyle,
                         tooltip: 'Next month',
                         onPressed: canGoForward
                             ? () => onMonthChanged(
@@ -481,6 +484,8 @@ class _DayCell extends StatelessWidget {
       child: Center(
         child: Material(
           color: fill ?? AppPalette.transparent,
+          elevation: hasTrips ? 2 : 0,
+          surfaceTintColor: AppPalette.transparent,
           // A circle for the usual day, a pill once the km label needs the room.
           shape: StadiumBorder(
             side: isToday && !isSelected
@@ -515,8 +520,7 @@ class _DayCell extends StatelessWidget {
                         km,
                         maxLines: 1,
                         style: theme.textTheme.labelSmall?.copyWith(
-                          // Quieter than the day number it sits under.
-                          color: textColor.withValues(alpha: 0.7),
+                          color: textColor,
                           fontWeight: FontWeight.w500,
                           height: 1,
                         ),
@@ -881,16 +885,17 @@ class _TripCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: scheme.primaryAction,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.play_arrow_rounded,
-                      color: AppPalette.black,
+                  Material(
+                    color: scheme.primaryAction,
+                    shape: const CircleBorder(),
+                    elevation: 2,
+                    surfaceTintColor: AppPalette.transparent,
+                    child: const SizedBox.square(
+                      dimension: 36,
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        color: AppPalette.black,
+                      ),
                     ),
                   ),
                 ],

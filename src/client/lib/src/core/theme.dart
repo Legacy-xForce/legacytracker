@@ -222,6 +222,36 @@ ButtonStyle tonalActionStyle(ColorScheme scheme) => FilledButton.styleFrom(
   foregroundColor: Colors.black,
 );
 
+/// A low raised surface that settles into the background while pressed.
+final raisedActionStyle = ButtonStyle(
+  elevation: WidgetStateProperty.resolveWith(
+    (states) =>
+        states.contains(WidgetState.disabled) ||
+            states.contains(WidgetState.pressed)
+        ? 0
+        : 2,
+  ),
+  shadowColor: const WidgetStatePropertyAll(Colors.black),
+  surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+  backgroundBuilder: (context, states, child) {
+    if (states.contains(WidgetState.disabled)) {
+      return child ?? const SizedBox.shrink();
+    }
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.white.withValues(alpha: 0.26), Colors.transparent],
+          stops: const [0, 0.68],
+        ),
+      ),
+      child: child,
+    );
+  },
+);
+
 ThemeData buildAppTheme(ColorScheme scheme) {
   final dark = scheme.brightness == Brightness.dark;
   final primaryAction = scheme.primaryAction;

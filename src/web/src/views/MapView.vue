@@ -29,6 +29,7 @@ import IconButton from '../components/ui/IconButton.vue';
 import MenuItem from '../components/ui/MenuItem.vue';
 import MapVariantPicker from '../components/ui/MapVariantPicker.vue';
 import PopoverMenu from '../components/ui/PopoverMenu.vue';
+import SegmentedControl from '../components/ui/SegmentedControl.vue';
 import ScreensaverOverlay from '../components/ui/ScreensaverOverlay.vue';
 import Spinner from '../components/ui/Spinner.vue';
 import { useMediaQuery } from '../composables/useMediaQuery';
@@ -108,6 +109,11 @@ const view = ref<'people' | 'group' | 'person' | 'history' | 'travel' | 'places'
 const placeDraft = ref<PlaceDraft | null>(null);
 const crosshair = ref<{ latitude: number; longitude: number } | null>(null);
 const draftLayer = ref<InstanceType<typeof PlaceDraftLayer> | null>(null);
+
+const mapStyleOptions = MAP_STYLES.map((option) => ({
+    ...option,
+    icon: option.id === 'satellite' ? ('satellite' as const) : ('map' as const)
+}));
 
 function readStyle(): MapStyle {
     const stored = storage.get(STYLE_KEY);
@@ -314,7 +320,6 @@ function toggleView3d() {
 function chooseStyle(style: MapStyle) {
     mapStyle.value = style;
     storage.set(STYLE_KEY, style);
-    styleMenu.value = false;
 }
 
 // A hidden tab is not a map anyone is looking at: tell the server so phones can stop streaming.
@@ -553,15 +558,15 @@ watch(replaying, (isReplaying) => {
                     <template #trigger>
                         <MapControlButton icon="layers" label="Layers" @click="styleMenu = !styleMenu" />
                     </template>
-                    <div class="space-y-1 px-2">
-                        <MenuItem
-                            class="rounded-full"
-                            v-for="option in MAP_STYLES"
-                            :key="option.id"
-                            :icon="option.id === 'satellite' ? 'satellite' : 'map'"
-                            :label="option.label"
-                            :checked="option.id === mapStyle"
-                            @click="chooseStyle(option.id)"
+                    <div class="min-w-[220px] px-2">
+                        <SegmentedControl
+                            kind="map-style"
+                            label="Map style"
+                            dense
+                            raised
+                            :options="mapStyleOptions"
+                            :value="mapStyle"
+                            @select="chooseStyle"
                         />
                     </div>
                     <div class="bg-outline-variant mx-3 my-2 h-px" />

@@ -7,10 +7,10 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../core/theme.dart';
 import '../../../core/battery_icon.dart';
 import '../../../core/formatters.dart';
 import '../../../core/navigation.dart';
+import '../../../core/theme.dart';
 import '../../../data/models/location_model.dart';
 import '../../../data/models/location_session.dart';
 import '../../../data/models/user_model.dart';
@@ -1453,10 +1453,10 @@ class _UserDetailPaneState extends State<_UserDetailPane>
             },
           ),
           const SizedBox(height: 22),
-          FilledButton.tonalIcon(
-            style: tonalActionStyle(Theme.of(context).colorScheme),
+          FilledButton.icon(
+            style: raisedActionStyle,
             onPressed: _openHistory,
-            icon: const Icon(Icons.calendar_month_rounded),
+            icon: const Icon(Icons.calendar_month_rounded, size: 20),
             label: const Text('Location history'),
           ),
         ],
