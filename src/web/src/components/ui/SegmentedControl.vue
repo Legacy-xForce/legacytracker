@@ -8,7 +8,6 @@ defineProps<{
     options: readonly { id: T; label: string; icon: IconName }[];
     value: T;
     dense?: boolean;
-    raised?: boolean;
 }>();
 const emit = defineEmits<{ select: [T] }>();
 </script>
@@ -16,7 +15,7 @@ const emit = defineEmits<{ select: [T] }>();
 <template>
     <div
         class="bg-surface-container-highest relative flex rounded-full p-1"
-        :class="[dense ? 'h-11' : 'h-[50px]', { 'recessed-track': raised }]"
+        :class="dense ? 'h-11' : 'h-[50px]'"
         role="group"
         :aria-label="label"
     >
@@ -33,21 +32,15 @@ const emit = defineEmits<{ select: [T] }>();
                     }%)`
                 }"
             >
-                <span
-                    class="bg-action-primary shadow-level-1 duration-short block h-full rounded-full transition-transform"
-                    :class="{ 'raised-control raised-thumb': raised }"
-                />
+                <span class="bg-action-primary shadow-level-1 block h-full rounded-full" />
             </span>
         </span>
         <button
             v-for="option in options"
             :key="option.id"
             type="button"
-            class="type-label-lg ease-emphasized-decelerate duration-long relative flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-2 transition-[color,transform]"
-            :class="[
-                option.id === value ? 'font-bold text-black' : 'text-on-surface-variant font-medium',
-                { 'active:translate-y-px': raised }
-            ]"
+            class="type-label-lg ease-emphasized-decelerate duration-long relative flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-2 transition-colors"
+            :class="option.id === value ? 'font-bold text-black' : 'text-on-surface-variant font-medium'"
             :role="kind === 'map-style' ? 'menuitemradio' : undefined"
             :aria-checked="kind === 'map-style' ? option.id === value : undefined"
             :aria-pressed="kind !== 'map-style' ? option.id === value : undefined"
@@ -61,16 +54,3 @@ const emit = defineEmits<{ select: [T] }>();
         </button>
     </div>
 </template>
-
-<style scoped>
-.recessed-track {
-    --shadow-level-inset:
-        inset 0 -1px rgb(255 255 255 / 12%), inset 0 2px 3px color-mix(in srgb, var(--color-shadow) 42%, transparent);
-    background-image: linear-gradient(to bottom, color-mix(in srgb, var(--color-shadow) 16%, transparent), transparent);
-    box-shadow: var(--shadow-level-inset);
-}
-
-.recessed-track:has(button:active) .raised-thumb {
-    transform: translateY(1px) scale(0.98);
-}
-</style>

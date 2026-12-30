@@ -398,7 +398,6 @@ function tokenColor(index: number): string {
             <SegmentedControl
                 v-if="!rides.calendar"
                 kind="direction"
-                raised
                 label="Direction"
                 :options="DIRECTIONS"
                 :value="rides.direction"
@@ -563,7 +562,6 @@ function tokenColor(index: number): string {
                     <div v-if="rides.drivers.length >= 2" class="mb-3">
                         <SegmentedControl
                             kind="mode"
-                            raised
                             label="Planning mode"
                             dense
                             :options="MODES"
