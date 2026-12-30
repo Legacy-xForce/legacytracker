@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:legacytracker/src/core/theme.dart';
+import 'package:legacytracker/src/features/settings/app_icon_card.dart';
 import 'package:legacytracker/src/features/tracking/widgets/user_avatar.dart';
 
 double contrast(Color a, Color b) {
@@ -11,6 +12,40 @@ double contrast(Color a, Color b) {
 }
 
 void main() {
+  testWidgets('the app icon picker renders selected labels with contrast', (
+    tester,
+  ) async {
+    final theme = buildThemeFor(AppThemeId.catppuccinMocha);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: const Scaffold(body: AppIconCard()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Color? labelColor(String label) => tester
+        .widget<RichText>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        )
+        .text
+        .style
+        ?.color;
+
+    final fill = theme.chipTheme.selectedColor!;
+    final defaultLabel = labelColor('Default');
+    expect(defaultLabel, Colors.black);
+    expect(contrast(defaultLabel!, fill), greaterThanOrEqualTo(4.5));
+
+    await tester.tap(find.text('Blue'));
+    await tester.pumpAndSettle();
+    expect(labelColor('Blue'), Colors.black);
+    expect(labelColor('Default'), theme.colorScheme.onSurface);
+  });
+
   group('avatar initials', () {
     for (final color in [...avatarPalette, Colors.grey.shade600]) {
       test('read on #${color.toARGB32().toRadixString(16)}', () {

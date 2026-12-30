@@ -392,14 +392,17 @@ ThemeData buildAppTheme(ColorScheme scheme) {
     chipTheme: ChipThemeData(
       selectedColor: primaryAction,
       checkmarkColor: Colors.black,
-      labelStyle: WidgetStateTextStyle.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) {
-          return TextStyle(color: scheme.onSurface.withValues(alpha: 0.38));
-        }
-        return states.contains(WidgetState.selected)
-            ? actionLabel.copyWith(color: Colors.black)
-            : TextStyle(color: scheme.onSurface);
-      }),
+      // RawChip resolves the label color against its states.
+      labelStyle: TextStyle(
+        color: WidgetStateColor.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return scheme.onSurface.withValues(alpha: 0.38);
+          }
+          return states.contains(WidgetState.selected)
+              ? Colors.black
+              : scheme.onSurface;
+        }),
+      ),
     ),
     timePickerTheme: TimePickerThemeData(
       hourMinuteColor: pickerColor(
