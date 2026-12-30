@@ -206,7 +206,8 @@ function paint() {
         const colors = plan.cars.map((_, index) => themeColor(carColorToken(index), accent));
         const visibleCars = plan.cars
             .map((car, index) => ({ car, color: colors[index] }))
-            .filter(({ car }) => !props.visibleRoutes || props.visibleRoutes.has(car.driverId));
+            .filter(({ car }) => (!props.visibleRoutes || props.visibleRoutes.has(car.driverId)) && (car.line.length > 1 || car.stops.length > 1));
+        const stripeSpacing = Math.min(STRIPE_WIDTH, 8 / Math.max(1, visibleCars.length - 1));
         const features = visibleCars.flatMap(({ car, color }, stripe) => {
             const points = car.line.length > 1 ? car.line : car.stops.map((stop) => stop.position);
             if (points.length < 2) return [];
@@ -214,7 +215,7 @@ function paint() {
                 {
                     type: 'Feature' as const,
                     // Distinct rightward offsets also separate cars following a road in opposite directions.
-                    properties: { color, offset: stripe * STRIPE_WIDTH },
+                    properties: { color, offset: stripe * stripeSpacing },
                     geometry: {
                         type: 'LineString' as const,
                         coordinates: points.map(({ lat, lng }) => [lng, lat])

@@ -49,19 +49,28 @@ List<MapPolyline> rideLines(
 }) {
   if (plan == null || colors.isEmpty) return const [];
   final lines = <MapPolyline>[];
+  final visibleCount = plan.cars
+      .where(
+        (car) =>
+            (visibleDriverIds == null ||
+                visibleDriverIds.contains(car.driverId)) &&
+            (car.line.length >= 2 || car.stops.length >= 2),
+      )
+      .length;
+  final spacing = visibleCount > 3 ? 8.0 / (visibleCount - 1) : _stripeWidth;
   var offset = 0.0;
   for (var i = 0; i < plan.cars.length; i++) {
     final car = plan.cars[i];
     if (visibleDriverIds != null && !visibleDriverIds.contains(car.driverId)) {
       continue;
     }
-    final stripeOffset = offset;
-    // Distinct rightward offsets also separate opposite directions.
-    offset += _stripeWidth;
     final points = car.line.length >= 2
         ? car.line
         : [for (final stop in car.stops) stop.position];
     if (points.length < 2) continue;
+    final stripeOffset = offset;
+    // Distinct rightward offsets also separate opposite directions.
+    offset += spacing;
     lines.add(
       MapPolyline(
         id: 'casing-${car.driverId}',

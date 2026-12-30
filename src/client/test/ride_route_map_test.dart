@@ -106,6 +106,12 @@ void main() {
       ]);
     });
 
+    test('limits the offset when many cars share a route', () {
+      final plan = _plan(List.generate(8, (index) => _car('$index')));
+      final offsets = rideLines(plan, _colors).map((line) => line.offset);
+      expect(offsets.reduce((a, b) => a > b ? a : b), closeTo(8, 0.0001));
+    });
+
     test('reuses colours when there are more cars than colours', () {
       final plan = _plan([_car('a'), _car('b'), _car('c')]);
       final lines = rideLines(plan, _colors);
