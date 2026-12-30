@@ -553,14 +553,17 @@ watch(replaying, (isReplaying) => {
                     <template #trigger>
                         <MapControlButton icon="layers" label="Layers" @click="styleMenu = !styleMenu" />
                     </template>
-                    <MenuItem
-                        v-for="option in MAP_STYLES"
-                        :key="option.id"
-                        :icon="option.id === 'satellite' ? 'satellite' : 'map'"
-                        :label="option.label"
-                        :checked="option.id === mapStyle"
-                        @click="chooseStyle(option.id)"
-                    />
+                    <div class="space-y-1 px-2">
+                        <MenuItem
+                            class="rounded-full"
+                            v-for="option in MAP_STYLES"
+                            :key="option.id"
+                            :icon="option.id === 'satellite' ? 'satellite' : 'map'"
+                            :label="option.label"
+                            :checked="option.id === mapStyle"
+                            @click="chooseStyle(option.id)"
+                        />
+                    </div>
                     <div class="bg-outline-variant mx-3 my-2 h-px" />
                     <p class="type-body-sm text-on-surface-variant px-4 pb-2">
                         Map lighting &middot; Auto follows the time of day
@@ -569,21 +572,37 @@ watch(replaying, (isReplaying) => {
                         <MapVariantPicker />
                     </div>
                     <div class="bg-outline-variant mx-3 mb-2 h-px" />
-                    <MenuItem
-                        icon="explore"
-                        label="Lock orientation"
-                        :checked="orientationLocked"
-                        @click="toggleOrientationLock"
-                    />
-                    <MenuItem icon="view3d" label="3D view" :checked="view3d" @click="toggleView3d" />
-                    <MenuItem
-                        v-if="events.available"
-                        icon="event"
-                        label="Events"
-                        :checked="events.enabled"
-                        @click="events.setEnabled(!events.enabled)"
-                    />
-                    <MenuItem icon="place" label="Saved places" :checked="showCheckpoints" @click="toggleCheckpoints" />
+                    <div class="space-y-1 px-2">
+                        <MenuItem
+                            class="rounded-full"
+                            icon="explore"
+                            label="Lock orientation"
+                            :checked="orientationLocked"
+                            @click="toggleOrientationLock"
+                        />
+                        <MenuItem
+                            class="rounded-full"
+                            icon="view3d"
+                            label="3D view"
+                            :checked="view3d"
+                            @click="toggleView3d"
+                        />
+                        <MenuItem
+                            class="rounded-full"
+                            v-if="events.available"
+                            icon="event"
+                            label="Events"
+                            :checked="events.enabled"
+                            @click="events.setEnabled(!events.enabled)"
+                        />
+                        <MenuItem
+                            class="rounded-full"
+                            icon="place"
+                            label="Saved places"
+                            :checked="showCheckpoints"
+                            @click="toggleCheckpoints"
+                        />
+                    </div>
                 </PopoverMenu>
                 <MapControlButton
                     v-if="view !== 'ride'"
