@@ -27,14 +27,32 @@ describe('CalendarCard', () => {
         const cell = card.get('[data-has-trips]');
         expect(cell.text()).toBe('1212km');
         expect(cell.attributes('aria-label')).toContain('12km');
-        // The dots were elements of their own inside the cell.
-        expect(cell.element.querySelectorAll('span span')).toHaveLength(0);
+        expect(cell.element.children).toHaveLength(1);
     });
 
     it('labels only the days with trips', () => {
         const card = mountCard(new Map([[12, day(1, 800)]]));
         expect(card.findAll('[data-has-trips]')).toHaveLength(1);
         expect(card.get('[data-has-trips]').text()).toBe('121km');
+    });
+
+    it('sizes circles by the actual distance even when the labels round to the same km', () => {
+        const card = mountCard(
+            new Map([
+                [12, day(1, 1200)],
+                [13, day(1, 800)],
+                [14, day(2, 0)]
+            ])
+        );
+        const [longer, shorter, stationary] = card.findAll('[data-has-trips]');
+        const ratio = (mark: HTMLElement) => Number(mark.style.getPropertyValue('--distance-ratio'));
+        const [longerRatio, shorterRatio, stationaryRatio] = [longer, shorter, stationary].map((cell) =>
+            ratio(cell.get<HTMLElement>('.distance-marker').element)
+        );
+        expect(longerRatio).toBe(1);
+        expect(shorterRatio).toBeGreaterThan(stationaryRatio);
+        expect(shorterRatio).toBeLessThan(longerRatio);
+        expect(stationaryRatio).toBe(0);
     });
 });
 

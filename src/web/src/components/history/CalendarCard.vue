@@ -22,6 +22,7 @@ interface Cell {
     date: Date;
     trips: number;
     km: string;
+    distanceRatio: number;
     today: boolean;
     future: boolean;
     selected: boolean;
@@ -36,16 +37,19 @@ const cells = computed(() => {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const selected = props.selectedDay?.getTime();
+    const maxDistance = Math.max(0, ...Array.from(props.days.values(), (summary) => summary.distanceMeters));
     const list: (Cell | null)[] = Array.from({ length: leading }, () => null);
     for (let day = 1; day <= count; day++) {
         const date = new Date(year, month, day);
         const summary = props.days.get(day);
         const trips = summary?.trips ?? 0;
+        const distance = summary?.distanceMeters ?? 0;
         list.push({
             day,
             date,
             trips,
-            km: trips ? formatDayKilometers(summary?.distanceMeters ?? 0) : '',
+            km: trips ? formatDayKilometers(distance) : '',
+            distanceRatio: maxDistance > 0 ? Math.sqrt(Math.max(0, distance) / maxDistance) : 0,
             today: date.getTime() === today,
             future: date.getTime() > today,
             selected: date.getTime() === selected
@@ -95,32 +99,44 @@ function ariaLabel(cell: Cell): string {
                 >
                     <button
                         v-if="cell"
-                        class="flex h-10 min-w-10 flex-col items-center justify-center rounded-full px-1 whitespace-nowrap transition-colors"
-                        :class="[
-                            cell.selected
-                                ? 'primary-action raised-control'
-                                : cell.trips
-                                  ? 'secondary-action raised-control hover:brightness-110'
-                                  : cell.future
-                                    ? 'text-on-surface/25'
-                                    : 'text-on-surface-variant',
-                            cell.today && !cell.selected ? 'ring-primary ring-[1.5px]' : ''
-                        ]"
+                        class="group flex size-full min-w-0 items-center justify-center rounded-sm"
                         :disabled="!cell.trips"
                         :data-has-trips="cell.trips ? '' : undefined"
                         :aria-label="ariaLabel(cell)"
                         @click="emit('select', cell.date)"
                     >
-                        <span class="type-body-md leading-[1.1]" :class="{ 'font-bold': cell.trips || cell.today }">{{
-                            cell.day
-                        }}</span>
-                        <!-- Only days with trips lead anywhere: their total, in whole km. -->
-                        <span v-if="cell.trips" class="type-label-sm mt-0.5 leading-none font-medium">{{
-                            cell.km
-                        }}</span>
+                        <span
+                            class="flex aspect-square max-w-full flex-col items-center justify-center rounded-full whitespace-nowrap"
+                            :class="[
+                                cell.trips ? 'distance-marker motion-safe:group-active:translate-y-px' : 'w-10',
+                                cell.selected
+                                    ? 'primary-action raised-control'
+                                    : cell.trips
+                                      ? 'secondary-action raised-control group-hover:brightness-110'
+                                      : cell.future
+                                        ? 'text-on-surface/25'
+                                        : 'text-on-surface-variant',
+                                cell.today && !cell.selected ? 'ring-primary ring-[1.5px]' : ''
+                            ]"
+                            :style="cell.trips ? { '--distance-ratio': cell.distanceRatio } : undefined"
+                        >
+                            <span class="type-body-md leading-none" :class="{ 'font-bold': cell.trips || cell.today }">
+                                {{ cell.day }}
+                            </span>
+                            <span v-if="cell.trips" class="type-label-sm leading-none font-medium">{{ cell.km }}</span>
+                        </span>
                     </button>
                 </div>
             </div>
         </div>
     </div>
 </template>
+
+<style scoped>
+.distance-marker {
+    /* Scale within the column on narrow calendars too. */
+    --min-diameter: min(30px, 72%);
+    --max-diameter: min(44px, 96%);
+    width: calc(var(--min-diameter) + (var(--max-diameter) - var(--min-diameter)) * var(--distance-ratio));
+}
+</style>

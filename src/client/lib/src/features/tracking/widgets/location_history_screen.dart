@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../core/theme.dart';
@@ -326,6 +328,10 @@ class _CalendarCard extends StatelessWidget {
     final leading = DateTime(month.year, month.month).weekday - 1;
     final cells = leading + daysInMonth;
     final weeks = (cells / 7).ceil();
+    final maxDistance = days.values.fold<double>(
+      0,
+      (maxDistance, day) => math.max(maxDistance, day.distanceMeters),
+    );
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -417,9 +423,17 @@ class _CalendarCard extends StatelessWidget {
                                   month.month,
                                   dayNumber,
                                 );
+                                final summary = days[dayNumber];
                                 return _DayCell(
                                   day: dayNumber,
-                                  summary: days[dayNumber],
+                                  summary: summary,
+                                  distanceRatio:
+                                      summary != null && maxDistance > 0
+                                      ? math.sqrt(
+                                          math.max(0, summary.distanceMeters) /
+                                              maxDistance,
+                                        )
+                                      : 0,
                                   isToday: day == today,
                                   isFuture: day.isAfter(today),
                                   isSelected: day == selectedDay,
@@ -444,6 +458,7 @@ class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.day,
     required this.summary,
+    required this.distanceRatio,
     required this.isToday,
     required this.isFuture,
     required this.isSelected,
@@ -452,6 +467,7 @@ class _DayCell extends StatelessWidget {
 
   final int day;
   final _DaySummary? summary;
+  final double distanceRatio;
   final bool isToday;
   final bool isFuture;
   final bool isSelected;
@@ -481,54 +497,66 @@ class _DayCell extends StatelessWidget {
 
     return SizedBox(
       height: 46,
-      child: Center(
-        child: Material(
-          color: fill ?? AppPalette.transparent,
-          elevation: hasTrips ? 2 : 0,
-          surfaceTintColor: AppPalette.transparent,
-          // A circle for the usual day, a pill once the km label needs the room.
-          shape: StadiumBorder(
-            side: isToday && !isSelected
-                ? BorderSide(color: scheme.primary, width: 1.5)
-                : BorderSide.none,
-          ),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            // Only days with trips lead anywhere.
-            onTap: hasTrips ? onTap : null,
-            child: Container(
-              height: 40,
-              constraints: const BoxConstraints(minWidth: 40),
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    '$day',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: textColor,
-                      fontWeight: hasTrips || isToday
-                          ? FontWeight.w700
-                          : FontWeight.w400,
-                      height: 1.1,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: hasTrips ? onTap : null,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final minDiameter = math.min(30.0, width * 0.72);
+              final maxDiameter = math.min(44.0, width * 0.96);
+              final diameter = hasTrips
+                  ? minDiameter + (maxDiameter - minDiameter) * distanceRatio
+                  : math.min(40.0, width);
+              return Center(
+                child: SizedBox.square(
+                  key: ValueKey('history-marker-$day'),
+                  dimension: diameter,
+                  child: Material(
+                    color: fill ?? AppPalette.transparent,
+                    elevation: hasTrips ? 2 : 0,
+                    surfaceTintColor: AppPalette.transparent,
+                    shape: CircleBorder(
+                      side: isToday && !isSelected
+                          ? BorderSide(color: scheme.primary, width: 1.5)
+                          : BorderSide.none,
                     ),
-                  ),
-                  if (km.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        km,
-                        maxLines: 1,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: textColor,
-                          fontWeight: FontWeight.w500,
-                          height: 1,
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '$day',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: textColor,
+                                fontWeight: hasTrips || isToday
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                                height: 1,
+                              ),
+                            ),
+                            if (km.isNotEmpty)
+                              Text(
+                                km,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: textColor,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
-                ],
-              ),
-            ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

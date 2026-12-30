@@ -125,22 +125,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a long travel day widens its cell rather than clipping', (
+  testWidgets('distance scales the circle and preserves the tap target', (
     tester,
   ) async {
     await openHistory(tester, [(3, 6.2), (3, 6.2), (5, 120)]);
+    final shortMarker = find.byKey(const ValueKey('history-marker-3'));
+    final longMarker = find.byKey(const ValueKey('history-marker-5'));
+    final shortSize = tester.getSize(shortMarker);
+    final longSize = tester.getSize(longMarker);
+    expect(shortSize.width, shortSize.height);
+    expect(longSize.width, longSize.height);
+    expect(longSize.width, greaterThan(shortSize.width));
     final shortDay = find.ancestor(
-      of: find.text('12km'),
+      of: shortMarker,
       matching: find.byType(InkWell),
     );
     final longDay = find.ancestor(
-      of: find.text('120km'),
+      of: longMarker,
       matching: find.byType(InkWell),
     );
+    expect(tester.getSize(shortDay), tester.getSize(longDay));
     expect(
-      tester.getRect(longDay).width,
-      greaterThan(tester.getRect(shortDay).width),
+      tester.getRect(shortDay).top,
+      lessThan(tester.getRect(shortMarker).top),
     );
+    await tester.tapAt(tester.getRect(shortDay).topCenter + const Offset(0, 2));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 trips ·'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
