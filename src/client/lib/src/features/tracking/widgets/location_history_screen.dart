@@ -478,11 +478,11 @@ class _DayCell extends StatelessWidget {
     final Color? fill;
     final Color textColor;
     if (isSelected) {
-      fill = const Color(0xFF7259A9);
-      textColor = Colors.white;
+      fill = AppPalette.historyDaySelected;
+      textColor = AppPalette.white;
     } else if (hasTrips) {
-      fill = const Color(0xFF574485);
-      textColor = Colors.white;
+      fill = AppPalette.historyDayWithTrips;
+      textColor = AppPalette.white;
     } else {
       fill = null;
       textColor = isFuture
@@ -516,7 +516,7 @@ class _DayCell extends StatelessWidget {
                     surfaceTintColor: AppPalette.transparent,
                     shape: CircleBorder(
                       side: isSelected
-                          ? const BorderSide(color: Colors.white, width: 2)
+                          ? const BorderSide(color: AppPalette.white, width: 2)
                           : isToday
                           ? BorderSide(color: scheme.primary, width: 1.5)
                           : BorderSide.none,

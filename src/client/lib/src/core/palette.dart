@@ -49,6 +49,10 @@ abstract final class AppPalette {
   /// Calendar events without a colour of their own.
   static const eventFallback = Color(0xFF7C4DFF);
 
+  // Location history calendar markers.
+  static const historyDaySelected = Color(0xFF7259A9);
+  static const historyDayWithTrips = Color(0xFF574485);
+
   /// Route speed: red at a standstill through orange and yellow to green.
   static const speedStops = <(double, Color)>[
     (0, Color(0xFFF44336)),
