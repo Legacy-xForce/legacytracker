@@ -71,7 +71,7 @@ const canRide = computed(() => isCalendarEventId(props.event.id));
                 <button
                     type="button"
                     data-ride-leg="outbound"
-                    class="secondary-action type-label-lg flex h-[52px] items-center justify-center gap-1.5 rounded-lg px-2 font-semibold whitespace-nowrap transition hover:brightness-110"
+                    class="bg-secondary-container text-on-secondary-container type-label-lg flex h-[52px] items-center justify-center gap-1.5 rounded-full px-2 font-medium whitespace-nowrap transition hover:brightness-110"
                     @click="emit('ride', 'outbound')"
                 >
                     <Icon name="directionsCar" :size="18" />
@@ -80,7 +80,7 @@ const canRide = computed(() => isCalendarEventId(props.event.id));
                 <button
                     type="button"
                     data-ride-leg="return"
-                    class="secondary-action type-label-lg flex h-[52px] items-center justify-center gap-1.5 rounded-lg px-2 font-semibold whitespace-nowrap transition hover:brightness-110"
+                    class="bg-secondary-container text-on-secondary-container type-label-lg flex h-[52px] items-center justify-center gap-1.5 rounded-full px-2 font-medium whitespace-nowrap transition hover:brightness-110"
                     @click="emit('ride', 'return')"
                 >
                     <Icon name="directionsCar" :size="18" />
@@ -91,7 +91,7 @@ const canRide = computed(() => isCalendarEventId(props.event.id));
                 :href="eventUrl(event)"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="secondary-action type-label-lg flex h-[52px] w-full items-center justify-center gap-2 rounded-lg font-semibold transition hover:brightness-110"
+                class="bg-secondary-container text-on-secondary-container type-label-lg flex h-[52px] w-full items-center justify-center gap-2 rounded-full font-medium transition hover:brightness-110"
             >
                 <Icon name="openInNew" :size="18" />
                 Open in Legacy Calendar
