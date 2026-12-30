@@ -162,7 +162,7 @@ describe('ride layer', () => {
         await wrapper.vm.$nextTick();
         const features = () => map().getSource('lt-ride-routes').data.features;
         expect(features()[0].geometry).toEqual(features()[1].geometry);
-        expect(features()[0].properties.offset).toBe(0);
+        expect(features()[0].properties.offset).toBe(-2);
         const second = features()[1].properties;
         expect(second.offset).toBeGreaterThan(0);
         const road = map().getLayer('lt-ride-road');

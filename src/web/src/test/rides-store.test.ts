@@ -140,7 +140,7 @@ describe('squad and trip', () => {
         rides.setOrigin('calendar:-2', { source: 'checkpoint', checkpoint_id: 'home1' });
         await settle();
         expect(optimizeBodies.at(-1)?.participants).toEqual([
-            { user_id: ME, role: 'driver', passenger_seats: 3, origin: { source: 'home' } },
+            { user_id: ME, role: 'driver', passenger_seats: 3, driver_required: true, origin: { source: 'home' } },
             {
                 user_id: 'calendar:-2',
                 manual_name: 'Guest',
