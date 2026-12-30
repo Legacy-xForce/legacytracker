@@ -91,6 +91,7 @@ export const useRidesStore = defineStore('rides', () => {
         assignments: Map<string, string>;
     } | null>(null);
     const ignorePreviousPlan = ref(false);
+    const allCarsAlwaysNeeded = ref(false);
     const changes = computed(() =>
         calendar.value && plan.value
             ? assignmentChanges(plan.value, calendar.value.cars, calendar.value.assignments, nameOf)
@@ -330,6 +331,12 @@ export const useRidesStore = defineStore('rides', () => {
         changed();
     }
 
+    function setAllCarsAlwaysNeeded(required: boolean) {
+        if (allCarsAlwaysNeeded.value === required) return;
+        allCarsAlwaysNeeded.value = required;
+        changed();
+    }
+
     function buildRequest(refreshStale = false): RideRequest {
         return {
             trip: {
@@ -347,8 +354,8 @@ export const useRidesStore = defineStore('rides', () => {
                 return {
                     user_id: member.id,
                     ...(member.manualName ? { manual_name: member.manualName } : {}),
-                    ...(member.isDriver && member.driverRequired !== undefined
-                        ? { driver_required: member.driverRequired }
+                    ...(member.isDriver && (allCarsAlwaysNeeded.value || member.driverRequired !== undefined)
+                        ? { driver_required: allCarsAlwaysNeeded.value || member.driverRequired! }
                         : {}),
                     role: member.isDriver ? ('driver' as const) : ('passenger' as const),
                     ...(member.isDriver ? { passenger_seats: member.passengerSeats } : {}),
@@ -473,6 +480,7 @@ export const useRidesStore = defineStore('rides', () => {
         members.value = [];
         calendar.value = null;
         ignorePreviousPlan.value = false;
+        allCarsAlwaysNeeded.value = false;
         direction.value = 'to_place';
         mode.value = 'fastest_total';
         placeId.value = null;
@@ -717,6 +725,8 @@ export const useRidesStore = defineStore('rides', () => {
         calendar,
         ignorePreviousPlan,
         setIgnorePreviousPlan,
+        allCarsAlwaysNeeded,
+        setAllCarsAlwaysNeeded,
         effectiveDriverId,
         changes,
         setDriverRequired,

@@ -143,6 +143,7 @@ describe('Calendar ride handoff', { timeout: 20_000 }, () => {
         await new DOMWrapper(document.body).get(`[data-location-choice="cp:${PICKUP}"]`).trigger('click');
         await dialog.get('[data-close-person]').trigger('click');
         await vi.waitFor(() => expect(app?.find('[data-plan]').exists()).toBe(true), handoffWait);
+        expect(app.findAll('h2').some((heading) => heading.text() === 'Calendar dinner')).toBe(true);
         const going = leg === 'outbound';
         const expectedLocation = { source: 'checkpoint', checkpoint_id: PICKUP };
         expect(optimized.at(-1)).toMatchObject({
@@ -166,6 +167,13 @@ describe('Calendar ride handoff', { timeout: 20_000 }, () => {
             going ? 'No assignment changes' : 'Guest with You'
         );
         const ignore = app.get('[role="switch"][aria-label="Ignore previous plan"]');
+        const allCars = app.get('[role="switch"][aria-label="All cars always needed"]');
+        expect(allCars.attributes('aria-checked')).toBe('false');
+        const beforeAllCars = optimized.length;
+        await allCars.trigger('click');
+        await vi.waitFor(() => expect(optimized.length).toBeGreaterThan(beforeAllCars), handoffWait);
+        expect(optimized.at(-1)).toMatchObject({ participants: [{ driver_required: true }, expect.anything()] });
+        await allCars.trigger('click');
         expect(ignore.attributes('aria-checked')).toBe('false');
         expect(optimized.at(-1)).toMatchObject({
             participants: [expect.anything(), going ? { preferred_driver_id: ACCOUNT } : expect.anything()]

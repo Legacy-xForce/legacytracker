@@ -119,6 +119,8 @@ class RidePlannerController extends ChangeNotifier {
   bool get calendarRide => eventTitle != null;
   bool _ignorePreviousPlan = false;
   bool get ignorePreviousPlan => _ignorePreviousPlan;
+  bool _allCarsAlwaysNeeded = false;
+  bool get allCarsAlwaysNeeded => _allCarsAlwaysNeeded;
 
   RideDirection _direction = RideDirection.toPlace;
   RideMode _mode = RideMode.fastestTotal;
@@ -139,6 +141,7 @@ class RidePlannerController extends ChangeNotifier {
   ) {
     eventTitle = draft.title;
     _ignorePreviousPlan = false;
+    _allCarsAlwaysNeeded = false;
     venueQuery = draft.place == null ? draft.address : null;
     _direction = link.direction;
     _place = draft.place;
@@ -518,6 +521,12 @@ class RidePlannerController extends ChangeNotifier {
     _changed();
   }
 
+  void setAllCarsAlwaysNeeded(bool required) {
+    if (_allCarsAlwaysNeeded == required) return;
+    _allCarsAlwaysNeeded = required;
+    _changed();
+  }
+
   RideRequest buildRequest({bool refreshStale = false}) => RideRequest(
     direction: _direction,
     placeCheckpointId: _place!.id.isEmpty ? null : _place!.id,
@@ -534,7 +543,9 @@ class RidePlannerController extends ChangeNotifier {
         RideParticipant(
           userId: member.id,
           manualName: member.manualName,
-          driverRequired: member.driverRequired,
+          driverRequired: member.isDriver && allCarsAlwaysNeeded
+              ? true
+              : member.driverRequired,
           isDriver: member.isDriver,
           passengerSeats: member.isDriver ? member.passengerSeats : null,
           preferredDriverId: effectiveDriverId(member),

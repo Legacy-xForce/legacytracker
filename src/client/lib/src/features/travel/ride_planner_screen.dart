@@ -380,8 +380,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             onPickTo: !_c.calendarRide || !_going
                 ? () => _pickLocation(current.first, origin: false)
                 : null,
-            onDriverRequired:
-                current.first.isDriver
+            onDriverRequired: current.first.isDriver && !_c.allCarsAlwaysNeeded
                 ? (required) => _c.setDriverRequired(member.id, required)
                 : null,
             driverRequired: current.first.driverRequired ?? !_going,
@@ -620,6 +619,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                   right: 12,
                   child: _TopBar(
                     onBack: () => Navigator.of(context).maybePop(),
+                    title: _c.eventTitle ?? 'Group Ride Planner',
                   ),
                 ),
                 NotificationListener<DraggableScrollableNotification>(
@@ -676,12 +676,17 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_c.calendarRide) ...[
-          Text(_c.eventTitle!, style: theme.textTheme.titleLarge),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Ignore previous plan'),
             value: _c.ignorePreviousPlan,
             onChanged: _c.setIgnorePreviousPlan,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('All cars always needed'),
+            value: _c.allCarsAlwaysNeeded,
+            onChanged: _c.setAllCarsAlwaysNeeded,
           ),
         ] else
           AppSegmentedControl(
@@ -1263,9 +1268,10 @@ String _distance(int meters) => meters < 1000
 // --- Pieces. ---
 
 class _TopBar extends StatelessWidget {
-  const _TopBar({required this.onBack});
+  const _TopBar({required this.onBack, required this.title});
 
   final VoidCallback onBack;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -1304,7 +1310,7 @@ class _TopBar extends StatelessWidget {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      'Group Ride Planner',
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(

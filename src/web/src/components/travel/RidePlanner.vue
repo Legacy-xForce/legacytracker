@@ -403,7 +403,6 @@ function tokenColor(index: number): string {
         <button type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
     </div>
     <div v-else class="mx-auto w-full max-w-[640px] space-y-5 px-4 pt-1 pb-8" data-ride-planner>
-        <h3 v-if="rides.calendar" class="type-title-md font-bold">{{ rides.calendar.title }}</h3>
         <!-- The trip: which way, and the place. -->
         <section class="space-y-3" aria-label="Trip">
             <SegmentedControl
@@ -421,6 +420,15 @@ function tokenColor(index: number): string {
                     label="Ignore previous plan"
                     :model-value="rides.ignorePreviousPlan"
                     @update:model-value="rides.setIgnorePreviousPlan"
+                />
+            </div>
+
+            <div v-if="rides.calendar" class="flex items-center justify-between gap-3 px-1">
+                <span class="type-label-lg">All cars always needed</span>
+                <Switch
+                    label="All cars always needed"
+                    :model-value="rides.allCarsAlwaysNeeded"
+                    @update:model-value="rides.setAllCarsAlwaysNeeded"
                 />
             </div>
 
@@ -1038,7 +1046,10 @@ function tokenColor(index: number): string {
                     <span>Car always needed</span>
                     <Switch
                         label="Car always needed"
-                        :model-value="member.driverRequired ?? rides.direction === 'from_place'"
+                        :model-value="
+                            rides.allCarsAlwaysNeeded || (member.driverRequired ?? rides.direction === 'from_place')
+                        "
+                        :disabled="rides.allCarsAlwaysNeeded"
                         @update:model-value="rides.setDriverRequired(member.id, $event)"
                     />
                 </div>

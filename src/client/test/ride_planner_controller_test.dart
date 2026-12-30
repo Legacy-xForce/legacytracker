@@ -166,6 +166,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     request = rides.requests.last;
     expect(request.participants.first.driverRequired, false);
+    controller.setAllCarsAlwaysNeeded(true);
+    expect(controller.buildRequest().participants.first.driverRequired, true);
+    controller.setAllCarsAlwaysNeeded(false);
+    expect(controller.buildRequest().participants.first.driverRequired, false);
   });
 
   group('the squad', () {

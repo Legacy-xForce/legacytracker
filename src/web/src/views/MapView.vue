@@ -515,9 +515,9 @@ watch(replaying, (isReplaying) => {
             <h2
                 class="bg-surface-container-high shadow-level-2 type-title-sm flex min-w-0 items-center gap-2 rounded-full px-4 py-2.5 font-bold"
             >
-                <Icon name="directionsCar" :size="18" class="text-primary" /><span class="truncate"
-                    >Group Ride Planner</span
-                >
+                <Icon name="directionsCar" :size="18" class="text-primary" /><span class="truncate">{{
+                    rides.calendar?.title ?? 'Group Ride Planner'
+                }}</span>
             </h2>
         </div>
 
@@ -650,7 +650,7 @@ watch(replaying, (isReplaying) => {
                     <IconButton icon="arrowBack" label="Back to Travel" class="-ml-2" @click="showTravel" />
                     <h2 class="type-title-md ml-1.5 flex min-w-0 items-center gap-2 font-bold">
                         <Icon name="directionsCar" :size="18" class="text-primary" />
-                        <span class="truncate">Group Ride Planner</span>
+                        <span class="truncate">{{ rides.calendar?.title ?? 'Group Ride Planner' }}</span>
                     </h2>
                 </template>
                 <template
