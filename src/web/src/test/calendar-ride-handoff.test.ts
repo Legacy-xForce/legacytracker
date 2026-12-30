@@ -112,61 +112,75 @@ afterEach(() => {
 });
 
 describe('Calendar ride handoff', { timeout: 20_000 }, () => {
-    it.each(['outbound', 'return'])(
-        'opens the %s link, imports the draft and calculates a ride after a guest location is picked',
-        async (leg) => {
-            await router.push(`/ride?event=${EVENT}&leg=${leg}`);
-            app = mount(App, { attachTo: document.body, global: { plugins: [router] } });
-            await vi.waitFor(() => expect(app?.text()).toContain('Calendar dinner'), handoffWait);
-            expect(router.currentRoute.value.query).toEqual({ event: EVENT, leg });
-            expect(app.text()).toContain('Guest needs a location');
-            expect(optimized).toEqual([]);
+    it.each([
+        { leg: 'outbound', wide: false, layout: 'bottom-sheet' },
+        { leg: 'return', wide: true, layout: 'sidebar' }
+    ])('plans a $leg ride with the planner in the $layout', async ({ leg, wide, layout }) => {
+        vi.stubGlobal('matchMedia', (media: string) => ({
+            media,
+            matches: wide && media === '(min-width: 768px)',
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn()
+        }));
+        await router.push(`/ride?event=${EVENT}&leg=${leg}`);
+        app = mount(App, { attachTo: document.body, global: { plugins: [router] } });
+        await vi.waitFor(() => expect(app?.text()).toContain('Calendar dinner'), handoffWait);
+        expect(router.currentRoute.value.query).toEqual({ event: EVENT, leg });
+        const panel = app.get(`[data-panel-layout="${layout}"]`);
+        expect(panel.find('[data-ride-planner]').exists()).toBe(true);
+        expect(panel.find('[aria-label="Back to Travel"]').exists()).toBe(wide);
+        expect(app.text()).toContain('Guest needs a location');
+        expect(optimized).toEqual([]);
 
-            await app.get('[data-fix-member="calendar:-2"]').trigger('click');
-            const dialog = new DOMWrapper(document.body).get('[role="dialog"]');
-            await dialog.get('[data-edit-location]').trigger('click');
-            await new DOMWrapper(document.body).get(`[data-location-choice="cp:${PICKUP}"]`).trigger('click');
-            await dialog.get('[data-close-person]').trigger('click');
-            await vi.waitFor(() => expect(app?.find('[data-plan]').exists()).toBe(true), handoffWait);
-            const going = leg === 'outbound';
-            const expectedLocation = { source: 'checkpoint', checkpoint_id: PICKUP };
-            expect(optimized.at(-1)).toMatchObject({
-                trip: { direction: going ? 'to_place' : 'from_place', place: { ...POINT, label: 'Dinner venue' } },
-                participants: [
-                    {
-                        user_id: ACCOUNT,
-                        role: 'driver',
-                        passenger_seats: going ? 2 : 1,
-                        ...(going ? { origin: { source: 'home' } } : {})
-                    },
-                    {
-                        user_id: 'calendar:-2',
-                        manual_name: 'Guest',
-                        role: 'passenger',
-                        [going ? 'origin' : 'destination']: expectedLocation
-                    }
-                ]
-            });
-            expect(app.get('[aria-label="Changes from Calendar"]').text()).toContain(
-                going ? 'No assignment changes' : 'Guest with You'
-            );
-            const ignore = app.get('[role="switch"][aria-label="Ignore previous plan"]');
-            expect(ignore.attributes('aria-checked')).toBe('false');
-            expect(optimized.at(-1)).toMatchObject({
-                participants: [expect.anything(), going ? { preferred_driver_id: ACCOUNT } : expect.anything()]
-            });
-            if (going) {
-                for (const ignorePlan of [true, false]) {
-                    const before = optimized.length;
-                    await ignore.trigger('click');
-                    expect(ignore.attributes('aria-checked')).toBe(String(ignorePlan));
-                    await vi.waitFor(() => expect(optimized.length).toBeGreaterThan(before), handoffWait);
-                    const request = optimized.at(-1) as { participants: { preferred_driver_id?: string }[] };
-                    expect(request.participants[1]?.preferred_driver_id).toBe(ignorePlan ? undefined : ACCOUNT);
+        await app.get('[data-fix-member="calendar:-2"]').trigger('click');
+        const body = new DOMWrapper(document.body);
+        const dialog = body.get('[role="dialog"]');
+        expect(dialog.classes().includes('tracker-sidebar')).toBe(wide);
+        await dialog.get('[data-edit-location]').trigger('click');
+        expect(body.get('[aria-labelledby="ride-member-location-title"]').classes().includes('tracker-sidebar')).toBe(
+            wide
+        );
+        await new DOMWrapper(document.body).get(`[data-location-choice="cp:${PICKUP}"]`).trigger('click');
+        await dialog.get('[data-close-person]').trigger('click');
+        await vi.waitFor(() => expect(app?.find('[data-plan]').exists()).toBe(true), handoffWait);
+        const going = leg === 'outbound';
+        const expectedLocation = { source: 'checkpoint', checkpoint_id: PICKUP };
+        expect(optimized.at(-1)).toMatchObject({
+            trip: { direction: going ? 'to_place' : 'from_place', place: { ...POINT, label: 'Dinner venue' } },
+            participants: [
+                {
+                    user_id: ACCOUNT,
+                    role: 'driver',
+                    passenger_seats: going ? 2 : 1,
+                    ...(going ? { origin: { source: 'home' } } : {})
+                },
+                {
+                    user_id: 'calendar:-2',
+                    manual_name: 'Guest',
+                    role: 'passenger',
+                    [going ? 'origin' : 'destination']: expectedLocation
                 }
+            ]
+        });
+        expect(app.get('[aria-label="Changes from Calendar"]').text()).toContain(
+            going ? 'No assignment changes' : 'Guest with You'
+        );
+        const ignore = app.get('[role="switch"][aria-label="Ignore previous plan"]');
+        expect(ignore.attributes('aria-checked')).toBe('false');
+        expect(optimized.at(-1)).toMatchObject({
+            participants: [expect.anything(), going ? { preferred_driver_id: ACCOUNT } : expect.anything()]
+        });
+        if (going) {
+            for (const ignorePlan of [true, false]) {
+                const before = optimized.length;
+                await ignore.trigger('click');
+                expect(ignore.attributes('aria-checked')).toBe(String(ignorePlan));
+                await vi.waitFor(() => expect(optimized.length).toBeGreaterThan(before), handoffWait);
+                const request = optimized.at(-1) as { participants: { preferred_driver_id?: string }[] };
+                expect(request.participants[1]?.preferred_driver_id).toBe(ignorePlan ? undefined : ACCOUNT);
             }
         }
-    );
+    });
 
     it.each([
         { userAgent: 'Android', android: true },

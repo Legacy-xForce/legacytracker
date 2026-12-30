@@ -86,6 +86,10 @@ import seat from '@material-symbols/svg-400/rounded/airline_seat_recline_normal.
 import tripOrigin from '@material-symbols/svg-400/rounded/trip_origin.svg?raw';
 import edit from '@material-symbols/svg-400/rounded/edit.svg?raw';
 
+import pinDrop from '@material-symbols/svg-400/rounded/pin_drop.svg?raw';
+
+import keyboard from '@material-symbols/svg-400/rounded/keyboard.svg?raw';
+
 const raw = {
     flag,
     checkCircle,
@@ -98,6 +102,8 @@ const raw = {
     seat,
     tripOrigin,
     edit,
+    pinDrop,
+    keyboard,
     add,
     addReaction,
     api,

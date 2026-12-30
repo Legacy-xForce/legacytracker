@@ -2,6 +2,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-uti
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RidePlanner from '../components/travel/RidePlanner.vue';
+import { pictureUrl } from '../lib/avatars';
 import type { Peer } from '../lib/peers';
 import { parseCheckpoints, useCheckpointsStore } from '../stores/checkpoints';
 import { usePeersStore } from '../stores/peers';
@@ -197,11 +198,10 @@ describe('ride planner panel', () => {
         expect(wrapper.find('[data-missing]').text()).toBe('Pick where everyone is going.');
         await wrapper.findAll('[data-ride-planner] ol button')[0].trigger('click');
         expect(dialog().text()).toContain('Where is everyone going?');
-        expect(
-            dialog()
-                .findAll('[data-place]')
-                .map((option) => option.text())
-        ).toEqual(['Bea home', 'Lakeside Cabin']);
+        const options = dialog().findAll('[data-place]');
+        expect(options.map((option) => option.attributes('data-place'))).toEqual(['home1', 'cabin']);
+        expect(options[0].text()).toContain('Bea home');
+        expect(options[1].text()).toContain('Lakeside Cabin');
     });
 
     it('plans once there is a place and a rider, and shows the cars', async () => {
@@ -220,8 +220,52 @@ describe('ride planner panel', () => {
         expect(lines[0]).toMatch(/Start.*Live position/);
         expect(lines[1]).toMatch(/Pick up Bea.*Live position · \+4 min/);
         expect(lines[2]).toMatch(/Drop off Bea.*Live position/);
-        expect(lines[3]).toMatch(/Arrive.*Lakeside Cabin \(with Bea\)/);
+        expect(lines[3]).toMatch(/Arrive.*Lakeside Cabin · with Bea/);
         expect(wrapper.find('[data-missing]').exists()).toBe(false);
+    });
+
+    it('stacks rider profile photos at grouped pickup and drop-off stops', async () => {
+        const bea = '2aa5aa19-3bd7-4e8f-a227-87ba83a103c0';
+        const cy = 'e339ea3c-2861-401b-8a30-d8b514ed46b8';
+        vi.stubGlobal(
+            'Image',
+            class {
+                onload: (() => void) | null = null;
+                set src(_url: string) {
+                    void Promise.resolve().then(() => this.onload?.());
+                }
+            }
+        );
+        optimizeAnswer = async () => {
+            const result = planBody();
+            const car = result.routes[0];
+            car.stops = [
+                car.stops[0],
+                stop({ user_id: bea }),
+                stop({ user_id: cy, detour_delta_s: 0 }),
+                stop({ type: 'dropoff', user_id: bea }),
+                stop({ type: 'dropoff', user_id: cy }),
+                car.stops[3]
+            ];
+            return jsonResponse(result);
+        };
+        await mountPlanner(peer(bea, 'Bea'), peer(cy, 'Cy'));
+        await choosePlace();
+        await addPeople(bea, cy);
+        await settle();
+
+        const rows = wrapper.get(`[data-car="${ME}"]`).findAll('ol li');
+        expect(rows).toHaveLength(4);
+        for (const row of rows.slice(1, 3)) {
+            const photos = row.findAll('[data-stop-avatar]');
+            expect(photos.map((avatar) => avatar.get('img').attributes('src'))).toEqual([
+                pictureUrl(bea),
+                pictureUrl(cy)
+            ]);
+            expect(photos[1].attributes('style')).toContain('top: 10px');
+        }
+        expect(rows[0].find('[data-stop-avatar]').exists()).toBe(false);
+        expect(rows[3].find('[data-stop-avatar]').exists()).toBe(false);
     });
 
     it('changes seats, role and mode, each asking again', async () => {
@@ -233,7 +277,9 @@ describe('ride planner panel', () => {
         await wrapper.find('[data-seats-up]').trigger('click');
         await setRole('b', 'driver');
         await settle();
+        expect(wrapper.get('[data-mode="fastest_total"]').attributes('aria-pressed')).toBe('true');
         await wrapper.get('[data-mode="balanced_detours"]').trigger('click');
+        expect(wrapper.get('[data-mode="balanced_detours"]').attributes('aria-pressed')).toBe('true');
         await settle();
         expect(optimizeBodies).toHaveLength(3);
         expect(optimizeBodies[2]).toMatchObject({
@@ -328,15 +374,16 @@ describe('ride planner panel', () => {
         expect(wrapper.findAll('[data-member]')).toHaveLength(1);
     });
 
-    it('sets a departure time and goes back to leaving now', async () => {
+    it('sets a past clock time for tomorrow and goes back to leaving now', async () => {
+        vi.setSystemTime(new Date(2030, 0, 2, 8));
         await mountPlanner(peer('b', 'Bea'));
         expect(wrapper.find('[data-leave-now]').exists()).toBe(false);
         await wrapper.get('[data-open-depart]').trigger('click');
-        const input = dialog().get<HTMLInputElement>('[data-depart]');
-        input.element.value = '2030-01-02T07:30';
-        await input.trigger('change');
-        expect(useRidesStore().departAt).toBe(new Date('2030-01-02T07:30').getTime());
-        await dialog().get('[data-close-depart]').trigger('click');
+        await dialog().get('[data-time-hour="7"]').trigger('click');
+        await dialog().get('[data-time-minute="30"]').trigger('click');
+        expect(useRidesStore().departAt).toBeNull();
+        await dialog().get('form').trigger('submit');
+        expect(useRidesStore().departAt).toBe(new Date(2030, 0, 3, 7, 30).getTime());
         await wrapper.find('[data-leave-now]').trigger('click');
         expect(useRidesStore().departAt).toBeNull();
     });

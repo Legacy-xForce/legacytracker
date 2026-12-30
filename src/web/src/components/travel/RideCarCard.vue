@@ -6,22 +6,59 @@ import IconButton from '../ui/IconButton.vue';
 import { formatClock, formatDistance, formatTripDuration } from '../../lib/format';
 import { extraMinutes, groupStops, type RideCar, type RideStop } from '../../lib/ride-plan';
 import { showToast } from '../../lib/toast';
-import { MAX_PASSENGER_SEATS, useRidesStore } from '../../stores/rides';
+import { MAX_PASSENGER_SEATS, STALE_AFTER_S, useRidesStore } from '../../stores/rides';
 
 const props = defineProps<{ car: RideCar; color: string }>();
 const rides = useRidesStore();
 const rows = computed(() => groupStops(props.car.stops).map(stopText));
 
-function stopText(group: RideStop[]) {
-    const description = rides.describeStopGroup(group);
-    const separator = description.indexOf(' · ');
-    const title = description.slice(0, separator);
-    let subtitle = description.slice(separator + 3);
-    const stop = group[0];
-    if (stop.type !== 'destination' && stop.source === 'live' && subtitle.startsWith(stop.label)) {
-        subtitle = `Live position${subtitle.slice(stop.label.length)}`;
+const listFormatter = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+
+function stopText(stops: RideStop[]) {
+    const stop = stops[0];
+    const location = stop.source === 'live' ? 'Live position' : stop.label;
+    const riders = stops.map(({ userId }) => rides.objectOf(userId));
+    switch (stop.type) {
+        case 'start': {
+            const age = stop.fixAgeS;
+            return {
+                title: 'Start',
+                subtitle:
+                    age !== null && age > STALE_AFTER_S ? `${location} · ${Math.round(age / 60)} min old` : location,
+                stop,
+                faces: []
+            };
+        }
+        case 'pickup': {
+            const detours = stops.flatMap((pickup, index) => {
+                const delay = Math.round(pickup.detourDeltaS / 60);
+                if (delay < 1) return [];
+                return [stops.length === 1 ? `+${delay} min` : `${riders[index]} +${delay} min`];
+            });
+            return {
+                title: `Pick up ${listFormatter.format(riders)}`,
+                subtitle: [location, ...detours].join(' · '),
+                stop,
+                faces: stops.slice(0, 3)
+            };
+        }
+        case 'dropoff':
+            return {
+                title: `Drop off ${listFormatter.format(riders)}`,
+                subtitle: location,
+                stop,
+                faces: stops.slice(0, 3)
+            };
+        case 'destination': {
+            const arriving = listFormatter.format(stop.passengerIds.map(rides.objectOf));
+            return {
+                title: 'Arrive',
+                subtitle: arriving ? `${stop.label} · with ${arriving}` : stop.label,
+                stop,
+                faces: []
+            };
+        }
     }
-    return { title, subtitle, stops: group, stop };
 }
 
 function openable(url: string): boolean {
@@ -80,39 +117,45 @@ function carSummary(car: RideCar): string {
         </header>
         <p class="type-body-sm text-on-surface-variant px-3.5 pt-2.5">{{ carSummary(car) }}</p>
         <ol class="px-3.5 pt-3 pb-1">
-            <li v-for="(row, stopIndex) in rows" :key="stopIndex" class="group grid grid-cols-[44px_36px_1fr] gap-x-1">
+            <li
+                v-for="(row, stopIndex) in rows"
+                :key="stopIndex"
+                class="group grid grid-cols-[44px_36px_minmax(0,1fr)]"
+            >
                 <time
                     :datetime="new Date(row.stop.eta).toISOString()"
                     class="type-label-md pt-1.5 font-bold tabular-nums"
                     >{{ formatClock(row.stop.eta) }}</time
                 >
-                <div class="relative flex justify-center pt-0.5 pb-3 group-last:pb-0" aria-hidden="true">
+                <div class="relative flex items-start justify-center pt-0.5" aria-hidden="true">
                     <span
-                        class="absolute inset-y-0 w-0.5 bg-(--ride-car-color) opacity-50 group-first:top-3.5 group-last:bottom-auto group-last:h-3.5 group-only:hidden"
+                        class="absolute inset-y-0 w-[3px] bg-(--ride-car-color) opacity-50 group-first:top-3.5 group-last:bottom-auto group-last:h-3.5 group-only:hidden"
                     />
                     <span
                         v-if="row.stop.type === 'start'"
-                        class="bg-surface-container-high relative mt-1 size-5 rounded-full border-4 border-(--ride-car-color)"
+                        class="bg-surface-container-high relative size-5 rounded-full border-4 border-(--ride-car-color)"
                     />
                     <span
                         v-else-if="row.stop.type === 'destination'"
                         class="relative grid size-[26px] place-items-center rounded-full bg-(--ride-car-color) text-white"
                         ><Icon name="flag" :size="15"
                     /></span>
-                    <span v-else class="relative flex flex-col">
+                    <span v-else class="relative w-[26px]" :style="{ height: `${26 + (row.faces.length - 1) * 10}px` }">
                         <UserAvatar
-                            v-for="(stop, avatarIndex) in row.stops.slice(0, 3)"
+                            v-for="(stop, avatarIndex) in row.faces"
                             :key="stop.userId"
                             :user-id="stop.userId"
                             :name="rides.nameOf(stop.userId)"
                             :size="26"
                             :ring-color="color"
                             :ring-width="2"
-                            :class="{ '-mt-4': avatarIndex > 0 }"
+                            class="!absolute"
+                            :style="{ top: `${avatarIndex * 10}px` }"
+                            :data-stop-avatar="stop.userId"
                         />
                     </span>
                 </div>
-                <div class="min-w-0 pt-0.5 pb-3.5 group-last:pb-0">
+                <div class="min-w-0 pt-[3px] pb-3.5 pl-2 group-last:pb-0">
                     <p class="type-body-md font-bold">{{ row.title }}</p>
                     <p class="type-body-sm text-on-surface-variant">{{ row.subtitle }}</p>
                 </div>

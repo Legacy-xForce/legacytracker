@@ -76,23 +76,23 @@ function onPointerUp() {
 
 <template>
     <section
-        v-if="wide"
-        class="bg-surface-container-low shadow-level-3 absolute top-3 bottom-3 left-3 z-[1000] flex w-[380px] flex-col overflow-hidden rounded-xl"
+        class="bg-surface-container-low shadow-level-3 absolute z-[1000] flex flex-col overflow-hidden"
+        :class="
+            wide
+                ? 'tracker-sidebar rounded-xl'
+                : [
+                      'inset-x-0 bottom-0 rounded-t-xl',
+                      dragHeight === null && 'ease-standard duration-long transition-[height]'
+                  ]
+        "
+        :style="wide ? undefined : { height: `${height}px` }"
+        :data-panel-layout="wide ? 'sidebar' : 'bottom-sheet'"
     >
-        <header class="flex h-[68px] shrink-0 items-center px-5">
+        <header v-if="wide" class="flex h-[68px] shrink-0 items-center px-5">
             <slot name="header" />
         </header>
-        <div class="scroll-panel min-h-0 flex-1 overflow-y-auto">
-            <slot />
-        </div>
-    </section>
-    <section
-        v-else
-        class="bg-surface-container-low shadow-level-3 absolute inset-x-0 bottom-0 z-[1000] flex flex-col overflow-hidden rounded-t-xl"
-        :class="{ 'ease-standard duration-long transition-[height]': dragHeight === null }"
-        :style="{ height: `${height}px` }"
-    >
         <header
+            v-else
             class="flex shrink-0 cursor-grab touch-none flex-col items-center select-none"
             :class="planner ? 'h-7' : 'h-[68px]'"
             :role="planner ? 'button' : undefined"
@@ -110,7 +110,7 @@ function onPointerUp() {
                 <slot name="header" />
             </div>
         </header>
-        <div class="scroll-panel min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+        <div class="scroll-panel min-h-0 flex-1 overflow-y-auto" :class="{ 'pb-[env(safe-area-inset-bottom)]': !wide }">
             <slot />
         </div>
     </section>

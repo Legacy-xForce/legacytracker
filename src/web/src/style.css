@@ -211,6 +211,13 @@ html[data-theme='catppuccin-latte'] {
     --color-on-error-container: #4c4f69;
 }
 
+@utility tracker-sidebar {
+    top: 0.75rem;
+    bottom: 0.75rem;
+    left: 0.75rem;
+    width: 380px;
+}
+
 /* Material 3 type scale, as Flutter applies it. */
 @utility type-display-sm {
     font-size: 36px;

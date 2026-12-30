@@ -7,7 +7,7 @@ import IconButton from '../ui/IconButton.vue';
 import ProgressBar from '../ui/ProgressBar.vue';
 import StateBlock from '../ui/StateBlock.vue';
 import Switch from '../ui/Switch.vue';
-import { formatClock, formatTripDuration, plural } from '../../lib/format';
+import { formatClock, formatDistance, formatTripDuration, plural } from '../../lib/format';
 import {
     carColorToken,
     carIndexOf,
@@ -17,29 +17,39 @@ import {
     type RideLocation,
     type RideMode
 } from '../../lib/ride-plan';
+import { metersBetween } from '../../lib/geo';
+import type { IconName } from '../../lib/icons';
+import { usePeersStore } from '../../stores/peers';
+import { hasPosition } from '../../lib/peers';
 import { searchPlaces, type PlaceResult } from '../../lib/places';
 import { fetchRideDraft, fetchRideProfiles } from '../../api/calendar';
 import type { CalendarRideLink } from '../../lib/calendar-ride';
 import RideCarCard from './RideCarCard.vue';
 import RideLocationSearch from './RideLocationSearch.vue';
-import { useCheckpointsStore } from '../../stores/checkpoints';
+import RidePickerOption from './RidePickerOption.vue';
+import RideSegments from './RideSegments.vue';
+import RideTimePicker from './RideTimePicker.vue';
+import { useCheckpointsStore, type Checkpoint } from '../../stores/checkpoints';
 import { MAX_DRIVERS, MAX_PASSENGER_SEATS, MAX_PEOPLE, useRidesStore, type RideMember } from '../../stores/rides';
 
 const rides = useRidesStore();
 const checkpoints = useCheckpointsStore();
 
-const DIRECTIONS: { id: RideDirection; label: string }[] = [
-    { id: 'to_place', label: 'Going there' },
-    { id: 'from_place', label: 'Heading home' }
-];
-const MODES: { id: RideMode; label: string }[] = [
-    { id: 'fastest_total', label: 'Least driving' },
-    { id: 'balanced_detours', label: 'Fair detours' }
-];
-const FIELD =
-    'bg-surface-container-high text-on-surface type-body-md focus-visible:outline-primary h-11 w-full rounded-lg px-3 outline-offset-2';
+const peers = usePeersStore();
+const DIRECTIONS = [
+    { id: 'to_place', label: 'Going there', icon: 'nearMe' },
+    { id: 'from_place', label: 'Heading home', icon: 'homeFill' }
+] as const satisfies readonly { id: RideDirection; label: string; icon: IconName }[];
+const MODES = [
+    { id: 'fastest_total', label: 'Least driving', icon: 'bolt' },
+    { id: 'balanced_detours', label: 'Fair detours', icon: 'balance' }
+] as const satisfies readonly { id: RideMode; label: string; icon: IconName }[];
+const ROLES = [
+    { id: 'passenger', label: 'Passenger', icon: 'seat' },
+    { id: 'driver', label: 'Driver', icon: 'directionsCar' }
+] as const;
 
-const props = defineProps<{ calendarLink?: CalendarRideLink | null }>();
+const props = defineProps<{ calendarLink?: CalendarRideLink | null; sidebar?: boolean }>();
 const sheet = ref<'place' | 'depart' | 'add' | 'person' | null>(null);
 const editingId = ref<string | null>(null);
 const locationSide = ref<'origin' | 'destination' | null>(null);
@@ -84,7 +94,12 @@ const searchError = ref(false);
 const searching = ref(false);
 let searchSequence = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
-watch(query, (value) => {
+const activeSearch = computed(() => {
+    if (sheet.value === 'place') return query.value;
+    if (sheet.value === 'person' && locationSide.value && rides.calendar) return locationQuery.value;
+    return '';
+});
+watch(activeSearch, (value) => {
     const sequence = ++searchSequence;
     clearTimeout(searchTimer);
     searchResults.value = [];
@@ -94,7 +109,7 @@ watch(query, (value) => {
     searching.value = true;
     searchTimer = setTimeout(async () => {
         try {
-            const results = await searchPlaces(value);
+            const results = await searchPlaces(value.trim());
             if (sequence === searchSequence) searchResults.value = results;
         } catch {
             if (sequence === searchSequence) searchError.value = true;
@@ -146,7 +161,11 @@ const checklist = computed(() => [
 ]);
 const nextStep = computed(() => checklist.value.findIndex(({ done }) => !done));
 const placeName = computed(() => rides.place?.name ?? 'the place');
-const departValue = computed(() => (rides.departAt === null ? '' : toLocalInput(rides.departAt)));
+const departureLabel = computed(() => {
+    if (rides.departAt === null) return 'Leave now';
+    const day = new Date(rides.departAt).toDateString() === new Date().toDateString() ? '' : ' tomorrow';
+    return `Leave${day} at ${formatClock(rides.departAt)}`;
+});
 const staleWarning = computed(() => rides.plan?.warnings.some((w) => w.code === 'stale_gps_location') ?? false);
 const finishAt = computed(() => {
     const times = rides.plan?.cars.flatMap((car) => car.stops.slice(-1).map((stop) => stop.eta)) ?? [];
@@ -203,17 +222,17 @@ function statusFor(member: RideMember): string {
     return member.isDriver ? 'Driver' : 'Passenger';
 }
 
-/** What a `datetime-local` input shows for an epoch time, in the viewer's zone. */
-function toLocalInput(time: number): string {
-    const date = new Date(time);
-    const pad = (value: number) => String(value).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function confirmDeparture(time: number) {
+    rides.setDepartAt(time);
+    sheet.value = null;
 }
 
-function onDepart(event: Event) {
-    const value = (event.target as HTMLInputElement).value;
-    const time = value ? new Date(value).getTime() : NaN;
-    rides.setDepartAt(Number.isFinite(time) ? time : null);
+function distanceTo(place: Checkpoint): string | undefined {
+    const self = peers.peers.get(rides.selfId);
+    if (!self || !hasPosition(self)) return undefined;
+    return formatDistance(
+        metersBetween({ lat: self.latitude!, lng: self.longitude! }, { lat: place.latitude, lng: place.longitude })
+    );
 }
 
 function locationLabel(member: RideMember, side: 'origin' | 'destination'): string {
@@ -221,8 +240,10 @@ function locationLabel(member: RideMember, side: 'origin' | 'destination'): stri
     switch (location?.source) {
         case 'live':
             return 'Live position';
-        case 'home':
-            return rides.homeOf(member.id)?.name ?? 'Home';
+        case 'home': {
+            const home = rides.homeOf(member.id);
+            return home ? `Home · ${home.name}` : 'Home';
+        }
         case 'place':
             return placeName.value;
         case 'checkpoint':
@@ -259,6 +280,90 @@ const locationRows = computed(() => {
         }));
 });
 
+const currentLocation = computed(() => {
+    const member = editingMember.value;
+    return member && locationSide.value ? member[locationSide.value] : null;
+});
+
+const locationOptions = computed(() => {
+    const member = editingMember.value;
+    const side = locationSide.value;
+    if (!member || !side) return [];
+    const current = currentLocation.value;
+    const options: {
+        id: string;
+        icon: IconName;
+        label: string;
+        subtitle?: string;
+        selected: boolean;
+        disabled?: boolean;
+        value: RideLocation | null;
+    }[] = [];
+    if (!member.manualName) {
+        const defaultLabel =
+            side === 'origin'
+                ? going.value
+                    ? rides.calendar
+                        ? 'Their home'
+                        : 'Their live location'
+                    : 'Where the ride starts'
+                : going.value
+                  ? 'Where the ride ends'
+                  : 'Their home';
+        options.push({
+            id: 'automatic',
+            icon: 'autoAwesome',
+            label: 'Automatic',
+            subtitle: defaultLabel,
+            selected: !current,
+            value: null
+        });
+    }
+    if (!rides.calendar && side === 'origin' && going.value) {
+        const shared = rides.sharesWithMe(member.id);
+        options.push({
+            id: 'live',
+            icon: 'myLocation',
+            label: 'Live location',
+            subtitle: shared ? undefined : 'Hidden from you',
+            selected: current?.source === 'live',
+            disabled: !shared,
+            value: { source: 'live' }
+        });
+    }
+    if (!member.manualName) {
+        const home = rides.homeOf(member.id);
+        options.push({
+            id: 'home',
+            icon: 'home',
+            label: 'Home',
+            subtitle: home?.name ?? 'No home checkpoint chosen',
+            selected: current?.source === 'home',
+            disabled: !home,
+            value: { source: 'home' }
+        });
+    }
+    if (!rides.calendar) {
+        options.push({
+            id: 'place',
+            icon: 'flag',
+            label: placeName.value,
+            subtitle: "The trip's place",
+            selected: current?.source === 'place',
+            value: { source: 'place' }
+        });
+    }
+    return options;
+});
+
+const matchingLocationPlaces = computed(() =>
+    places.value.filter(({ name }) => name.toLocaleLowerCase().includes(locationQuery.value.trim().toLocaleLowerCase()))
+);
+
+function chooseCustomLocation(result: PlaceResult) {
+    chooseMemberLocation({ source: 'custom', ...result, label: result.label.slice(0, 80) });
+}
+
 function openLocation(side: 'origin' | 'destination') {
     locationQuery.value = '';
     locationSide.value = side;
@@ -290,29 +395,14 @@ function tokenColor(index: number): string {
         <h3 v-if="rides.calendar" class="type-title-md font-bold">{{ rides.calendar.title }}</h3>
         <!-- The trip: which way, and the place. -->
         <section class="space-y-3" aria-label="Trip">
-            <div
+            <RideSegments
                 v-if="!rides.calendar"
-                class="bg-surface-container-high flex rounded-full p-1"
-                role="group"
-                aria-label="Direction"
-            >
-                <button
-                    v-for="option in DIRECTIONS"
-                    :key="option.id"
-                    class="type-label-lg flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full py-2 font-semibold transition-colors"
-                    :class="
-                        rides.direction === option.id
-                            ? 'bg-secondary-container text-on-secondary-container'
-                            : 'text-on-surface-variant hover:bg-on-surface/5'
-                    "
-                    :aria-pressed="rides.direction === option.id"
-                    :data-direction="option.id"
-                    @click="rides.setDirection(option.id)"
-                >
-                    <Icon :name="option.id === 'to_place' ? 'nearMe' : 'homeFill'" :size="18" />
-                    {{ option.label }}
-                </button>
-            </div>
+                kind="direction"
+                label="Direction"
+                :options="DIRECTIONS"
+                :value="rides.direction"
+                @select="rides.setDirection"
+            />
 
             <div v-if="rides.calendar" class="flex items-center justify-between gap-3 px-1">
                 <span class="type-label-lg">Ignore previous plan</span>
@@ -371,11 +461,7 @@ function tokenColor(index: number): string {
                             ><Icon name="schedule" :size="22"
                         /></span>
                         <span class="type-title-sm min-w-0 flex-1 truncate font-semibold">
-                            {{
-                                rides.departAt === null
-                                    ? 'Leave now'
-                                    : `Leave ${new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(rides.departAt)}`
-                            }}
+                            {{ departureLabel }}
                         </span>
                         <span v-if="rides.departAt === null" class="type-label-lg text-primary pr-2">Change</span>
                     </button>
@@ -453,9 +539,8 @@ function tokenColor(index: number): string {
             />
 
             <template v-if="rides.plan">
-                <ProgressBar :loading="rides.loading" label="Planning rides" />
                 <div :class="{ 'opacity-50': rides.loading }" data-plan>
-                    <div class="mb-4 flex items-end justify-between gap-3 px-1">
+                    <div class="flex items-end justify-between gap-3 px-1">
                         <div>
                             <p class="type-label-lg text-on-surface-variant">
                                 {{ rides.direction === 'to_place' ? 'Everyone arrives by' : 'Everyone is home by' }}
@@ -467,38 +552,22 @@ function tokenColor(index: number): string {
                                 {{ plural(rides.plan.cars.length, 'car') }} ·
                                 {{ formatTripDuration(totalDurationS(rides.plan)) }} of driving
                             </p>
-                            <p v-if="rides.plan.cars.length > 1">
-                                Longest {{ formatTripDuration(longestDurationS(rides.plan)) }}
-                            </p>
                             <p v-if="rides.plan.estimated">Estimated times</p>
                         </div>
                     </div>
 
+                    <div class="flex h-3.5 flex-col justify-center">
+                        <ProgressBar v-if="rides.loading" loading label="Planning rides" />
+                    </div>
                     <div v-if="rides.drivers.length >= 2" class="mb-3">
-                        <div
-                            class="bg-surface-container-high flex rounded-full p-1"
-                            role="group"
-                            aria-label="Planning mode"
-                        >
-                            <button
-                                v-for="option in MODES"
-                                :key="option.id"
-                                type="button"
-                                class="type-label-md flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-full font-semibold"
-                                :class="
-                                    rides.mode === option.id
-                                        ? 'bg-secondary-container text-on-secondary-container'
-                                        : 'text-on-surface-variant hover:bg-on-surface/5'
-                                "
-                                :aria-pressed="rides.mode === option.id"
-                                :data-mode="option.id"
-                                @click="rides.setMode(option.id)"
-                            >
-                                <Icon :name="option.id === 'fastest_total' ? 'bolt' : 'balance'" :size="16" />{{
-                                    option.label
-                                }}
-                            </button>
-                        </div>
+                        <RideSegments
+                            kind="mode"
+                            label="Planning mode"
+                            dense
+                            :options="MODES"
+                            :value="rides.mode"
+                            @select="rides.setMode"
+                        />
                         <p class="type-body-sm text-on-surface-variant px-1 pt-1.5">
                             {{
                                 rides.mode === 'fastest_total'
@@ -663,95 +732,72 @@ function tokenColor(index: number): string {
             </p>
         </section>
 
-        <Dialog v-if="sheet === 'place'" labelledby="ride-place-title" bottom-sheet @close="sheet = null">
-            <div class="space-y-3 px-5 pb-5">
-                <h2 id="ride-place-title" class="type-title-lg font-bold">
-                    {{ going ? 'Where is everyone going?' : 'Where is everyone leaving from?' }}
-                </h2>
-                <label class="bg-surface-container-high flex items-center gap-2 rounded-full px-4">
-                    <Icon name="search" :size="20" />
-                    <span class="sr-only">Search for a place or address</span>
-                    <input
-                        v-model="query"
-                        type="search"
-                        class="type-body-md focus-visible:outline-primary min-h-12 min-w-0 flex-1 bg-transparent"
-                        placeholder="Search for a place or address"
-                        autocomplete="off"
-                    />
-                </label>
-                <p v-if="searching" class="type-body-sm" role="status">Searching…</p>
-                <p v-else-if="searchError" class="type-body-sm" role="status">Search failed. Please try again.</p>
-                <ul v-if="searchResults.length">
-                    <li v-for="result in searchResults" :key="`${result.latitude},${result.longitude},${result.label}`">
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex w-full items-center gap-3 rounded-lg p-2 text-left"
-                            @click="pickSearchResult(result)"
-                        >
-                            <Icon name="place" class="text-primary" />{{ result.label }}
-                        </button>
-                    </li>
-                </ul>
-                <h3 v-if="matchingPlaces.length" class="type-label-lg text-on-surface-variant">Checkpoints</h3>
-                <ul v-if="matchingPlaces.length">
-                    <li v-for="place in matchingPlaces" :key="place.id">
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex min-h-14 w-full items-center gap-3 rounded-lg px-2 text-left"
-                            :aria-pressed="place.id === rides.placeId"
-                            :data-place="place.id"
-                            @click="
-                                rides.setPlace(place.id);
-                                query = '';
-                                sheet = null;
-                            "
-                        >
-                            <span
-                                class="bg-surface-container-highest flex size-10 shrink-0 items-center justify-center rounded-full"
-                            >
-                                <template v-if="place.emoji">{{ place.emoji }}</template
-                                ><Icon v-else :name="place.id === checkpoints.homeId ? 'home' : 'place'" />
-                            </span>
-                            <span class="type-body-lg flex-1">{{ place.name }}</span>
-                            <Icon v-if="place.id === rides.placeId" name="checkCircle" class="text-primary" />
-                        </button>
-                    </li>
-                </ul>
-                <p
-                    v-else-if="!searchResults.length && !searching && !searchError"
-                    class="type-body-sm text-on-surface-variant"
-                >
-                    {{ query.trim().length >= 3 ? 'No places found.' : 'Search for a place or address.' }}
-                </p>
+        <Dialog
+            v-if="sheet === 'place'"
+            labelledby="ride-place-title"
+            bottom-sheet
+            :sidebar="sidebar"
+            @close="sheet = null"
+        >
+            <h2 id="ride-place-title" class="type-title-lg px-5 pb-2 font-bold">
+                {{ going ? 'Where is everyone going?' : 'Where does the ride start?' }}
+            </h2>
+            <div class="px-4 pt-1 pb-2">
+                <RideLocationSearch v-model="query" label="Search for a place or address" />
             </div>
+            <h3 v-if="places.length" class="type-label-lg text-on-surface-variant px-5 pt-3.5 pb-1 font-bold">
+                Checkpoints
+            </h3>
+            <ul>
+                <li v-for="place in matchingPlaces" :key="place.id">
+                    <RidePickerOption
+                        :label="place.name"
+                        :icon="place.id === checkpoints.homeId ? 'home' : 'place'"
+                        :emoji="place.id === checkpoints.homeId ? '' : place.emoji"
+                        :subtitle="place.id === checkpoints.homeId ? 'Your home' : undefined"
+                        :selected="place.id === rides.placeId"
+                        :trailing="distanceTo(place)"
+                        :data-place="place.id"
+                        @click="
+                            rides.setPlace(place.id);
+                            query = '';
+                            sheet = null;
+                        "
+                    />
+                </li>
+                <li v-for="result in searchResults" :key="`${result.latitude},${result.longitude},${result.label}`">
+                    <RidePickerOption :label="result.label" icon="place" @click="pickSearchResult(result)" />
+                </li>
+            </ul>
+            <p v-if="searching || searchError" class="type-body-md px-5 py-3" role="status">
+                {{ searching ? 'Searching…' : 'Search failed. Please try again.' }}
+            </p>
+            <p
+                v-else-if="!matchingPlaces.length && !searchResults.length"
+                class="type-body-md text-on-surface-variant px-5 py-3"
+            >
+                {{ query.trim() ? `Nothing matches “${query.trim()}”.` : 'Search for a place or address.' }}
+            </p>
+            <div class="h-2 shrink-0" />
         </Dialog>
 
-        <Dialog v-if="sheet === 'depart'" labelledby="ride-depart-title" bottom-sheet @close="sheet = null">
-            <div class="space-y-3 px-5 pb-5">
-                <h2 id="ride-depart-title" class="type-title-lg font-bold">When are you leaving?</h2>
-                <label class="type-label-lg block"
-                    >Departure time
-                    <input
-                        type="datetime-local"
-                        :class="FIELD"
-                        :value="departValue"
-                        :min="toLocalInput(Date.now())"
-                        data-depart
-                        @change="onDepart"
-                    />
-                </label>
-                <button
-                    type="button"
-                    class="bg-primary text-on-primary type-label-lg min-h-12 w-full rounded-full font-semibold"
-                    data-close-depart
-                    @click="sheet = null"
-                >
-                    Done
-                </button>
-            </div>
+        <Dialog
+            v-if="sheet === 'depart'"
+            labelledby="ride-depart-title"
+            bottom-sheet
+            :sidebar="sidebar"
+            @close="sheet = null"
+        >
+            <RideTimePicker :value="rides.departAt" @confirm="confirmDeparture" @cancel="sheet = null" />
         </Dialog>
 
-        <Dialog v-if="sheet === 'add'" labelledby="ride-add-title" bottom-sheet @close="sheet = null">
+        <Dialog
+            v-if="sheet === 'add'"
+            labelledby="ride-add-title"
+            bottom-sheet
+            :sidebar="sidebar"
+            @close="sheet = null"
+        >
             <div class="space-y-2 px-5 pb-5">
                 <h2 id="ride-add-title" class="type-title-lg font-bold">Who's coming?</h2>
                 <p v-if="!rides.candidates.length" class="type-body-md pb-3">Everyone is already in the ride.</p>
@@ -759,14 +805,7 @@ function tokenColor(index: number): string {
                     <p class="type-body-sm text-on-surface-variant">
                         Tap people to add them. Tap the car to make someone a driver.
                     </p>
-                    <input
-                        v-if="rides.candidates.length > 6"
-                        v-model="peopleQuery"
-                        type="search"
-                        :class="FIELD"
-                        aria-label="Find people"
-                        placeholder="Search people"
-                    />
+                    <RideLocationSearch v-if="rides.candidates.length > 6" v-model="peopleQuery" label="Find people" />
                     <ul>
                         <li
                             v-for="person in matchingPeople"
@@ -821,6 +860,7 @@ function tokenColor(index: number): string {
             v-if="sheet === 'person' && editingMember"
             labelledby="ride-person-title"
             bottom-sheet
+            :sidebar="sidebar"
             @close="sheet = null"
         >
             <div v-for="member in [editingMember]" :key="member.id" class="space-y-3 px-5 pb-5">
@@ -847,25 +887,13 @@ function tokenColor(index: number): string {
                         "
                     />
                 </div>
-                <div class="bg-surface-container-high flex rounded-full p-1" role="group" aria-label="Role">
-                    <button
-                        v-for="driver in [false, true]"
-                        :key="String(driver)"
-                        class="type-label-md flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full px-3 font-semibold transition-colors"
-                        :class="
-                            member.isDriver === driver
-                                ? 'bg-secondary-container text-on-secondary-container'
-                                : 'text-on-surface-variant hover:bg-on-surface/5'
-                        "
-                        :aria-pressed="member.isDriver === driver"
-                        :data-role="driver ? 'driver' : 'passenger'"
-                        @click="rides.setDriver(member.id, driver)"
-                    >
-                        <Icon :name="driver ? 'directionsCar' : 'seat'" :size="18" />{{
-                            driver ? 'Driver' : 'Passenger'
-                        }}
-                    </button>
-                </div>
+                <RideSegments
+                    kind="role"
+                    label="Role"
+                    :options="ROLES"
+                    :value="member.isDriver ? 'driver' : 'passenger'"
+                    @select="rides.setDriver(member.id, $event === 'driver')"
+                />
                 <div v-if="member.isDriver" class="space-y-2">
                     <p class="type-label-lg text-on-surface-variant font-semibold">Free seats for passengers</p>
                     <div class="bg-surface-container-high mx-auto flex w-fit items-center gap-3 rounded-full p-1">
@@ -965,106 +993,62 @@ function tokenColor(index: number): string {
             v-if="sheet === 'person' && locationSide && editingMember"
             labelledby="ride-member-location-title"
             bottom-sheet
+            :sidebar="sidebar"
             :z="1901"
             @close="locationSide = null"
         >
-            <div class="space-y-2 px-5 pb-5">
-                <h2 id="ride-member-location-title" class="type-title-lg font-bold">
-                    {{
-                        locationSide === 'origin'
-                            ? `Pick up ${rides.objectOf(editingMember.id)} from`
-                            : `Drop ${rides.objectOf(editingMember.id)} at`
-                    }}
-                </h2>
-                <RideLocationSearch
-                    v-if="rides.calendar"
-                    @pick="chooseMemberLocation({ source: 'custom', ...$event, label: $event.label.slice(0, 80) })"
-                />
-                <input
-                    v-else-if="places.length > 6"
-                    v-model="locationQuery"
-                    type="search"
-                    :class="FIELD"
-                    aria-label="Find a checkpoint"
-                    placeholder="Search checkpoints"
-                />
-                <ul>
-                    <li v-if="!editingMember.manualName">
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left"
-                            data-location-choice="automatic"
-                            @click="chooseMemberLocation(null)"
-                        >
-                            <Icon name="autoAwesome" class="text-primary" /><span class="flex-1">Automatic</span>
-                            <Icon v-if="!editingMember[locationSide]" name="checkCircle" class="text-primary" />
-                        </button>
-                    </li>
-                    <li v-if="!rides.calendar && locationSide === 'origin' && rides.sharesWithMe(editingMember.id)">
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left"
-                            data-location-choice="live"
-                            @click="chooseMemberLocation({ source: 'live' })"
-                        >
-                            <Icon name="myLocation" class="text-primary" /><span class="flex-1">Live location</span>
-                            <Icon
-                                v-if="editingMember[locationSide]?.source === 'live'"
-                                name="checkCircle"
-                                class="text-primary"
-                            />
-                        </button>
-                    </li>
-                    <li v-if="!editingMember.manualName && rides.homeOf(editingMember.id)">
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left"
-                            data-location-choice="home"
-                            @click="chooseMemberLocation({ source: 'home' })"
-                        >
-                            <Icon name="home" class="text-primary" /><span class="flex-1">Home</span>
-                            <Icon
-                                v-if="editingMember[locationSide]?.source === 'home'"
-                                name="checkCircle"
-                                class="text-primary"
-                            />
-                        </button>
-                    </li>
-                    <li v-if="!rides.calendar && rides.place">
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left"
-                            data-location-choice="place"
-                            @click="chooseMemberLocation({ source: 'place' })"
-                        >
-                            <Icon name="flag" class="text-primary" /><span class="flex-1">{{ placeName }}</span>
-                            <Icon
-                                v-if="editingMember[locationSide]?.source === 'place'"
-                                name="checkCircle"
-                                class="text-primary"
-                            />
-                        </button>
-                    </li>
-                </ul>
-                <h3 v-if="places.length" class="type-label-lg text-on-surface-variant">Checkpoints</h3>
-                <ul>
-                    <li
-                        v-for="place in places.filter(({ name }) =>
-                            name.toLocaleLowerCase().includes(locationQuery.trim().toLocaleLowerCase())
-                        )"
-                        :key="place.id"
-                    >
-                        <button
-                            type="button"
-                            class="hover:bg-on-surface/5 flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left"
-                            :data-location-choice="`cp:${place.id}`"
-                            @click="chooseMemberLocation({ source: 'checkpoint', checkpoint_id: place.id })"
-                        >
-                            <Icon name="place" class="text-primary" />{{ place.name }}
-                        </button>
-                    </li>
-                </ul>
+            <h2 id="ride-member-location-title" class="type-title-lg px-5 pb-2 font-bold">
+                {{
+                    locationSide === 'origin'
+                        ? `Pick up ${rides.objectOf(editingMember.id)} from`
+                        : `Drop ${rides.objectOf(editingMember.id)} at`
+                }}
+            </h2>
+            <div v-if="rides.calendar || places.length > 8" class="px-4 pt-1 pb-2">
+                <RideLocationSearch v-model="locationQuery" label="Search for a location" />
             </div>
+            <ul v-if="!locationQuery.trim()">
+                <li v-for="option in locationOptions" :key="option.id">
+                    <RidePickerOption
+                        :label="option.label"
+                        :subtitle="option.subtitle"
+                        :icon="option.icon"
+                        :selected="option.selected"
+                        :disabled="option.disabled"
+                        :data-location-choice="option.id"
+                        @click="chooseMemberLocation(option.value)"
+                    />
+                </li>
+            </ul>
+            <h3 v-if="places.length" class="type-label-lg text-on-surface-variant px-5 pt-3.5 pb-1 font-bold">
+                Checkpoints
+            </h3>
+            <ul>
+                <li v-for="place in matchingLocationPlaces" :key="place.id">
+                    <RidePickerOption
+                        :label="[place.emoji, place.name].filter(Boolean).join(' ')"
+                        icon="pinDrop"
+                        :selected="
+                            currentLocation?.source === 'checkpoint' && currentLocation.checkpoint_id === place.id
+                        "
+                        :data-location-choice="`cp:${place.id}`"
+                        @click="chooseMemberLocation({ source: 'checkpoint', checkpoint_id: place.id })"
+                    />
+                </li>
+                <li v-for="result in searchResults" :key="`${result.latitude},${result.longitude},${result.label}`">
+                    <RidePickerOption :label="result.label" icon="place" @click="chooseCustomLocation(result)" />
+                </li>
+            </ul>
+            <p v-if="searching || searchError" class="type-body-md px-5 py-3" role="status">
+                {{ searching ? 'Searching…' : 'Search failed. Please try again.' }}
+            </p>
+            <p
+                v-else-if="locationQuery.trim() && !matchingLocationPlaces.length && !searchResults.length"
+                class="type-body-md text-on-surface-variant px-5 py-3"
+            >
+                Nothing matches “{{ locationQuery.trim() }}”.
+            </p>
+            <div class="h-2 shrink-0" />
         </Dialog>
     </div>
 </template>

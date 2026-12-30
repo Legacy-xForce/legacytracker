@@ -155,7 +155,7 @@ const sheetHeight = computed(() =>
           : collapsedHeight.value
 );
 const insets = computed<Insets>(() =>
-    wide.value && view.value !== 'ride'
+    wide.value
         ? { top: 72, right: 72, bottom: 16, left: 404 }
         : {
               top: 72,
@@ -494,7 +494,7 @@ watch(replaying, (isReplaying) => {
         </div>
 
         <div
-            v-if="view !== 'ride'"
+            v-if="view !== 'ride' || wide"
             class="absolute top-3 z-[1000] flex items-center gap-2"
             :class="wide ? 'left-[404px]' : 'left-4'"
         >
@@ -502,7 +502,7 @@ watch(replaying, (isReplaying) => {
             <ViewersStack :viewers="peers.viewers" :self-id="selfId" />
         </div>
 
-        <div v-if="view === 'ride'" class="absolute top-3 right-3 left-3 z-[1000] flex items-center gap-2.5">
+        <div v-if="view === 'ride' && !wide" class="absolute top-3 right-3 left-3 z-[1000] flex items-center gap-2.5">
             <IconButton
                 icon="arrowBack"
                 label="Back to Travel"
@@ -518,7 +518,7 @@ watch(replaying, (isReplaying) => {
             </h2>
         </div>
 
-        <div v-if="view !== 'ride'" class="absolute top-3 right-3 z-[1001] flex flex-col items-end gap-3">
+        <div v-if="view !== 'ride' || wide" class="absolute top-3 right-3 z-[1001] flex flex-col items-end gap-3">
             <AppSwitcher current="tracker" />
             <PopoverMenu v-model="accountMenu">
                 <template #trigger>
@@ -584,7 +584,12 @@ watch(replaying, (isReplaying) => {
                     />
                     <MenuItem icon="place" label="Saved places" :checked="showCheckpoints" @click="toggleCheckpoints" />
                 </PopoverMenu>
-                <MapControlButton icon="fitAll" label="Show everyone" @click="mapView?.fitEveryone()" />
+                <MapControlButton
+                    v-if="view !== 'ride'"
+                    icon="fitAll"
+                    label="Show everyone"
+                    @click="mapView?.fitEveryone()"
+                />
             </MapControlGroup>
             <!-- Only when the map can be turned and no longer faces north. -->
             <MapControlGroup v-if="!orientationLocked && mapView?.turned">
@@ -594,7 +599,7 @@ watch(replaying, (isReplaying) => {
 
         <!-- Bottom right, clear of the Mapbox attribution: under the zoom buttons on wide screens, above the sheet on phones. -->
         <div
-            v-if="view !== 'ride'"
+            v-if="view !== 'ride' || wide"
             class="duration-medium absolute right-3 z-[1000] flex flex-col items-end gap-3 transition-[bottom]"
             :class="wide ? 'bottom-8' : undefined"
             :style="wide ? undefined : { bottom: `${sheetHeight + 12}px` }"
@@ -614,16 +619,23 @@ watch(replaying, (isReplaying) => {
 
         <PeopleSheet
             v-model:expanded="sheetExpanded"
-            :wide="wide && view !== 'ride'"
+            :wide="wide"
             v-model:full="rideSheetFull"
-            :planner="view === 'ride'"
+            :planner="view === 'ride' && !wide"
             :full-height="view === 'ride' ? rideFullHeight : undefined"
             :collapsed-height="collapsedHeight"
             :expanded-height="expandedHeight"
         >
             <template #header>
+                <template v-if="view === 'ride'">
+                    <IconButton icon="arrowBack" label="Back to Travel" class="-ml-2" @click="showTravel" />
+                    <h2 class="type-title-md ml-1.5 flex min-w-0 items-center gap-2 font-bold">
+                        <Icon name="directionsCar" :size="18" class="text-primary" />
+                        <span class="truncate">Group Ride Planner</span>
+                    </h2>
+                </template>
                 <template
-                    v-if="
+                    v-else-if="
                         view === 'people' || view === 'travel' || view === 'places' || (view === 'person' && !selected)
                     "
                 >
@@ -726,7 +738,7 @@ watch(replaying, (isReplaying) => {
                 "
             >
                 <LocationHistory v-if="view === 'history'" />
-                <RidePlanner v-else-if="view === 'ride'" :calendar-link="eventRide" />
+                <RidePlanner v-else-if="view === 'ride'" :calendar-link="eventRide" :sidebar="wide" />
                 <TravelLeaderboard
                     v-else-if="view === 'travel'"
                     :self-id="selfId"
