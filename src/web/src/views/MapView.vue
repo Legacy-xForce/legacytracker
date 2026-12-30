@@ -462,6 +462,7 @@ watch(replaying, (isReplaying) => {
                 :place="rides.place"
                 :dimmed="rides.loading"
                 :people="rides.mapPeople"
+                :visible-routes="rides.visibleRoutes"
             />
             <EventsLayer
                 v-if="events.available && events.enabled && !replaying"

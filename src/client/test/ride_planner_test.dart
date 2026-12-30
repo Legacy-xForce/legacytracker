@@ -291,6 +291,26 @@ void main() {
     expect(map().plan, same(route));
   });
 
+  testWidgets('hiding a route only changes what the map shows', (tester) async {
+    await pumpPlanner(tester);
+    await choosePlaceAndAddBob(tester);
+    RideRouteMap map() =>
+        tester.widget<RideRouteMap>(find.byType(RideRouteMap));
+    final plan = map().plan;
+    expect(map().visibleDriverIds, isNull);
+    await tapKey(tester, 'toggle-route-me');
+    expect(map().visibleDriverIds, isEmpty);
+    expect(map().people, isEmpty);
+    await tapKey(tester, 'solo-route-me');
+    expect(map().visibleDriverIds, {'me'});
+    await tester.ensureVisible(find.text('Show all'));
+    await tester.tap(find.text('Show all'));
+    await tester.pumpAndSettle();
+    expect(map().visibleDriverIds, isNull);
+    expect(map().plan, same(plan));
+    expect(rides.requests, hasLength(1));
+  });
+
   group('setting up the trip', () {
     testWidgets('starts with you as the driver and a checklist', (
       tester,

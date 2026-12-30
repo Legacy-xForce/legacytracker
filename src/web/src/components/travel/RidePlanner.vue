@@ -578,6 +578,68 @@ function tokenColor(index: number): string {
                     </div>
 
                     <section
+                        v-if="rides.plan.cars.length"
+                        class="bg-surface-container-high mb-3 rounded-lg px-3 py-2"
+                        aria-label="Routes on map"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <h4 class="type-title-sm font-bold">Routes on map</h4>
+                            <button
+                                type="button"
+                                class="type-label-md text-primary min-h-9 rounded-full px-3 disabled:opacity-50"
+                                :disabled="!rides.visibleRoutes"
+                                data-show-all-routes
+                                @click="rides.showAllRoutes()"
+                            >
+                                Show all
+                            </button>
+                        </div>
+                        <ul>
+                            <li
+                                v-for="(car, index) in rides.plan.cars"
+                                :key="car.driverId"
+                                class="flex min-h-10 items-center gap-2"
+                            >
+                                <span
+                                    class="size-3 shrink-0 rounded-full"
+                                    :style="{ background: tokenColor(index) }"
+                                    aria-hidden="true"
+                                />
+                                <span class="type-body-md min-w-0 flex-1 truncate">{{
+                                    rides.nameOf(car.driverId)
+                                }}</span>
+                                <IconButton
+                                    :icon="
+                                        !rides.visibleRoutes || rides.visibleRoutes.has(car.driverId)
+                                            ? 'visibility'
+                                            : 'visibilityOff'
+                                    "
+                                    :label="`Show ${rides.nameOf(car.driverId)}’s route on map`"
+                                    :aria-pressed="!rides.visibleRoutes || rides.visibleRoutes.has(car.driverId)"
+                                    :data-toggle-route="car.driverId"
+                                    :icon-size="18"
+                                    @click="rides.toggleRoute(car.driverId)"
+                                />
+                                <button
+                                    type="button"
+                                    class="type-label-md min-h-10 rounded-full px-3"
+                                    :class="
+                                        rides.soloRoute === car.driverId
+                                            ? 'primary-action'
+                                            : 'text-primary hover:bg-on-surface/5'
+                                    "
+                                    :aria-label="`Show only ${rides.nameOf(car.driverId)}’s route`"
+                                    :aria-pressed="rides.soloRoute === car.driverId"
+                                    :data-solo-route="car.driverId"
+                                    @click="rides.showOnlyRoute(car.driverId)"
+                                >
+                                    Only
+                                </button>
+                            </li>
+                        </ul>
+                    </section>
+
+                    <section
                         v-if="rides.changes"
                         class="bg-surface-container mb-3 space-y-2 rounded-xl p-3"
                         aria-label="Changes from Calendar"

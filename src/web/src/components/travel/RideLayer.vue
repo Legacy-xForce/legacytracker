@@ -17,6 +17,7 @@ const props = defineProps<{
     /** A newer plan is on its way: the old one stays, faded. */
     dimmed: boolean;
     people?: RideMapPerson[];
+    visibleRoutes?: ReadonlySet<string> | null;
 }>();
 
 const map = useMap();
@@ -32,6 +33,7 @@ const Z_INDEX = 3;
 const AT_PLACE_M = 40;
 /** The road is thinned to about this many points per car before the camera is fitted to it. */
 const FIT_POINTS_PER_CAR = 120;
+const STRIPE_WIDTH = 4;
 const FADED = 0.4;
 /** Clear space around the route: the map's own controls sit along the right edge. */
 const FIT_MARGIN = 72;
@@ -40,9 +42,16 @@ let markers: Marker[] = [];
 const personMarkers = new Map<string, Marker>();
 const avatars = shallowRef<Array<RideMapPerson & { element: HTMLElement }>>([]);
 
+function visiblePeople() {
+    const visible = props.visibleRoutes;
+    if (!visible) return props.people ?? [];
+    const cars = props.plan?.cars ?? [];
+    return (props.people ?? []).filter(({ carIndex }) => cars[carIndex] && visible.has(cars[carIndex].driverId));
+}
+
 function syncPeople() {
     const target = map.value;
-    const people = target ? (props.people ?? []) : [];
+    const people = target ? visiblePeople() : [];
     const groups = new Map<string, RideMapPerson[]>();
     for (const person of people) {
         const key = `${person.position.lat.toFixed(5)},${person.position.lng.toFixed(5)}`;
@@ -140,15 +149,17 @@ function fit(plan: RidePlan | null, place: Checkpoint | null) {
     const points: LatLng[] = [];
     if (place) points.push({ lat: place.latitude, lng: place.longitude });
     for (const car of plan?.cars ?? []) {
+        if (props.visibleRoutes && !props.visibleRoutes.has(car.driverId)) continue;
         for (const stop of car.stops) points.push(stop.position);
         points.push(...thinned(car.line));
     }
     if (points.length === 0) return;
     const { top, right, bottom, left } = insets.value;
-    const key = `${top},${right},${bottom},${left}#${place?.id ?? ''}#${plan ? planGeometryKey(plan) : ''}`;
+    const visibleKey = props.visibleRoutes ? JSON.stringify([...props.visibleRoutes]) : 'all';
+    const key = `${top},${right},${bottom},${left}#${place?.id ?? ''}#${plan ? planGeometryKey(plan) : ''}#${visibleKey}`;
     if (key === fittedKey) return;
     fittedKey = key;
-    if (plan) points.push(...(props.people ?? []).map(({ position }) => position));
+    if (plan) points.push(...visiblePeople().map(({ position }) => position));
     if (points.length === 1) {
         const zoom = Math.max(target.getZoom(), 13);
         const center = centerShowing(target, points[0], zoom, insets.value);
@@ -193,18 +204,24 @@ function paint() {
 
     if (plan) {
         const colors = plan.cars.map((_, index) => themeColor(carColorToken(index), accent));
-        const features = plan.cars.map((car, index) => ({
-            type: 'Feature' as const,
-            properties: { color: colors[index] },
-            geometry: {
-                type: 'LineString' as const,
-                // A car with no road (it never left) is drawn along its stops.
-                coordinates: (car.line.length > 1 ? car.line : car.stops.map((stop) => stop.position)).map((point) => [
-                    point.lng,
-                    point.lat
-                ])
-            }
-        }));
+        const visibleCars = plan.cars
+            .map((car, index) => ({ car, color: colors[index] }))
+            .filter(({ car }) => !props.visibleRoutes || props.visibleRoutes.has(car.driverId));
+        const features = visibleCars.flatMap(({ car, color }, stripe) => {
+            const points = car.line.length > 1 ? car.line : car.stops.map((stop) => stop.position);
+            if (points.length < 2) return [];
+            return [
+                {
+                    type: 'Feature' as const,
+                    // Distinct rightward offsets also separate cars following a road in opposite directions.
+                    properties: { color, offset: stripe * STRIPE_WIDTH },
+                    geometry: {
+                        type: 'LineString' as const,
+                        coordinates: points.map(({ lat, lng }) => [lng, lat])
+                    }
+                }
+            ];
+        });
         target.addSource(SOURCE, { type: 'geojson', data: { type: 'FeatureCollection', features } });
         const opacity = props.dimmed ? FADED : 1;
         // A dark edge keeps the road readable on any tiles; emissive 1 so night presets do not dim it.
@@ -216,7 +233,8 @@ function paint() {
             paint: {
                 'line-color': palette.black,
                 'line-opacity': 0.35 * opacity,
-                'line-width': 8,
+                'line-width': STRIPE_WIDTH + 4,
+                'line-offset': ['get', 'offset'],
                 'line-emissive-strength': 1
             }
         });
@@ -228,16 +246,17 @@ function paint() {
             paint: {
                 'line-color': ['get', 'color'],
                 'line-opacity': opacity,
-                'line-width': 5,
+                'line-width': STRIPE_WIDTH,
+                'line-offset': ['get', 'offset'],
                 'line-emissive-strength': 1
             }
         });
-        plan.cars.forEach((car, index) => {
+        visibleCars.forEach(({ car, color }) => {
             for (const stop of car.stops) {
                 if (place && metersBetween(stop.position, { lat: place.latitude, lng: place.longitude }) < AT_PLACE_M) {
                     continue;
                 }
-                const el = dot(stop.type === 'destination' ? arrival : colors[index], 20, stop.label);
+                const el = dot(stop.type === 'destination' ? arrival : color, 20, stop.label);
                 markers.push(
                     new Marker({ element: el, anchor: 'center' })
                         .setLngLat([stop.position.lng, stop.position.lat])
@@ -281,9 +300,9 @@ watch(
     },
     { immediate: true }
 );
-watch(() => [props.plan, props.place], draw);
+watch(() => [props.plan, props.place, props.visibleRoutes], draw);
 watch(() => props.dimmed, fade);
-watch(() => props.people, syncPeople);
+watch(() => [props.people, props.plan, props.visibleRoutes], syncPeople);
 watch(insets, () => fit(props.plan, props.place), { flush: 'post' });
 // Paint cannot read CSS variables, so a new theme redraws the roads with its own colours.
 watch(() => appearance.theme, draw, { flush: 'post' });

@@ -70,6 +70,7 @@ import trash from '@material-symbols/svg-400/rounded/delete.svg?raw';
 import timer from '@material-symbols/svg-400/rounded/timer.svg?raw';
 import touchApp from '@material-symbols/svg-400/rounded/touch_app.svg?raw';
 import trendingUp from '@material-symbols/svg-400/rounded/trending_up.svg?raw';
+import visibility from '@material-symbols/svg-400/rounded/visibility.svg?raw';
 import visibilityOff from '@material-symbols/svg-400/rounded/visibility_off.svg?raw';
 import wbTwilight from '@material-symbols/svg-400/rounded/wb_twilight.svg?raw';
 import zoomIn from '@material-symbols/svg-400/rounded/zoom_in.svg?raw';
@@ -173,6 +174,7 @@ const raw = {
     trash,
     touchApp,
     trendingUp,
+    visibility,
     visibilityOff,
     wbTwilight,
     zoomIn

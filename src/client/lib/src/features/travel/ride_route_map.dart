@@ -18,6 +18,7 @@ import '../tracking/widgets/tracking_map_layer.dart';
 
 /// Where the camera starts before a place or a plan is known: Italy.
 const _fallbackCenter = LatLng(42.5, 12.5);
+const _stripeWidth = 4.0;
 
 /// At most this many points of a long road line go into the camera fit; the
 /// result is the same box and the native call stays cheap.
@@ -44,11 +45,19 @@ List<MapPolyline> rideLines(
   RidePlan? plan,
   List<Color> colors, {
   double opacity = 1,
+  Set<String>? visibleDriverIds,
 }) {
   if (plan == null || colors.isEmpty) return const [];
   final lines = <MapPolyline>[];
+  var offset = 0.0;
   for (var i = 0; i < plan.cars.length; i++) {
     final car = plan.cars[i];
+    if (visibleDriverIds != null && !visibleDriverIds.contains(car.driverId)) {
+      continue;
+    }
+    final stripeOffset = offset;
+    // Distinct rightward offsets also separate opposite directions.
+    offset += _stripeWidth;
     final points = car.line.length >= 2
         ? car.line
         : [for (final stop in car.stops) stop.position];
@@ -59,7 +68,8 @@ List<MapPolyline> rideLines(
         points: points,
         color: AppPalette.black,
         opacity: 0.35 * opacity,
-        width: 9,
+        width: _stripeWidth + 4,
+        offset: stripeOffset,
         layer: MapPolylineLayer.casing,
       ),
     );
@@ -69,7 +79,8 @@ List<MapPolyline> rideLines(
         points: points,
         color: colors[i % colors.length],
         opacity: opacity,
-        width: 5,
+        width: _stripeWidth,
+        offset: stripeOffset,
         layer: MapPolylineLayer.route,
       ),
     );
@@ -92,10 +103,17 @@ List<RideStopDot> rideStops(RidePlan? plan) => [
 
 /// The points the camera has to show: the place, every stop and a thinned
 /// version of each road.
-List<LatLng> rideFitPoints(RidePlan? plan, Checkpoint? place) {
+List<LatLng> rideFitPoints(
+  RidePlan? plan,
+  Checkpoint? place, {
+  Set<String>? visibleDriverIds,
+}) {
   final points = <LatLng>[?place?.center];
   if (plan == null) return points;
   for (final car in plan.cars) {
+    if (visibleDriverIds != null && !visibleDriverIds.contains(car.driverId)) {
+      continue;
+    }
     points.addAll([for (final stop in car.stops) stop.position]);
     final step = (car.line.length / _maxFitPointsPerCar).ceil();
     for (var i = 0; i < car.line.length; i += step < 1 ? 1 : step) {
@@ -138,11 +156,13 @@ class RideRouteMap extends StatefulWidget {
     this.fitRequest = 0,
     this.home,
     this.people = const [],
+    this.visibleDriverIds,
   });
 
   final RidePlan? plan;
   final Checkpoint? place;
   final List<RideMapPerson> people;
+  final Set<String>? visibleDriverIds;
 
   /// One colour per car, matching the route cards.
   final List<Color> colors;
@@ -181,6 +201,13 @@ class _RideRouteMapState extends State<RideRouteMap> {
   int _iconEpoch = 0;
   int? _fittedKey;
 
+  int get _geometryKey => Object.hash(
+    rideGeometryKey(widget.plan, widget.place),
+    widget.visibleDriverIds == null
+        ? null
+        : Object.hashAllUnordered(widget.visibleDriverIds!),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -192,8 +219,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
   void didUpdateWidget(covariant RideRouteMap old) {
     super.didUpdateWidget(old);
     _syncScene();
-    if (rideGeometryKey(widget.plan, widget.place) != _fittedKey ||
-        widget.fitRequest != old.fitRequest) {
+    if (_geometryKey != _fittedKey || widget.fitRequest != old.fitRequest) {
       unawaited(_fit());
     }
   }
@@ -239,6 +265,7 @@ class _RideRouteMapState extends State<RideRouteMap> {
     final place = widget.place;
     final colors = widget.colors;
     final fade = widget.dimmed ? 0.45 : 1.0;
+    final visible = widget.visibleDriverIds;
     final markers = <MapMarker>[];
     // The place gets its own pin, so it stands out before there is a plan.
     if (place != null) {
@@ -258,8 +285,11 @@ class _RideRouteMapState extends State<RideRouteMap> {
         );
       }
     }
-    if (colors.isNotEmpty) {
+    if (plan != null && colors.isNotEmpty) {
       for (final dot in rideStops(plan)) {
+        if (visible != null && !visible.contains(plan.cars[dot.car].driverId)) {
+          continue;
+        }
         final color = dot.type == RideStopType.destination
             ? AppPalette.arrival
             : colors[dot.car % colors.length];
@@ -310,7 +340,12 @@ class _RideRouteMapState extends State<RideRouteMap> {
       }
     }
     _scene
-      ..polylines = rideLines(plan, colors, opacity: fade)
+      ..polylines = rideLines(
+        plan,
+        colors,
+        opacity: fade,
+        visibleDriverIds: visible,
+      )
       ..checkpoints = [
         if (place != null)
           MapCheckpointOverlay(
@@ -327,8 +362,13 @@ class _RideRouteMapState extends State<RideRouteMap> {
   Future<void> _fit() async {
     final map = _map;
     if (map == null || !_styleReady) return;
-    final key = rideGeometryKey(widget.plan, widget.place);
-    final points = rideFitPoints(widget.plan, widget.place);
+    final key = _geometryKey;
+    final fitRequest = widget.fitRequest;
+    final points = rideFitPoints(
+      widget.plan,
+      widget.place,
+      visibleDriverIds: widget.visibleDriverIds,
+    );
     if (points.isEmpty) return;
     _fittedKey = key;
     if (widget.plan != null) {
@@ -367,7 +407,12 @@ class _RideRouteMapState extends State<RideRouteMap> {
       null,
       null,
     );
-    if (!mounted) return;
+    if (!mounted ||
+        _map != map ||
+        _geometryKey != key ||
+        widget.fitRequest != fitRequest) {
+      return;
+    }
     map.easeTo(camera, MapAnimationOptions(duration: 450));
   }
 
@@ -388,7 +433,11 @@ class _RideRouteMapState extends State<RideRouteMap> {
       );
     }
     final settings = context.watch<MapSettings?>();
-    final center = rideFitPoints(widget.plan, widget.place).firstOrNull;
+    final center = rideFitPoints(
+      widget.plan,
+      widget.place,
+      visibleDriverIds: widget.visibleDriverIds,
+    ).firstOrNull;
     return MapboxTokenGate(
       service: widget.tokenService,
       devToken: widget.devToken,

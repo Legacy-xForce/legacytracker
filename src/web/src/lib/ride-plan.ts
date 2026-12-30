@@ -119,7 +119,7 @@ export function carIndexOf(plan: RidePlan | null, id: string): number {
  * The theme tokens the cars are drawn in, in order (a plan has at most a handful). Tokens rather
  * than colours, so every theme reads; the map reads them with `themeColor`, the panel as CSS.
  */
-export const CAR_COLOR_TOKENS = ['primary', 'paused', 'online', 'arrival'] as const;
+export const CAR_COLOR_TOKENS = ['primary', 'paused', 'online', 'arrival', 'beam', 'ride-pink'] as const;
 
 export function carColorToken(index: number): (typeof CAR_COLOR_TOKENS)[number] {
     return CAR_COLOR_TOKENS[index % CAR_COLOR_TOKENS.length];

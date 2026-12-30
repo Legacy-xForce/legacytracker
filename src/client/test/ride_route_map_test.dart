@@ -82,6 +82,22 @@ void main() {
       expect(lines[1].points, hasLength(2));
     });
 
+    test(
+      'offsets shared roads, then centers a solo route without changing its color',
+      () {
+        const road = [LatLng(43, 11), LatLng(43.2, 11.2)];
+        final plan = _plan([_car('a', line: road), _car('b', line: road)]);
+        final lines = rideLines(plan, _colors);
+        expect(lines.map((line) => line.offset), [0, 0, 4, 4]);
+
+        final solo = rideLines(plan, _colors, visibleDriverIds: {'b'});
+        expect(solo.map((line) => line.id), ['casing-b', 'route-b']);
+        expect(solo.last.color, Colors.green);
+        expect(solo.last.offset, 0);
+        expect(rideLines(plan, _colors, visibleDriverIds: {}), isEmpty);
+      },
+    );
+
     test('falls back to the stops when there is no road line', () {
       final lines = rideLines(_plan([_car('a')]), _colors);
       expect(lines.last.points, [

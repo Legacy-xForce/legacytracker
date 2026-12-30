@@ -101,6 +101,35 @@ export const useRidesStore = defineStore('rides', () => {
 
     /** The newest plan the server gave; kept on screen (dimmed) while the next is on its way. */
     const plan = shallowRef<RidePlan | null>(null);
+    const hiddenRoutes = ref(new Set<string>());
+    const soloRoute = ref<string | null>(null);
+    const visibleRoutes = computed<ReadonlySet<string> | null>(() => {
+        const cars = plan.value?.cars ?? [];
+        if (soloRoute.value && cars.some(({ driverId }) => driverId === soloRoute.value)) {
+            return new Set([soloRoute.value]);
+        }
+        const visible = cars.filter(({ driverId }) => !hiddenRoutes.value.has(driverId));
+        return visible.length === cars.length ? null : new Set(visible.map(({ driverId }) => driverId));
+    });
+
+    function toggleRoute(driverId: string) {
+        const visible = visibleRoutes.value;
+        const cars = plan.value?.cars ?? [];
+        const hidden = new Set(cars.filter((car) => visible && !visible.has(car.driverId)).map((car) => car.driverId));
+        if (!hidden.delete(driverId)) hidden.add(driverId);
+        soloRoute.value = null;
+        hiddenRoutes.value = hidden;
+    }
+
+    function showOnlyRoute(driverId: string) {
+        soloRoute.value = soloRoute.value === driverId ? null : driverId;
+    }
+
+    function showAllRoutes() {
+        soloRoute.value = null;
+        hiddenRoutes.value.clear();
+    }
+
     /** Why there is no plan: a refusal or a failure of the call itself. */
     const error = shallowRef<unknown>(null);
     const loading = ref(false);
@@ -438,6 +467,7 @@ export const useRidesStore = defineStore('rides', () => {
 
     /** Forgets everything: the panel was closed. */
     function reset() {
+        showAllRoutes();
         clearTimeout(timer);
         sequence++;
         members.value = [];
@@ -666,6 +696,11 @@ export const useRidesStore = defineStore('rides', () => {
         place,
         departAt,
         plan,
+        visibleRoutes,
+        soloRoute,
+        toggleRoute,
+        showOnlyRoute,
+        showAllRoutes,
         error,
         loading,
         selfId,

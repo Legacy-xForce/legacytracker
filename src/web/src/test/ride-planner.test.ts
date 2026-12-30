@@ -268,6 +268,30 @@ describe('ride planner panel', () => {
         expect(rows[3].find('[data-stop-avatar]').exists()).toBe(false);
     });
 
+    it('hides and solos routes independently of trip optimization', async () => {
+        optimizeAnswer = async () => {
+            const result = planBody();
+            result.routes.push({ ...result.routes[0], driver_id: 'b' });
+            return jsonResponse(result);
+        };
+        await mountPlanner(peer('b', 'Bea'));
+        await choosePlace();
+        await addPeople('b');
+        await settle();
+        const rides = useRidesStore();
+        const original = rides.plan;
+        await wrapper.get('[data-toggle-route="b"]').trigger('click');
+        expect(rides.visibleRoutes).toEqual(new Set([ME]));
+        await wrapper.get('[data-solo-route="b"]').trigger('click');
+        expect(rides.visibleRoutes).toEqual(new Set(['b']));
+        await wrapper.get('[data-solo-route="b"]').trigger('click');
+        expect(rides.visibleRoutes).toEqual(new Set([ME]));
+        await wrapper.get('[data-show-all-routes]').trigger('click');
+        expect(rides.visibleRoutes).toBeNull();
+        expect(rides.plan).toBe(original);
+        expect(optimizeBodies).toHaveLength(1);
+    });
+
     it('changes seats, role and mode, each asking again', async () => {
         await mountPlanner(peer('b', 'Bea'));
         await choosePlace();

@@ -99,6 +99,7 @@ interface Harness {
     dimmed: boolean;
     show: boolean;
     people?: RideMapPerson[];
+    visibleRoutes?: ReadonlySet<string> | null;
 }
 
 /** The layer inside a real PeersMap, driven by reactive props so a test can replan and fade it. */
@@ -118,7 +119,13 @@ function mountLayer(initial: Partial<Harness> & Pick<Harness, 'plan' | 'place'>)
             default: () => [
                 h(grabber),
                 state.show
-                    ? h(RideLayer, { plan: state.plan, place: state.place, dimmed: state.dimmed, people: state.people })
+                    ? h(RideLayer, {
+                          plan: state.plan,
+                          place: state.place,
+                          dimmed: state.dimmed,
+                          people: state.people,
+                          visibleRoutes: state.visibleRoutes
+                      })
                     : null
             ]
         }
@@ -140,6 +147,43 @@ describe('ride layer', () => {
         expect(features[0].properties.color).toBeTruthy();
         expect(map().getLayer('lt-ride-casing')).toBeDefined();
         expect(map().getLayer('lt-ride-road').paint['line-color']).toEqual(['get', 'color']);
+        wrapper.unmount();
+    });
+
+    it('separates overlapping lines and hides routes, stops and avatars without changing the car colour', async () => {
+        const people = ['Ari', 'Bea'].map((name, carIndex) => ({
+            id: `p${carIndex}`,
+            name,
+            position: { lat: 43.75, lng: 10.45 },
+            carIndex,
+            planned: false
+        }));
+        const { wrapper, state, map } = mountLayer({ plan: planOf({ drivers: 2 }), place: CABIN, people });
+        await wrapper.vm.$nextTick();
+        const features = () => map().getSource('lt-ride-routes').data.features;
+        expect(features()[0].geometry).toEqual(features()[1].geometry);
+        expect(features()[0].properties.offset).toBe(0);
+        const second = features()[1].properties;
+        expect(second.offset).toBeGreaterThan(0);
+        const road = map().getLayer('lt-ride-road');
+        expect(road.paint['line-offset']).toEqual(['get', 'offset']);
+
+        state.visibleRoutes = new Set(['d1']);
+        await wrapper.vm.$nextTick();
+        expect(features().map(({ properties }: { properties: unknown }) => properties)).toEqual([
+            { ...second, offset: 0 }
+        ]);
+        expect(dots()).toHaveLength(2);
+        expect(
+            [...document.querySelectorAll('.ride-person')].map((marker) => marker.getAttribute('aria-label'))
+        ).toEqual(['Bea']);
+
+        state.visibleRoutes = new Set();
+        await wrapper.vm.$nextTick();
+        expect(features()).toHaveLength(0);
+        expect(dots()).toHaveLength(0);
+        expect(document.querySelector('.ride-person')).toBeNull();
+        expect(document.querySelector('.ride-place')).not.toBeNull();
         wrapper.unmount();
     });
 

@@ -36,6 +36,7 @@ typedef _LineSpec = ({
   double opacity,
   double emissive,
   double width,
+  double offset,
   int pointCount,
 });
 
@@ -117,6 +118,7 @@ class MapPolyline {
     required this.color,
     required this.width,
     this.opacity = 1,
+    this.offset = 0,
     this.emissiveStrength = 1,
     this.layer = MapPolylineLayer.route,
   });
@@ -125,6 +127,9 @@ class MapPolyline {
   final List<LatLng> points;
   final Color color;
   final double width;
+
+  /// Pixel shift to the right of the direction of travel.
+  final double offset;
 
   /// Line opacity, separate from the colour: the web map draws its dark route
   /// edge as opaque black at 0.35, and a casing that ever ends up on top then
@@ -961,6 +966,7 @@ class _MapboxMapWidgetState extends State<MapboxMapWidget> {
         opacity: line.opacity,
         emissive: line.emissiveStrength,
         width: line.width,
+        offset: line.offset,
         pointCount: wantedCounts[key] ?? 0,
       );
       final annotation = _lineAnnotations[key];
@@ -979,6 +985,7 @@ class _MapboxMapWidgetState extends State<MapboxMapWidget> {
           annotation.lineOpacity = line.opacity;
           annotation.lineEmissiveStrength = line.emissiveStrength;
           annotation.lineWidth = line.width;
+          annotation.lineOffset = line.offset;
           await manager.update(annotation);
           _lineSpecs[key] = spec;
         } catch (error) {
@@ -1001,6 +1008,7 @@ class _MapboxMapWidgetState extends State<MapboxMapWidget> {
       lineOpacity: line.opacity,
       lineEmissiveStrength: line.emissiveStrength,
       lineWidth: line.width,
+      lineOffset: line.offset,
       lineJoin: LineJoin.ROUND,
     );
   }

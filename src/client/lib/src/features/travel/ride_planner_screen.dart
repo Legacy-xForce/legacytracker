@@ -485,7 +485,38 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     return parts.isEmpty ? null : parts.join(' · ');
   }
 
-  List<RideMapPerson> _mapPeople(List<Color> colors, Color unassignedColor) {
+  final _hiddenRoutes = <String>{};
+  String? _soloRoute;
+
+  Set<String>? _visibleRoutes(RidePlan? plan) {
+    if (plan == null) return null;
+    final drivers = plan.cars.map((car) => car.driverId).toSet();
+    final solo = _soloRoute;
+    if (solo != null && drivers.contains(solo)) return {solo};
+    final shown = drivers.difference(_hiddenRoutes);
+    return shown.length == drivers.length ? null : shown;
+  }
+
+  void _toggleRoute(RidePlan plan, String id) {
+    final visible = _visibleRoutes(plan);
+    setState(() {
+      _soloRoute = null;
+      _hiddenRoutes
+        ..clear()
+        ..addAll([
+          for (final car in plan.cars)
+            if (visible != null && !visible.contains(car.driverId))
+              car.driverId,
+        ]);
+      if (!_hiddenRoutes.remove(id)) _hiddenRoutes.add(id);
+    });
+  }
+
+  List<RideMapPerson> _mapPeople(
+    List<Color> colors,
+    Color unassignedColor,
+    Set<String>? visible,
+  ) {
     final tracking = widget.tracking;
     final roster = {
       if (tracking != null) tracking.selfProfile.id: tracking.selfProfile,
@@ -500,6 +531,10 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
       final live = fix == null ? null : LatLng(fix.latitude, fix.longitude);
       final home = _c.homeOf(member.id);
       final car = _c.carIndexOf(member.id);
+      if (visible != null &&
+          (car == null || !visible.contains(cars?[car].driverId))) {
+        continue;
+      }
       final start = car == null
           ? null
           : cars?[car].stops
@@ -549,6 +584,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             );
             final minSize = (190 / height).clamp(0.1, _sheetRest - 0.05);
             final colors = rideCarColors(scheme);
+            final visible = _visibleRoutes(_c.plan);
             return Stack(
               children: [
                 Positioned.fill(
@@ -556,7 +592,8 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                     plan: _c.plan,
                     place: _c.place,
                     colors: colors,
-                    people: _mapPeople(colors, scheme.outline),
+                    people: _mapPeople(colors, scheme.outline, visible),
+                    visibleDriverIds: visible,
                     dimmed: _c.loading,
                     tokenService: widget.tokenService,
                     devToken: widget.devToken,
@@ -993,6 +1030,23 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 ),
               const SizedBox(height: 12),
             ],
+            if (plan.cars.isNotEmpty) ...[
+              _RouteVisibility(
+                cars: plan.cars,
+                colors: colors,
+                visible: _visibleRoutes(plan),
+                solo: _soloRoute,
+                nameOf: _c.nameOf,
+                onToggle: (id) => _toggleRoute(plan, id),
+                onSolo: (id) =>
+                    setState(() => _soloRoute = _soloRoute == id ? null : id),
+                onShowAll: () => setState(() {
+                  _soloRoute = null;
+                  _hiddenRoutes.clear();
+                }),
+              ),
+              const SizedBox(height: 12),
+            ],
             for (var i = 0; i < plan.cars.length; i++) ...[
               _CarCard(
                 car: plan.cars[i],
@@ -1154,13 +1208,14 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
 }
 
 /// One colour per car: the route on the map, the card and the people in it.
-/// Fixed hues rather than the theme's, which are often too close to tell two
-/// cars apart; the same four the web planner uses, red last.
+/// The same palette as the web planner, with one colour per supported car.
 List<Color> rideCarColors(ColorScheme scheme) => [
   scheme.primary,
   AppPalette.paused,
   AppPalette.online,
   AppPalette.arrival,
+  AppPalette.beam,
+  AppPalette.ridePink,
 ];
 
 String _capitalized(String text) =>
@@ -2644,6 +2699,101 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RouteVisibility extends StatelessWidget {
+  const _RouteVisibility({
+    required this.cars,
+    required this.colors,
+    required this.visible,
+    required this.solo,
+    required this.nameOf,
+    required this.onToggle,
+    required this.onSolo,
+    required this.onShowAll,
+  });
+
+  final List<RideCar> cars;
+  final List<Color> colors;
+  final Set<String>? visible;
+  final String? solo;
+  final String Function(String) nameOf;
+  final ValueChanged<String> onToggle;
+  final ValueChanged<String> onSolo;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHigh,
+      borderRadius: AppShape.lg,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Routes on map',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                TextButton(
+                  onPressed: visible == null ? null : onShowAll,
+                  child: const Text('Show all'),
+                ),
+              ],
+            ),
+            for (var i = 0; i < cars.length; i++)
+              Row(
+                children: [
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      color: colors[i % colors.length],
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      nameOf(cars[i].driverId),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('toggle-route-${cars[i].driverId}'),
+                    tooltip:
+                        'Show route for ${nameOf(cars[i].driverId)} on map',
+                    isSelected:
+                        visible == null || visible!.contains(cars[i].driverId),
+                    icon: const Icon(Icons.visibility_off_outlined, size: 20),
+                    selectedIcon: const Icon(
+                      Icons.visibility_outlined,
+                      size: 20,
+                    ),
+                    onPressed: () => onToggle(cars[i].driverId),
+                  ),
+                  FilterChip(
+                    key: Key('solo-route-${cars[i].driverId}'),
+                    tooltip:
+                        'Show only the route for ${nameOf(cars[i].driverId)}',
+                    label: const Text('Only'),
+                    showCheckmark: false,
+                    selected: solo == cars[i].driverId,
+                    onSelected: (_) => onSolo(cars[i].driverId),
+                  ),
+                ],
+              ),
+          ],
         ),
       ),
     );
