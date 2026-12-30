@@ -233,16 +233,13 @@ class _TravelTabState extends State<TravelTab> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                FilledButton.tonalIcon(
+                FilledButton.icon(
                   onPressed: _openRidePlanner,
                   // Compact pill so it sits beside the page title.
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     shape: const StadiumBorder(),
-                    textStyle: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
                   ),
                   icon: const Icon(
                     Icons.directions_car_filled_rounded,

@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/theme.dart';
 import '../../../core/battery_icon.dart';
 import '../../../core/formatters.dart';
 import '../../../core/navigation.dart';
@@ -1297,7 +1298,7 @@ class _UserDetailPaneState extends State<_UserDetailPane>
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,
-            child: FilledButton.tonalIcon(
+            child: FilledButton.icon(
               onPressed: () => _navigate(loc),
               // The theme's buttons are full-width rounded rectangles; this one is a compact pill.
               style: FilledButton.styleFrom(
@@ -1453,6 +1454,7 @@ class _UserDetailPaneState extends State<_UserDetailPane>
           ),
           const SizedBox(height: 22),
           FilledButton.tonalIcon(
+            style: tonalActionStyle(Theme.of(context).colorScheme),
             onPressed: _openHistory,
             icon: const Icon(Icons.calendar_month_rounded),
             label: const Text('Location history'),

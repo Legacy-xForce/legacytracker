@@ -59,14 +59,14 @@ describe('EventDetails', () => {
         const calendar = links.find((link) => link.text().includes('Open in Legacy Calendar'))!;
         expect(calendar.attributes('href')).toBe(eventUrl(event()));
         expect(calendar.attributes('target')).toBe('_blank');
-        expect(calendar.classes()).toContain('bg-secondary-container');
+        expect(calendar.classes()).toContain('secondary-action');
         expect(calendar.classes()).toContain('rounded-lg');
 
         const there = wrapper.get('[data-ride-leg="outbound"]');
         const home = wrapper.get('[data-ride-leg="return"]');
         expect(there.text()).toContain('Ride there');
         expect(home.text()).toContain('Ride home');
-        expect(there.classes()).toContain('bg-secondary-container');
+        expect(there.classes()).toContain('secondary-action');
         await there.trigger('click');
         await home.trigger('click');
         expect(wrapper.emitted('ride')).toEqual([['outbound'], ['return']]);

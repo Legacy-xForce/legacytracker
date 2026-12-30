@@ -31,7 +31,7 @@ const MAP_VARIANT_ICONS: Record<MapVariant, IconName> = {
             class="flex min-h-11 items-center gap-2 rounded-full border px-3 py-2 transition-colors"
             :class="
                 appearance.mapVariant === option.id
-                    ? 'border-primary bg-primary-container text-on-primary-container'
+                    ? 'primary-action border-action-primary'
                     : 'border-outline-variant bg-surface-container text-on-surface hover:bg-on-surface/6'
             "
             @click="appearance.setMapVariant(option.id)"

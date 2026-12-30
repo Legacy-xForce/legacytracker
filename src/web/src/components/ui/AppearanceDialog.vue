@@ -61,7 +61,7 @@ useModal(dialog, open, close);
                         class="flex min-h-11 items-center gap-2 rounded-full border py-1 pr-3 pl-1.5 transition-colors"
                         :class="
                             appearance.theme === option.id
-                                ? 'border-primary bg-primary-container text-on-primary-container'
+                                ? 'primary-action border-action-primary'
                                 : 'border-outline-variant bg-surface-container text-on-surface hover:bg-on-surface/6'
                         "
                         @click="appearance.setTheme(option.id)"

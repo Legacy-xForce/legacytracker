@@ -98,7 +98,7 @@ function ariaLabel(cell: Cell): string {
                             cell.selected
                                 ? 'primary-action'
                                 : cell.trips
-                                  ? 'bg-primary-container text-on-primary-container hover:brightness-125'
+                                  ? 'secondary-action hover:brightness-110'
                                   : cell.future
                                     ? 'text-on-surface/25'
                                     : 'text-on-surface-variant',

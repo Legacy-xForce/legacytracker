@@ -50,7 +50,8 @@ useDismissable(root, open, () => root.value?.querySelector<HTMLElement>('button'
     <div ref="root" class="relative">
         <button
             type="button"
-            class="bg-surface-container-high shadow-level-1 flex size-12 items-center justify-center rounded-full"
+            class="shadow-level-1 flex size-12 items-center justify-center rounded-full"
+            :class="open ? 'primary-action' : 'bg-surface-container-high'"
             aria-label="Legacy apps"
             aria-haspopup="menu"
             :aria-expanded="open"
@@ -87,7 +88,11 @@ useDismissable(root, open, () => root.value?.querySelector<HTMLElement>('button'
                         v-for="app in appLinks"
                         :key="app.id"
                         class="relative flex flex-col items-center gap-2 rounded-xl p-2"
-                        :class="app.id === current ? 'bg-surface-container' : 'hover:bg-on-surface/6'"
+                        :class="
+                            app.id === current
+                                ? 'bg-action-secondary text-black'
+                                : 'text-on-surface hover:bg-on-surface/6'
+                        "
                     >
                         <a
                             role="menuitem"
@@ -118,7 +123,7 @@ useDismissable(root, open, () => root.value?.querySelector<HTMLElement>('button'
                                     />
                                 </template>
                             </span>
-                            <span class="type-body-sm text-on-surface text-center leading-tight">{{ app.name }}</span>
+                            <span class="type-body-sm text-center leading-tight">{{ app.name }}</span>
                         </a>
                         <a
                             :href="app.repo"

@@ -185,8 +185,56 @@ ThemeData buildThemeFor(AppThemeId id) {
   return buildAppTheme(scheme);
 }
 
+extension AppControlColors on ColorScheme {
+  /// Saturated fill for selected controls and primary buttons.
+  Color get primaryAction => _blackLabelFill(primary);
+
+  /// Lower-chroma fill for tonal buttons, with the same black foreground.
+  Color get secondaryAction => _blackLabelFill(
+    brightness == Brightness.light
+        ? secondaryContainer
+        : Color.lerp(secondary, surface, 0.18)!,
+  );
+}
+
+// Lighten a dark accent only as far as necessary for 4.5:1 against black.
+Color _blackLabelFill(Color color) {
+  const minimumLuminance = 0.175;
+  if (color.computeLuminance() >= minimumLuminance) return color;
+  var low = 0.0;
+  var high = 1.0;
+  for (var i = 0; i < 10; i++) {
+    final midpoint = (low + high) / 2;
+    if (Color.lerp(color, Colors.white, midpoint)!.computeLuminance() <
+        minimumLuminance) {
+      low = midpoint;
+    } else {
+      high = midpoint;
+    }
+  }
+  return Color.lerp(color, Colors.white, high)!;
+}
+
+/// Tonal and regular filled buttons share a Flutter theme. Apply this style to
+/// tonal actions so they keep their own lower-emphasis fill.
+ButtonStyle tonalActionStyle(ColorScheme scheme) => FilledButton.styleFrom(
+  backgroundColor: scheme.secondaryAction,
+  foregroundColor: Colors.black,
+);
+
 ThemeData buildAppTheme(ColorScheme scheme) {
   final dark = scheme.brightness == Brightness.dark;
+  final primaryAction = scheme.primaryAction;
+  const actionLabel = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
+  WidgetStateProperty<Color?> selectionColor(Color selected, Color rest) =>
+      WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return null;
+        return states.contains(WidgetState.selected) ? selected : rest;
+      });
+  WidgetStateColor pickerColor(Color selected, Color rest) =>
+      WidgetStateColor.resolveWith(
+        (states) => states.contains(WidgetState.selected) ? selected : rest,
+      );
   final rounded16 = RoundedRectangleBorder(borderRadius: AppShape.lg);
   // The OLED themes have a pure-black canvas and only very subtle steps
   // above it; their raised greys carry the layering, no outlines needed.
@@ -238,12 +286,12 @@ ThemeData buildAppTheme(ColorScheme scheme) {
       // The people drawer paints itself with surfaceContainerLow too, so the
       // bar and the sheet read as one surface in every theme.
       backgroundColor: scheme.surfaceContainerLow,
-      indicatorColor: scheme.secondaryContainer,
+      indicatorColor: primaryAction,
       surfaceTintColor: Colors.transparent,
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           color: states.contains(WidgetState.selected)
-              ? scheme.onSecondaryContainer
+              ? Colors.black
               : scheme.onSurfaceVariant,
         ),
       ),
@@ -251,10 +299,10 @@ ThemeData buildAppTheme(ColorScheme scheme) {
         (states) => TextStyle(
           fontSize: 12,
           fontWeight: states.contains(WidgetState.selected)
-              ? FontWeight.w600
+              ? FontWeight.w700
               : FontWeight.w500,
           color: states.contains(WidgetState.selected)
-              ? scheme.onSecondaryContainer
+              ? scheme.onSurface
               : scheme.onSurfaceVariant,
         ),
       ),
@@ -288,10 +336,71 @@ ThemeData buildAppTheme(ColorScheme scheme) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
+        backgroundColor: primaryAction,
+        foregroundColor: Colors.black,
         minimumSize: const Size.fromHeight(52),
-        shape: rounded16,
-        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        shape: const StadiumBorder(),
+        textStyle: actionLabel,
       ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: scheme.onSurface,
+        shape: const StadiumBorder(),
+        textStyle: actionLabel,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(textStyle: actionLabel),
+    ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(
+      backgroundColor: primaryAction,
+      foregroundColor: Colors.black,
+      extendedTextStyle: actionLabel,
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        backgroundColor: selectionColor(
+          primaryAction,
+          scheme.surfaceContainerHighest,
+        ),
+        foregroundColor: selectionColor(Colors.black, scheme.onSurfaceVariant),
+        textStyle: WidgetStateProperty.resolveWith(
+          (states) => actionLabel.copyWith(
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w700
+                : FontWeight.w500,
+          ),
+        ),
+        side: const WidgetStatePropertyAll(BorderSide.none),
+        shape: const WidgetStatePropertyAll(StadiumBorder()),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      selectedColor: primaryAction,
+      checkmarkColor: Colors.black,
+      labelStyle: WidgetStateTextStyle.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return TextStyle(color: scheme.onSurface.withValues(alpha: 0.38));
+        }
+        return states.contains(WidgetState.selected)
+            ? actionLabel.copyWith(color: Colors.black)
+            : TextStyle(color: scheme.onSurface);
+      }),
+    ),
+    timePickerTheme: TimePickerThemeData(
+      hourMinuteColor: pickerColor(
+        primaryAction,
+        scheme.surfaceContainerHighest,
+      ),
+      hourMinuteTextColor: pickerColor(Colors.black, scheme.onSurface),
+      dayPeriodColor: pickerColor(
+        primaryAction,
+        scheme.surfaceContainerHighest,
+      ),
+      dayPeriodTextColor: pickerColor(Colors.black, scheme.onSurfaceVariant),
+      dialHandColor: primaryAction,
+      dialTextColor: pickerColor(Colors.black, scheme.onSurface),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: scheme.surfaceContainerHigh,
@@ -330,18 +439,18 @@ ThemeData buildAppTheme(ColorScheme scheme) {
       backgroundColor: scheme.inverseSurface,
       contentTextStyle: TextStyle(color: scheme.onInverseSurface),
     ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: selectionColor(primaryAction, Colors.transparent),
+      checkColor: selectionColor(Colors.black, Colors.black),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: selectionColor(primaryAction, scheme.outline),
+    ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? scheme.onPrimary
-            : scheme.outline,
-      ),
-      trackColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected)
-            ? scheme.primary
-            : pureBlack
-            ? scheme.outline
-            : scheme.surfaceContainerHighest,
+      thumbColor: selectionColor(Colors.black, scheme.outline),
+      trackColor: selectionColor(
+        primaryAction,
+        pureBlack ? scheme.outline : scheme.surfaceContainerHighest,
       ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),

@@ -22,15 +22,13 @@ defineProps<{
     >
         <span
             class="type-title-md grid size-10 shrink-0 place-items-center rounded-full"
-            :class="
-                selected ? 'bg-primary-container text-primary' : 'bg-surface-container-highest text-on-surface-variant'
-            "
+            :class="selected ? 'bg-action-primary text-black' : 'bg-surface-container-highest text-on-surface-variant'"
         >
             <span v-if="emoji" aria-hidden="true">{{ emoji }}</span>
             <Icon v-else :name="icon" />
         </span>
         <span class="min-w-0 flex-1">
-            <span class="type-body-lg block" :class="{ 'text-primary': selected }">{{ label }}</span>
+            <span class="type-body-lg block" :class="{ 'font-bold': selected }">{{ label }}</span>
             <span v-if="subtitle" class="type-body-md text-on-surface-variant block">{{ subtitle }}</span>
         </span>
         <Icon v-if="selected" name="checkCircle" class="text-primary" />

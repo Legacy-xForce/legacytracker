@@ -64,7 +64,7 @@ class ThemePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final foreground = selected ? scheme.onPrimaryContainer : scheme.onSurface;
+    final foreground = selected ? AppPalette.black : scheme.onSurface;
 
     return Semantics(
       button: true,
@@ -73,12 +73,10 @@ class ThemePill extends StatelessWidget {
       child: Tooltip(
         message: theme.description,
         child: Material(
-          color: selected
-              ? scheme.primaryContainer
-              : scheme.surfaceContainerHigh,
+          color: selected ? scheme.primaryAction : scheme.surfaceContainerHigh,
           shape: StadiumBorder(
             side: BorderSide(
-              color: selected ? scheme.primary : scheme.outlineVariant,
+              color: selected ? scheme.primaryAction : scheme.outlineVariant,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -101,7 +99,7 @@ class ThemePill extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         fontWeight: selected
-                            ? FontWeight.w600
+                            ? FontWeight.w700
                             : FontWeight.w500,
                         color: foreground,
                       ),
@@ -111,7 +109,7 @@ class ThemePill extends StatelessWidget {
                       Icon(
                         Icons.check_rounded,
                         size: 17,
-                        color: scheme.primary,
+                        color: AppPalette.black,
                       ),
                     ],
                   ],
@@ -162,7 +160,10 @@ class _ThemeSwatch extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: preview.accent,
-                  border: Border.all(color: AppPalette.white.withValues(alpha: 0.7), width: 1.5),
+                  border: Border.all(
+                    color: AppPalette.white.withValues(alpha: 0.7),
+                    width: 1.5,
+                  ),
                 ),
               )
             : Column(

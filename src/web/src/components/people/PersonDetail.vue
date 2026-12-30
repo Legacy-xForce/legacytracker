@@ -218,7 +218,7 @@ async function changeSharing(enabled: boolean) {
                 />
             </div>
             <button
-                class="bg-secondary-container text-on-secondary-container type-label-lg mt-[22px] flex h-[52px] w-full items-center justify-center gap-2 rounded-lg font-semibold transition hover:brightness-110"
+                class="secondary-action type-label-lg mt-[22px] flex h-[52px] w-full items-center justify-center gap-2 rounded-lg font-semibold transition hover:brightness-110"
                 @click="emit('history')"
             >
                 <Icon name="calendarMonth" :size="20" />

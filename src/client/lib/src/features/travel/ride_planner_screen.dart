@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/theme.dart';
 import '../../core/palette.dart';
 import '../../core/tokens.dart';
 import '../../data/models/checkpoint.dart';
@@ -181,9 +182,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
               icon: checkpoint.id == homeId
                   ? Icons.home_rounded
                   : Icons.place_rounded,
-              color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              color: selected ? AppPalette.black : scheme.onSurfaceVariant,
               background: selected
-                  ? scheme.primaryContainer
+                  ? scheme.primaryAction
                   : scheme.surfaceContainerHighest,
               child: checkpoint.emoji.isEmpty || checkpoint.id == homeId
                   ? null
@@ -239,9 +240,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           selected: selected,
           leading: _IconDisc(
             icon: icon,
-            color: selected ? scheme.primary : scheme.onSurfaceVariant,
+            color: selected ? AppPalette.black : scheme.onSurfaceVariant,
             background: selected
-                ? scheme.primaryContainer
+                ? scheme.primaryAction
                 : scheme.surfaceContainerHighest,
           ),
           title: Text(title),
@@ -1149,7 +1150,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 ],
               ),
             ),
-            FilledButton.tonalIcon(
+            FilledButton.icon(
               key: const Key('add-person'),
               onPressed: _c.members.length >= kMaxRidePeople
                   ? null
@@ -1416,7 +1417,7 @@ class _Segmented extends StatelessWidget {
               heightFactor: 1,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: scheme.primary,
+                  color: scheme.primaryAction,
                   borderRadius: AppShape.full,
                   boxShadow: [
                     BoxShadow(
@@ -1452,7 +1453,7 @@ class _Segmented extends StatelessWidget {
                                 options[i].icon,
                                 size: 18,
                                 color: i == selected
-                                    ? scheme.onPrimary
+                                    ? AppPalette.black
                                     : scheme.onSurfaceVariant,
                               ),
                               const SizedBox(width: 8),
@@ -1464,7 +1465,7 @@ class _Segmented extends StatelessWidget {
                                         ? FontWeight.w700
                                         : FontWeight.w500,
                                     color: i == selected
-                                        ? scheme.onPrimary
+                                        ? AppPalette.black
                                         : scheme.onSurfaceVariant,
                                   ),
                                   child: Text(
@@ -2429,14 +2430,14 @@ class _CandidateTile extends StatelessWidget {
               bottom: -3,
               child: Container(
                 decoration: BoxDecoration(
-                  color: scheme.primary,
+                  color: scheme.primaryAction,
                   shape: BoxShape.circle,
                   border: Border.all(color: scheme.surface, width: 2),
                 ),
                 child: Icon(
                   Icons.check_rounded,
                   size: 14,
-                  color: scheme.onPrimary,
+                  color: AppPalette.black,
                 ),
               ),
             ),
@@ -2465,8 +2466,8 @@ class _CandidateTile extends StatelessWidget {
         isSelected: driver,
         onPressed: onDriver,
         style: IconButton.styleFrom(
-          backgroundColor: driver ? scheme.primary : null,
-          foregroundColor: driver ? scheme.onPrimary : scheme.onSurfaceVariant,
+          backgroundColor: driver ? scheme.primaryAction : null,
+          foregroundColor: driver ? AppPalette.black : scheme.onSurfaceVariant,
         ),
         icon: const Icon(Icons.directions_car_outlined),
         selectedIcon: const Icon(Icons.directions_car_filled_rounded),

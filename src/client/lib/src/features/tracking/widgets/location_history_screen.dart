@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme.dart';
 import '../../../core/formatters.dart';
 import '../../../core/widgets.dart';
 import '../../../data/models/location_session.dart';
@@ -462,11 +463,11 @@ class _DayCell extends StatelessWidget {
     final Color? fill;
     final Color textColor;
     if (isSelected) {
-      fill = scheme.primary;
-      textColor = scheme.onPrimary;
+      fill = scheme.primaryAction;
+      textColor = AppPalette.black;
     } else if (hasTrips) {
-      fill = scheme.primaryContainer;
-      textColor = scheme.onPrimaryContainer;
+      fill = scheme.secondaryAction;
+      textColor = AppPalette.black;
     } else {
       fill = null;
       textColor = isFuture
@@ -884,12 +885,12 @@ class _TripCard extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
+                      color: scheme.primaryAction,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
                       Icons.play_arrow_rounded,
-                      color: scheme.onPrimaryContainer,
+                      color: AppPalette.black,
                     ),
                   ),
                 ],

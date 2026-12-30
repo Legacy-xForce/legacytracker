@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
 import 'package:provider/provider.dart';
 
+import '../../../core/theme.dart';
 import '../../../core/constants.dart';
 import '../../../core/formatters.dart';
 import '../../../core/speed_color.dart';
@@ -878,6 +879,8 @@ class _PlaybackBar extends StatelessWidget {
                   IconButton.filled(
                     iconSize: 30,
                     style: IconButton.styleFrom(
+                      backgroundColor: theme.colorScheme.primaryAction,
+                      foregroundColor: AppPalette.black,
                       fixedSize: const Size.square(56),
                     ),
                     tooltip: isPlaying ? 'Pause' : 'Play',

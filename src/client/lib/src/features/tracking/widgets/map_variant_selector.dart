@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/palette.dart';
+import '../../../core/theme.dart';
 import '../map_variant.dart';
 
 /// The "Map lighting" pills in the map's layers sheet: the same variant
@@ -63,10 +65,10 @@ class _VariantPill extends StatelessWidget {
       selected: selected,
       label: '$label map lighting',
       child: Material(
-        color: selected ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+        color: selected ? scheme.primaryAction : scheme.surfaceContainerHigh,
         shape: StadiumBorder(
           side: BorderSide(
-            color: selected ? scheme.primary : scheme.outlineVariant,
+            color: selected ? scheme.primaryAction : scheme.outlineVariant,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -84,22 +86,24 @@ class _VariantPill extends StatelessWidget {
                     icon,
                     size: 18,
                     color: selected
-                        ? scheme.onPrimaryContainer
+                        ? AppPalette.black
                         : scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
                   Text(
                     label,
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                      color: selected
-                          ? scheme.onPrimaryContainer
-                          : scheme.onSurface,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? AppPalette.black : scheme.onSurface,
                     ),
                   ),
                   if (selected) ...[
                     const SizedBox(width: 6),
-                    Icon(Icons.check_rounded, size: 17, color: scheme.primary),
+                    Icon(
+                      Icons.check_rounded,
+                      size: 17,
+                      color: AppPalette.black,
+                    ),
                   ],
                 ],
               ),

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/palette.dart';
+import '../../../core/theme.dart';
 import '../../../core/constants.dart';
 import '../../auth/api_tokens_screen.dart';
 import '../../auth/auth_provider.dart';
@@ -267,14 +269,14 @@ class _AvatarPicker extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: scheme.primary,
+                  color: scheme.primaryAction,
                   shape: BoxShape.circle,
                   border: Border.all(color: scheme.surface, width: 3),
                 ),
                 child: Icon(
                   Icons.photo_camera_rounded,
                   size: 18,
-                  color: scheme.onPrimary,
+                  color: AppPalette.black,
                 ),
               ),
             ),

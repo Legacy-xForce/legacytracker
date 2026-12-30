@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme.dart';
 import '../map_variant.dart';
 import 'tracking_map_layer.dart';
 import 'map_variant_selector.dart';
@@ -331,19 +332,19 @@ class _LayerChoice extends StatelessWidget {
               height: 64,
               decoration: BoxDecoration(
                 color: selected
-                    ? scheme.secondaryContainer
+                    ? scheme.primaryAction
                     : scheme.surfaceContainerHighest,
                 borderRadius: AppShape.lg,
                 border: Border.all(
-                  color: selected ? scheme.primary : AppPalette.transparent,
+                  color: selected
+                      ? scheme.primaryAction
+                      : AppPalette.transparent,
                   width: 2,
                 ),
               ),
               child: Icon(
                 icon,
-                color: selected
-                    ? scheme.onSecondaryContainer
-                    : scheme.onSurfaceVariant,
+                color: selected ? AppPalette.black : scheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 6),

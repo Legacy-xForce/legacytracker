@@ -78,9 +78,7 @@ const chips = computed(() => [
             >
                 <Icon name="trash" :size="22" />
             </button>
-            <span
-                class="bg-primary-container text-on-primary-container flex size-9 shrink-0 items-center justify-center rounded-full"
-            >
+            <span class="bg-action-primary flex size-9 shrink-0 items-center justify-center rounded-full text-black">
                 <Icon name="playArrow" />
             </span>
         </div>

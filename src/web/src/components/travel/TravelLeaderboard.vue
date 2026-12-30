@@ -81,7 +81,7 @@ function onTabKey(event: KeyboardEvent) {
                 class="type-label-lg min-h-11 flex-1 rounded-full py-2 font-semibold transition-colors"
                 :class="
                     board.period.kind === option.kind
-                        ? 'bg-secondary-container text-on-secondary-container'
+                        ? 'primary-action'
                         : 'text-on-surface-variant hover:bg-on-surface/5'
                 "
                 role="tab"

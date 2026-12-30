@@ -98,11 +98,7 @@ function confirm() {
                     v-else
                     type="button"
                     class="type-display-sm h-16 w-18 rounded-sm tabular-nums"
-                    :class="
-                        part === field
-                            ? 'bg-primary-container text-on-primary-container'
-                            : 'bg-surface-container-highest'
-                    "
+                    :class="part === field ? 'primary-action' : 'bg-surface-container-highest'"
                     :aria-label="part === 'hour' ? `Hour: ${displayHour}` : `Minute: ${pad(minute)}`"
                     :aria-pressed="field === part"
                     @click="field = part"
@@ -121,9 +117,7 @@ function confirm() {
                     :key="label"
                     type="button"
                     class="type-label-md flex-1 px-2"
-                    :class="
-                        Math.floor(hour / 12) === period ? 'bg-secondary-container text-on-secondary-container' : ''
-                    "
+                    :class="Math.floor(hour / 12) === period ? 'primary-action' : ''"
                     :aria-pressed="Math.floor(hour / 12) === period"
                     @click="hour = (hour % 12) + period * 12"
                 >
@@ -138,12 +132,12 @@ function confirm() {
             @click.self="pickDialPoint"
         >
             <span
-                class="bg-primary pointer-events-none absolute bottom-1/2 left-1/2 w-0.5 origin-bottom"
+                class="bg-action-primary pointer-events-none absolute bottom-1/2 left-1/2 w-0.5 origin-bottom"
                 :style="{ height: innerHour ? '24%' : '40%', transform: `translateX(-50%) rotate(${angle}deg)` }"
                 aria-hidden="true"
             />
             <span
-                class="bg-primary pointer-events-none absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full"
+                class="bg-action-primary pointer-events-none absolute top-1/2 left-1/2 size-2 -translate-1/2 rounded-full"
                 aria-hidden="true"
             />
             <button
@@ -174,7 +168,7 @@ function confirm() {
             <div class="ml-auto flex items-center gap-2">
                 <button
                     type="button"
-                    class="text-primary type-label-lg min-h-11 rounded-full px-3"
+                    class="secondary-action type-label-lg min-h-11 rounded-full px-3"
                     @click="emit('cancel')"
                 >
                     Cancel

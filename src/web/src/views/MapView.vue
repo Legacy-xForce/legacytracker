@@ -666,7 +666,7 @@ watch(replaying, (isReplaying) => {
                             class="flex h-11 w-12 items-center justify-center rounded-full transition-colors"
                             :class="
                                 tabActive(option.id)
-                                    ? 'bg-secondary-container text-on-secondary-container'
+                                    ? 'primary-action'
                                     : 'text-on-surface-variant hover:bg-on-surface/6'
                             "
                             role="tab"

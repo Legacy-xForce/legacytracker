@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/theme.dart';
 import '../../core/constants.dart';
 import '../../core/formatters.dart';
 import '../../data/models/calendar_event.dart';
@@ -210,6 +211,7 @@ class _EventDetailsSheetState extends State<EventDetailsSheet> {
                 children: [
                   Expanded(
                     child: FilledButton.tonalIcon(
+                      style: tonalActionStyle(theme.colorScheme),
                       key: const Key('ride-there'),
                       onPressed: () => _openRide('outbound'),
                       icon: const Icon(Icons.directions_car_rounded, size: 18),
@@ -219,6 +221,7 @@ class _EventDetailsSheetState extends State<EventDetailsSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: FilledButton.tonalIcon(
+                      style: tonalActionStyle(theme.colorScheme),
                       key: const Key('ride-home'),
                       onPressed: () => _openRide('return'),
                       icon: const Icon(Icons.directions_car_rounded, size: 18),
@@ -230,6 +233,7 @@ class _EventDetailsSheetState extends State<EventDetailsSheet> {
               const SizedBox(height: 8),
             ],
             FilledButton.tonalIcon(
+              style: tonalActionStyle(theme.colorScheme),
               onPressed: _openInCalendar,
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
               label: const Text('Open in Legacy Calendar'),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'mapbox_token_service.dart';
 
 /// What a map screen gets once a Mapbox token is available.
@@ -250,6 +251,7 @@ class _MapboxTokenMessage extends StatelessWidget {
               if (onRetry != null) ...[
                 const SizedBox(height: 16),
                 FilledButton.tonalIcon(
+                  style: tonalActionStyle(theme.colorScheme),
                   onPressed: onRetry,
                   icon: const Icon(Icons.refresh_rounded),
                   label: const Text('Retry'),

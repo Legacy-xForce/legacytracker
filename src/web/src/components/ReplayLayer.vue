@@ -344,9 +344,7 @@ onBeforeUnmount(() => {
                         :key="option"
                         class="type-label-lg flex-1 transition-colors"
                         :class="[
-                            speed === option
-                                ? 'bg-secondary-container text-on-secondary-container'
-                                : 'text-on-surface hover:bg-on-surface/5',
+                            speed === option ? 'primary-action' : 'text-on-surface hover:bg-on-surface/5',
                             i > 0 ? 'border-outline border-l' : ''
                         ]"
                         :aria-pressed="speed === option"

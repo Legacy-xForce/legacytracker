@@ -586,7 +586,7 @@ function tokenColor(index: number): string {
                             <h4 class="type-title-sm font-bold">Routes on map</h4>
                             <button
                                 type="button"
-                                class="type-label-md text-primary min-h-9 rounded-full px-3 disabled:opacity-50"
+                                class="secondary-action type-label-md min-h-9 rounded-full px-3 disabled:opacity-50"
                                 :disabled="!rides.visibleRoutes"
                                 data-show-all-routes
                                 @click="rides.showAllRoutes()"
@@ -614,7 +614,7 @@ function tokenColor(index: number): string {
                                             ? 'visibility'
                                             : 'visibilityOff'
                                     "
-                                    :label="`Show ${rides.nameOf(car.driverId)}’s route on map`"
+                                    :label="`Show route for ${rides.objectOf(car.driverId)} on map`"
                                     :aria-pressed="!rides.visibleRoutes || rides.visibleRoutes.has(car.driverId)"
                                     :data-toggle-route="car.driverId"
                                     :icon-size="18"
@@ -628,7 +628,7 @@ function tokenColor(index: number): string {
                                             ? 'primary-action'
                                             : 'text-primary hover:bg-on-surface/5'
                                     "
-                                    :aria-label="`Show only ${rides.nameOf(car.driverId)}’s route`"
+                                    :aria-label="`Show only the route for ${rides.objectOf(car.driverId)}`"
                                     :aria-pressed="rides.soloRoute === car.driverId"
                                     :data-solo-route="car.driverId"
                                     @click="rides.showOnlyRoute(car.driverId)"
@@ -986,7 +986,7 @@ function tokenColor(index: number): string {
                             class="border-outline-variant type-label-lg flex min-h-9 items-center gap-2 rounded-md border px-3"
                             :class="
                                 (driver?.id ?? null) === rides.effectiveDriverId(member)
-                                    ? 'bg-secondary-container text-on-secondary-container'
+                                    ? 'primary-action border-action-primary'
                                     : 'hover:bg-on-surface/5'
                             "
                             :aria-pressed="(driver?.id ?? null) === rides.effectiveDriverId(member)"
@@ -1006,17 +1006,17 @@ function tokenColor(index: number): string {
                     </div>
                 </div>
 
-                <label
+                <div
                     v-if="rides.calendar && member.isDriver && rides.direction === 'from_place'"
-                    class="type-label-sm flex items-center gap-2"
+                    class="type-label-sm flex items-center justify-between gap-2"
                 >
-                    <input
-                        type="checkbox"
-                        :checked="member.driverRequired !== false"
-                        @change="rides.setDriverRequired(member.id, ($event.target as HTMLInputElement).checked)"
+                    <span>Keep this car on the return trip</span>
+                    <Switch
+                        label="Keep this car on the return trip"
+                        :model-value="member.driverRequired !== false"
+                        @update:model-value="rides.setDriverRequired(member.id, $event)"
                     />
-                    Keep this car on the return trip
-                </label>
+                </div>
                 <div class="space-y-2">
                     <p class="type-label-lg text-on-surface-variant font-semibold">Route</p>
                     <div class="bg-surface-container-high overflow-hidden rounded-lg">

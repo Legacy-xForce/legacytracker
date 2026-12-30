@@ -309,16 +309,20 @@ onMounted(() => void load());
                             class="rounded-lg border p-3 text-left transition-colors"
                             :class="
                                 scope === option.id
-                                    ? 'border-primary bg-secondary-container'
+                                    ? 'primary-action border-action-primary'
                                     : 'border-outline-variant hover:bg-on-surface/4'
                             "
                             @click="scope = option.id"
                         >
                             <span class="type-title-sm flex items-center gap-1.5">
-                                <Icon v-if="scope === option.id" name="check" :size="16" class="text-primary" />
+                                <Icon v-if="scope === option.id" name="check" :size="16" />
                                 {{ option.label }}
                             </span>
-                            <span class="type-body-sm text-on-surface-variant mt-1 block">{{ option.detail }}</span>
+                            <span
+                                class="type-body-sm mt-1 block"
+                                :class="{ 'text-on-surface-variant': scope !== option.id }"
+                                >{{ option.detail }}</span
+                            >
                         </button>
                     </div>
                     <button

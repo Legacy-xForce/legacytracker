@@ -52,6 +52,7 @@
     --color-primary: #82d5c8;
     --color-on-primary: #003731;
     --color-action-primary: var(--color-primary);
+    --color-action-secondary: color-mix(in srgb, var(--color-secondary) 82%, var(--color-surface));
     --color-primary-container: #00504a;
     --color-on-primary-container: #9ef2e4;
     --color-secondary-container: #334b47;
@@ -201,6 +202,7 @@ html[data-theme='catppuccin-latte'] {
     --color-primary: #8839ef;
     /* Keep black action labels above 4.5:1 on Latte. */
     --color-action-primary: #9250f0;
+    --color-action-secondary: var(--color-secondary-container);
     --color-on-primary: #eff1f5;
     --color-primary-container: #dfd4f4;
     --color-on-primary-container: #4c4f69;
@@ -217,6 +219,15 @@ html[data-theme='catppuccin-latte'] {
 
 @utility primary-action {
     background-color: var(--color-action-primary);
+    color: #000;
+
+    &:is(button, a) {
+        font-weight: 700;
+    }
+}
+
+@utility secondary-action {
+    background-color: var(--color-action-secondary);
     color: #000;
 
     &:is(button, a) {

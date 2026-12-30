@@ -27,6 +27,44 @@ void main() {
     });
   });
 
+  group('action colours and selected controls', () {
+    for (final option in appThemes) {
+      test('${option.label} keeps black labels readable across controls', () {
+        final data = buildThemeFor(option.id);
+        final scheme = data.colorScheme;
+        const selected = {WidgetState.selected};
+        final primary = data.filledButtonTheme.style!;
+        final tonal = tonalActionStyle(scheme);
+        for (final style in [primary, tonal]) {
+          final fill = style.backgroundColor!.resolve({})!;
+          final label = style.foregroundColor!.resolve({})!;
+          expect(label, Colors.black);
+          expect(contrast(fill, label), greaterThanOrEqualTo(4.5));
+        }
+        expect(scheme.primaryAction, isNot(scheme.secondaryAction));
+        expect(
+          data.segmentedButtonTheme.style!.backgroundColor!.resolve(selected),
+          scheme.primaryAction,
+        );
+        expect(
+          data.segmentedButtonTheme.style!.foregroundColor!.resolve(selected),
+          Colors.black,
+        );
+        expect(
+          data.switchTheme.trackColor!.resolve(selected),
+          scheme.primaryAction,
+        );
+        expect(data.switchTheme.thumbColor!.resolve(selected), Colors.black);
+        expect(data.navigationBarTheme.indicatorColor, scheme.primaryAction);
+        expect(
+          data.navigationBarTheme.iconTheme!.resolve(selected)!.color,
+          Colors.black,
+        );
+        expect(data.chipTheme.selectedColor, scheme.primaryAction);
+      });
+    }
+  });
+
   group('status chips and banners', () {
     // Chip and banner text is on-surface; the accent only tints the fill.
     final accents = {

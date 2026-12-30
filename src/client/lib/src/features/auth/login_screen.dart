@@ -100,7 +100,9 @@ class LoginScreen extends StatelessWidget {
                                   ? null
                                   : () => context.read<AuthProvider>().signIn(),
                               child: busy
-                                  ? _ButtonSpinner(color: scheme.onPrimary)
+                                  ? _ButtonSpinner(
+                                      color: scheme.onSurfaceVariant,
+                                    )
                                   : const Text('Sign in with Legacy'),
                             ),
                           ],
