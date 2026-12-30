@@ -53,6 +53,7 @@ import { useSharingStore } from '../stores/sharing';
 import type { LeaderboardEntry } from '../api/leaderboard';
 
 const session = useSessionStore();
+const commitHash = __COMMIT_HASH__;
 const appearance = useAppearanceStore();
 const peers = usePeersStore();
 const checkpoints = useCheckpointsStore();
@@ -547,6 +548,7 @@ watch(replaying, (isReplaying) => {
                 <MenuItem icon="menuBook" label="API documentation" @click="openDocs" />
                 <div class="bg-outline-variant mx-3 my-2 h-px" />
                 <MenuItem icon="logout" label="Sign out" @click="signOut" />
+                <p class="type-body-sm text-on-surface-variant px-4 pt-2 pb-1">Commit {{ commitHash }}</p>
             </PopoverMenu>
 
             <MapControlGroup>

@@ -164,6 +164,15 @@ class TrackingProfileTab extends StatelessWidget {
               onTap: () => _confirmSignOut(context, auth),
             ),
           ),
+          const SizedBox(height: 16),
+          Center(
+            child: Text(
+              'Commit ${AppConstants.commitHash}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         ],
       ),
     );

@@ -2,6 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 class AppConstants {
+  static const commitHash = String.fromEnvironment(
+    'COMMIT_HASH',
+    defaultValue: 'unknown',
+  );
+
   static const _productionBackendUrl = 'https://tracker.legacy-group.tech';
 
   // Tracker backend. Release builds always talk to production. A debug build

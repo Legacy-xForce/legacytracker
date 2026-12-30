@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vitest/config';
 import { loadEnv, type Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
@@ -60,7 +61,16 @@ export default defineConfig(({ mode }) => {
             'VITE_MAPBOX_TOKEN is required for the web build. Set the Mapbox public token in the build environment or .env.local (see docs/mapbox.md).'
         );
     }
+    let commit = process.env.CF_PAGES_COMMIT_SHA || process.env.GITHUB_SHA;
+    if (!commit) {
+        try {
+            commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        } catch {
+            commit = '';
+        }
+    }
     return {
+        define: { __COMMIT_HASH__: JSON.stringify(commit ? commit.slice(0, 7) : 'unknown') },
         plugins: [vue(), tailwindcss(), securityHeaders(env)],
         test: {
             environment: 'jsdom',

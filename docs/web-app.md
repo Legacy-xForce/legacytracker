@@ -153,6 +153,10 @@ pushes to every registered device.
 
 `public/_redirects` sends every path to `index.html`, so deep links work.
 
+The account menu shows the web build commit. Cloudflare Pages supplies it at
+build time; local builds use the checked-out Git commit, or show `unknown` if
+Git metadata is unavailable.
+
 Legacy Auth allows any origin and the tracker server echoes the request origin.
 Legacy Calendar uses an allowlist (`FRONTEND_URL`); it also trusts the tracker
 web origin (`https://legacytracker.pages.dev`) and its preview subdomains, so

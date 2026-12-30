@@ -135,7 +135,7 @@ jobs:
       # with the release key, so no signing secret touches this build.
       - name: Build release APK
         if: needs.ci-run.outputs.apk != 'true'
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=COMMIT_HASH="$(git rev-parse --short=7 HEAD)"
         working-directory: src/client
 
       - name: Upload APK for signing
@@ -177,7 +177,7 @@ jobs:
 
       - name: Build iOS release app without code signing
         if: needs.ci-run.outputs.ipa != 'true'
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define=COMMIT_HASH="$(git rev-parse --short=7 HEAD)"
         working-directory: src/client
 
       # Flutter cannot export an IPA with --no-codesign. Package the unsigned

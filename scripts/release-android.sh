@@ -106,7 +106,7 @@ if [[ -n "$apk" ]]; then
     --out "$asset" "$aligned"
   rm -f "$aligned"
 else
-  (cd "$client" && flutter build apk --release)
+  (cd "$client" && flutter build apk --release --dart-define="COMMIT_HASH=${commit:0:7}")
   cp "$client/build/app/outputs/flutter-apk/app-release.apk" "$asset"
 fi
 

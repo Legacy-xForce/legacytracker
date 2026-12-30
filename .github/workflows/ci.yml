@@ -39,7 +39,7 @@ jobs:
       - name: Cache Gradle
         uses: ./.github/actions/gradle-cache
       - name: Build release APK
-        run: flutter build apk --release
+        run: flutter build apk --release --dart-define=COMMIT_HASH="$(git rev-parse --short=7 HEAD)"
         working-directory: src/client
       # The native tracking engine's safety net: PathSampler, StopDetector,
       # the drive simulation and the shared vectors. :app only, plugin modules ship
@@ -88,7 +88,7 @@ jobs:
           key: xcode-derived-${{ runner.os }}-xcode${{ steps.xcode.outputs.major }}-${{ hashFiles('src/client/pubspec.lock', 'src/client/ios/Runner.xcodeproj/project.pbxproj') }}
           restore-key: xcode-derived-${{ runner.os }}-xcode${{ steps.xcode.outputs.major }}-
       - name: Build iOS release app without code signing
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define=COMMIT_HASH="$(git rev-parse --short=7 HEAD)"
         working-directory: src/client
 
       # Flutter cannot export an IPA with --no-codesign. Package the unsigned

@@ -57,6 +57,11 @@ commit it came from. Nightly version names carry the commit too
 (`1.8.0+nightly.0ef1325`); the native updater tracks it so every CI run is a
 distinct update even when the pubspec build number has not been bumped.
 
+The Profile screen shows the build commit on Android and iOS. CI and the local
+release script embed it at build time; for other local Flutter builds, pass
+`--dart-define=COMMIT_HASH=$(git rev-parse --short=7 HEAD)` to show it. Builds
+without that define show `unknown`.
+
 A stable phone can never pick up a nightly by accident. The stable feed skips
 anything flagged `prerelease` **and** only accepts `android-v…` tags, so the
 `nightly` tag fails both checks. Nightlies also send no FCM push; phones on that
