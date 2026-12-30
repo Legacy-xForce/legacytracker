@@ -43,7 +43,7 @@ onMounted(() => {
                 <a
                     v-if="mobile"
                     :href="appUrl"
-                    class="bg-primary text-on-primary type-label-lg flex min-h-12 items-center justify-center rounded-full px-5"
+                    class="primary-action type-label-lg flex min-h-12 items-center justify-center rounded-full px-5"
                 >
                     Open in Tracker
                 </a>

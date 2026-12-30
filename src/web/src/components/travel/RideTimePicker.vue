@@ -151,7 +151,7 @@ function confirm() {
                 :key="option.value"
                 type="button"
                 class="type-label-lg absolute grid size-9 -translate-1/2 place-items-center rounded-full"
-                :class="option.value === active ? 'bg-primary text-on-primary font-bold' : 'hover:bg-on-surface/5'"
+                :class="option.value === active ? 'primary-action' : 'hover:bg-on-surface/5'"
                 :style="{
                     left: `${50 + Math.sin((option.angle * Math.PI) / 180) * option.radius}%`,
                     top: `${50 - Math.cos((option.angle * Math.PI) / 180) * option.radius}%`
@@ -179,7 +179,7 @@ function confirm() {
                 >
                     Cancel
                 </button>
-                <button type="submit" class="text-primary type-label-lg min-h-11 rounded-full px-3" data-close-depart>
+                <button type="submit" class="primary-action type-label-lg min-h-11 rounded-full px-4" data-close-depart>
                     OK
                 </button>
             </div>

@@ -96,7 +96,7 @@ function ariaLabel(cell: Cell): string {
                         class="flex h-10 min-w-10 flex-col items-center justify-center rounded-full px-1 whitespace-nowrap transition-colors"
                         :class="[
                             cell.selected
-                                ? 'bg-primary text-on-primary'
+                                ? 'primary-action'
                                 : cell.trips
                                   ? 'bg-primary-container text-on-primary-container hover:brightness-125'
                                   : cell.future

@@ -167,7 +167,7 @@ function carSummary(car: RideCar): string {
                 :href="car.googleMapsUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="bg-primary text-on-primary type-label-lg flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-3 text-center font-semibold"
+                class="primary-action type-label-lg flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-3 text-center"
                 data-open-maps
             >
                 <Icon name="navigation" :size="18" /> Navigate in Google Maps

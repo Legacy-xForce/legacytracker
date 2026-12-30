@@ -53,7 +53,7 @@ function dismiss() {
             </p>
             <a
                 :href="appUrl"
-                class="bg-primary text-on-primary type-label-lg mt-6 flex min-h-12 w-full items-center justify-center rounded-full px-6 py-3 hover:brightness-110"
+                class="primary-action type-label-lg mt-6 flex min-h-12 w-full items-center justify-center rounded-full px-6 py-3 hover:brightness-110"
             >
                 Open the app
             </a>

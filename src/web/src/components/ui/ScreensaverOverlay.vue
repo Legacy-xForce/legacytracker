@@ -32,7 +32,7 @@ useModal(panel);
                     Live updates are paused so phones stop streaming. Pick up right where you left off.
                 </p>
                 <button
-                    class="bg-primary text-on-primary type-label-lg mt-6 w-full rounded-full px-6 py-3 hover:brightness-110"
+                    class="primary-action type-label-lg mt-6 w-full rounded-full px-6 py-3 hover:brightness-110"
                     data-autofocus
                     @click="emit('wake')"
                 >

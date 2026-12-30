@@ -659,7 +659,7 @@ function tokenColor(index: number): string {
                 </div>
                 <button
                     type="button"
-                    class="bg-secondary-container text-on-secondary-container type-label-lg flex min-h-10 items-center gap-2 rounded-full px-4 font-semibold disabled:opacity-50"
+                    class="primary-action type-label-lg flex min-h-10 items-center gap-2 rounded-full px-4 disabled:opacity-50"
                     :disabled="rides.members.length >= MAX_PEOPLE"
                     data-open-add
                     @click="openAdd"
@@ -843,7 +843,7 @@ function tokenColor(index: number): string {
                     </p>
                     <button
                         type="button"
-                        class="bg-primary text-on-primary type-label-lg flex min-h-12 w-full items-center justify-center gap-2 rounded-full font-semibold disabled:opacity-50"
+                        class="primary-action type-label-lg flex min-h-12 w-full items-center justify-center gap-2 rounded-full disabled:opacity-50"
                         :disabled="!pickedPeople.size"
                         data-add-confirm
                         @click="addPickedPeople"
@@ -981,7 +981,7 @@ function tokenColor(index: number): string {
                 </div>
                 <button
                     type="button"
-                    class="bg-primary text-on-primary type-label-lg min-h-12 w-full rounded-full font-semibold"
+                    class="primary-action type-label-lg min-h-12 w-full rounded-full"
                     data-close-person
                     @click="sheet = null"
                 >

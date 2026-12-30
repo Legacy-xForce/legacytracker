@@ -68,7 +68,7 @@ function onTabKey(event: KeyboardEvent) {
 <template>
     <div class="px-4 pt-1 pb-8">
         <button
-            class="bg-primary-container text-on-primary-container type-label-lg mb-3 flex h-12 w-full items-center justify-center gap-2 rounded-full"
+            class="primary-action type-label-lg mb-3 flex h-12 w-full items-center justify-center gap-2 rounded-full"
             data-plan-ride
             @click="emit('plan')"
         >

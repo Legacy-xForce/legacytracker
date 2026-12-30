@@ -21,7 +21,7 @@ const emit = defineEmits<{ select: [T] }>();
     >
         <span class="pointer-events-none absolute inset-1" aria-hidden="true">
             <span
-                class="bg-primary shadow-level-1 ease-emphasized-decelerate duration-long block h-full rounded-full transition-transform"
+                class="bg-action-primary shadow-level-1 ease-emphasized-decelerate duration-long block h-full rounded-full transition-transform"
                 :style="{
                     width: `${100 / options.length}%`,
                     transform: `translateX(${
@@ -38,7 +38,7 @@ const emit = defineEmits<{ select: [T] }>();
             :key="option.id"
             type="button"
             class="type-label-lg ease-emphasized-decelerate duration-long relative flex min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-2 transition-colors"
-            :class="option.id === value ? 'text-on-primary font-bold' : 'text-on-surface-variant font-medium'"
+            :class="option.id === value ? 'font-bold text-black' : 'text-on-surface-variant font-medium'"
             :aria-pressed="option.id === value"
             :data-direction="kind === 'direction' ? option.id : undefined"
             :data-mode="kind === 'mode' ? option.id : undefined"

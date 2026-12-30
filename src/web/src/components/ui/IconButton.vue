@@ -22,7 +22,7 @@ const VARIANTS = {
     muted: 'text-on-surface-variant hover:bg-on-surface/6',
     subtle: 'text-on-surface-variant hover:bg-on-surface/10',
     primary: 'text-primary hover:bg-on-surface/6',
-    filled: 'bg-primary text-on-primary hover:brightness-110'
+    filled: 'primary-action hover:brightness-110'
 } as const;
 </script>
 

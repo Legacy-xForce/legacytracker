@@ -158,7 +158,7 @@ async function changeSharing(enabled: boolean) {
             :href="navigateTo"
             target="_blank"
             rel="noopener noreferrer"
-            class="bg-secondary-container text-on-secondary-container type-label-lg mt-3 inline-flex h-11 items-center gap-2 rounded-full px-4 font-semibold transition hover:brightness-110"
+            class="primary-action type-label-lg mt-3 inline-flex h-11 items-center gap-2 rounded-full px-4 transition hover:brightness-110"
             :aria-label="`Navigate to ${peer.name}${distance ? `, ${distance} away` : ''}`"
         >
             <Icon name="directions" :size="22" />

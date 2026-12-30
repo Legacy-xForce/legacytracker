@@ -242,9 +242,7 @@ onMounted(() => void load());
                 role="tab"
                 :aria-selected="view === 'mine'"
                 class="type-label-lg rounded-full px-3 py-1.5 transition-colors"
-                :class="
-                    view === 'mine' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-on-surface/6'
-                "
+                :class="view === 'mine' ? 'primary-action' : 'text-on-surface-variant hover:bg-on-surface/6'"
                 @click="view = 'mine'"
             >
                 Your tokens
@@ -254,7 +252,7 @@ onMounted(() => void load());
                 role="tab"
                 :aria-selected="view === 'all'"
                 class="type-label-lg rounded-full px-3 py-1.5 transition-colors"
-                :class="view === 'all' ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-on-surface/6'"
+                :class="view === 'all' ? 'primary-action' : 'text-on-surface-variant hover:bg-on-surface/6'"
                 data-everyone-tab
                 @click="showAll"
             >
@@ -325,7 +323,7 @@ onMounted(() => void load());
                     </div>
                     <button
                         type="submit"
-                        class="bg-primary text-on-primary type-label-lg flex h-10 items-center justify-center gap-2 self-end rounded-full px-5 hover:brightness-110 disabled:opacity-60"
+                        class="primary-action type-label-lg flex h-10 items-center justify-center gap-2 self-end rounded-full px-5 hover:brightness-110 disabled:opacity-60"
                         :disabled="creating"
                     >
                         <Spinner v-if="creating" :size="18" />
@@ -430,7 +428,7 @@ onMounted(() => void load());
                                 </button>
                                 <div class="mt-3 flex flex-wrap items-center gap-2">
                                     <button
-                                        class="bg-primary text-on-primary type-label-lg flex h-10 items-center justify-center gap-2 rounded-full px-5 hover:brightness-110 disabled:opacity-60"
+                                        class="primary-action type-label-lg flex h-10 items-center justify-center gap-2 rounded-full px-5 hover:brightness-110 disabled:opacity-60"
                                         :disabled="saving"
                                         data-save-allowlist
                                         @click="saveAllowlist"

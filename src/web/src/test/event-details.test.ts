@@ -54,7 +54,7 @@ describe('EventDetails', () => {
         const go = links.find((link) => link.text() === 'Go')!;
         expect(go.attributes('href')).toContain('destination=45.1,9.2');
         expect(go.attributes('target')).toBe('_blank');
-        expect(go.classes()).toContain('bg-primary');
+        expect(go.classes()).toContain('primary-action');
 
         const calendar = links.find((link) => link.text().includes('Open in Legacy Calendar'))!;
         expect(calendar.attributes('href')).toBe(eventUrl(event()));

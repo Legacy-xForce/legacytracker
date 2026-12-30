@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
             <p v-if="saveError" class="type-body-sm text-error px-2">{{ saveError }}</p>
             <button
                 v-if="!readOnly"
-                class="bg-primary text-on-primary type-label-lg flex h-12 w-full items-center justify-center rounded-full disabled:opacity-60"
+                class="primary-action type-label-lg flex h-12 w-full items-center justify-center rounded-full disabled:opacity-60"
                 :disabled="saving"
                 data-save
                 @click="save"
@@ -316,7 +316,7 @@ onBeforeUnmount(() => {
         <template v-else>
             <TextField v-model="query" label="Search checkpoints" icon="search" type="search" class="mb-3" />
             <button
-                class="bg-primary-container text-on-primary-container type-label-lg mb-3 flex h-12 w-full items-center justify-center gap-2 rounded-full"
+                class="primary-action type-label-lg mb-3 flex h-12 w-full items-center justify-center gap-2 rounded-full"
                 data-add
                 @click="open(null)"
             >
