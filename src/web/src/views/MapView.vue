@@ -563,7 +563,6 @@ watch(replaying, (isReplaying) => {
                             kind="map-style"
                             label="Map style"
                             dense
-                            raised
                             :options="mapStyleOptions"
                             :value="mapStyle"
                             @select="chooseStyle"

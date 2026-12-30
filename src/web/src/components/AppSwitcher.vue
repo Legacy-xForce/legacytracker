@@ -90,7 +90,7 @@ useDismissable(root, open, () => root.value?.querySelector<HTMLElement>('button'
                         class="relative flex flex-col items-center gap-2 rounded-xl p-2"
                         :class="
                             app.id === current
-                                ? 'bg-action-secondary text-black'
+                                ? 'bg-action-primary text-black'
                                 : 'text-on-surface hover:bg-on-surface/6'
                         "
                     >
