@@ -1031,7 +1031,7 @@ function tokenColor(index: number): string {
                             class="border-outline-variant type-label-lg flex min-h-9 items-center gap-2 rounded-md border px-3"
                             :class="
                                 (driver?.id ?? null) === rides.effectiveDriverId(member)
-                                    ? 'primary-action border-action-primary'
+                                    ? 'primary-action border-action-primary text-on-primary'
                                     : 'hover:bg-on-surface/5'
                             "
                             :aria-pressed="(driver?.id ?? null) === rides.effectiveDriverId(member)"
