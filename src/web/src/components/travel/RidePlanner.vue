@@ -41,6 +41,12 @@ const locationQuery = ref('');
 const editingMember = computed(() => rides.members.find(({ id }) => id === editingId.value));
 const pickedPeople = ref(new Map<string, boolean>());
 const peopleQuery = ref('');
+const guestName = ref('');
+const radiusKm = ref(5);
+const radiusCenter = ref<'self' | 'point'>('self');
+const radiusLat = ref<number | null>(null);
+const radiusLng = ref<number | null>(null);
+const radiusMessage = ref('');
 const importing = ref(false);
 const importError = ref('');
 let importSequence = 0;
@@ -168,7 +174,53 @@ function editPerson(id: string) {
 function openAdd() {
     pickedPeople.value.clear();
     peopleQuery.value = '';
+    guestName.value = '';
+    radiusMessage.value = '';
     sheet.value = 'add';
+}
+
+function selectNearby() {
+    const self = peers.peers.get(rides.selfId);
+    const center =
+        radiusCenter.value === 'self'
+            ? self && hasPosition(self)
+                ? { lat: self.latitude!, lng: self.longitude! }
+                : null
+            : radiusLat.value !== null &&
+                radiusLng.value !== null &&
+                Number.isFinite(radiusLat.value) &&
+                Number.isFinite(radiusLng.value) &&
+                Math.abs(radiusLat.value) <= 90 &&
+                Math.abs(radiusLng.value) <= 180
+              ? { lat: radiusLat.value, lng: radiusLng.value }
+              : null;
+    if (!center || !Number.isFinite(radiusKm.value) || radiusKm.value <= 0) {
+        radiusMessage.value = 'Enter a valid center and a radius greater than zero.';
+        return;
+    }
+    const nearby = rides.candidates.filter(
+        (person) =>
+            hasPosition(person) &&
+            metersBetween(center, { lat: person.latitude!, lng: person.longitude! }) <= radiusKm.value * 1000
+    );
+    let skipped = 0;
+    for (const person of nearby) {
+        if (pickedPeople.value.has(person.id)) continue;
+        if (rides.members.length + pickedPeople.value.size >= MAX_PEOPLE) {
+            skipped++;
+            continue;
+        }
+        pickedPeople.value.set(person.id, false);
+    }
+    radiusMessage.value = `${nearby.length} nearby ${nearby.length === 1 ? 'person' : 'people'} found.${skipped ? ` ${skipped} could not be selected because the ride is full.` : ''} People without a visible position are excluded.`;
+}
+
+function addGuest() {
+    if (!guestName.value.trim()) return;
+    rides.addMembers(pickedPeople.value);
+    rides.addGuest(guestName.value);
+    guestName.value = '';
+    sheet.value = null;
 }
 
 function toggleCandidate(id: string, driver: boolean) {
@@ -225,7 +277,8 @@ function locationLabel(member: RideMember, side: 'origin' | 'destination'): stri
         case 'custom':
             return location.label ?? 'A pin';
     }
-    if (rides.calendar) return member.manualName ? 'Choose a location' : 'Home';
+    if (member.manualName && (side === 'origin') === going.value) return 'Choose a location';
+    if (rides.calendar) return 'Home';
     return side === 'origin'
         ? going.value
             ? 'Live position'
@@ -293,7 +346,7 @@ const locationOptions = computed(() => {
             value: null
         });
     }
-    if (!rides.calendar && side === 'origin' && going.value) {
+    if (!member.manualName && !rides.calendar && side === 'origin' && going.value) {
         const shared = rides.sharesWithMe(member.id);
         options.push({
             id: 'live',
@@ -602,6 +655,68 @@ function tokenColor(index: number): string {
         >
             <div class="space-y-2 px-5 pb-5">
                 <h2 id="ride-add-title" class="type-title-lg font-bold">Who's coming?</h2>
+                <div class="bg-surface-container-high space-y-2 rounded-xl p-3">
+                    <p class="type-title-sm">Select nearby people</p>
+                    <label class="type-body-sm"
+                        >Center
+                        <select v-model="radiusCenter" class="bg-surface-container-highest rounded p-2">
+                            <option value="self">My current position</option>
+                            <option value="point">Coordinates</option>
+                        </select>
+                    </label>
+                    <div v-if="radiusCenter === 'point'" class="flex gap-2">
+                        <label class="type-body-sm min-w-0 flex-1"
+                            >Latitude
+                            <input
+                                v-model.number="radiusLat"
+                                type="number"
+                                min="-90"
+                                max="90"
+                                step="any"
+                                class="bg-surface-container-highest w-full rounded p-2"
+                        /></label>
+                        <label class="type-body-sm min-w-0 flex-1"
+                            >Longitude
+                            <input
+                                v-model.number="radiusLng"
+                                type="number"
+                                min="-180"
+                                max="180"
+                                step="any"
+                                class="bg-surface-container-highest w-full rounded p-2"
+                        /></label>
+                    </div>
+                    <label class="type-body-sm block"
+                        >Radius (km)
+                        <input
+                            v-model.number="radiusKm"
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            class="bg-surface-container-highest w-24 rounded p-2"
+                    /></label>
+                    <button type="button" class="text-primary type-label-lg" @click="selectNearby">
+                        Select people in radius
+                    </button>
+                    <p v-if="radiusMessage" role="status" class="type-body-sm">{{ radiusMessage }}</p>
+                </div>
+                <form class="flex gap-2" @submit.prevent="addGuest">
+                    <label class="min-w-0 flex-1"
+                        ><span class="sr-only">Guest name</span
+                        ><input
+                            v-model="guestName"
+                            maxlength="80"
+                            placeholder="Guest name"
+                            class="bg-surface-container-highest w-full rounded p-2"
+                    /></label>
+                    <button
+                        type="submit"
+                        class="text-primary type-label-lg disabled:opacity-50"
+                        :disabled="!guestName.trim() || rides.members.length + pickedPeople.size >= MAX_PEOPLE"
+                    >
+                        Add guest
+                    </button>
+                </form>
                 <p v-if="!rides.candidates.length" class="type-body-md pb-3">Everyone is already in the ride.</p>
                 <template v-else>
                     <p class="type-body-sm text-on-surface-variant">

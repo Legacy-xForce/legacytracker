@@ -108,6 +108,27 @@ void main() {
     cy = UserProfile(id: 'cy', name: 'Cy');
   });
 
+  test(
+    'a named guest needs a chosen location and is sent as a manual participant',
+    () {
+      final controller = make();
+      controller.setPlace(cabin);
+      controller.addGuest('  Pat  ');
+      final guest = controller.members.last;
+      expect(guest.id, startsWith('guest:'));
+      expect(controller.nameOf(guest.id), 'Pat');
+      expect(controller.canPlan, isFalse);
+      controller.setOrigin(
+        guest.id,
+        const RideLocation.custom(latitude: 43.5, longitude: 11),
+      );
+      expect(controller.canPlan, isTrue);
+      final request = controller.buildRequest();
+      expect(request.participants.last.manualName, 'Pat');
+      controller.dispose();
+    },
+  );
+
   test('loads the return leg and waits for a guest drop-off', () async {
     final link = CalendarRideLink.parse(
       'com.legacy.legacytracker.open://app/ride?event=42&leg=return',

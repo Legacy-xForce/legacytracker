@@ -180,7 +180,12 @@ export const useRidesStore = defineStore('rides', () => {
 
     function nameOf(userId: string): string {
         if (isYou(userId)) return 'You';
-        return calendar.value?.names.get(userId) ?? peers.peers.get(userId)?.name ?? 'Someone';
+        return (
+            member(userId)?.manualName ??
+            calendar.value?.names.get(userId) ??
+            peers.peers.get(userId)?.name ??
+            'Someone'
+        );
     }
 
     /** How a sentence refers to `userId` as the object ("pick up you"). */
@@ -262,6 +267,21 @@ export const useRidesStore = defineStore('rides', () => {
         const blocked: RideBlocker[] = [];
         for (const member of members.value) {
             const name = nameOf(member.id);
+            if (member.manualName) {
+                const homeSide = direction.value === 'to_place' ? member.origin : member.destination;
+                if (!homeSide || (homeSide.source !== 'custom' && homeSide.source !== 'checkpoint')) {
+                    blocked.push({
+                        userId: member.id,
+                        message: `${name} needs a location. Choose where to ${direction.value === 'to_place' ? 'pick them up' : 'drop them off'}.`
+                    });
+                } else {
+                    const venueSide = direction.value === 'to_place' ? member.destination : member.origin;
+                    if (venueSide && venueSide.source !== 'place') {
+                        blocked.push({ userId: member.id, message: `${name} must start or end at the trip's place.` });
+                    }
+                }
+                continue;
+            }
             if (calendar.value) {
                 const going = direction.value === 'to_place';
                 const homeSide = going ? member.origin : member.destination;
@@ -546,6 +566,15 @@ export const useRidesStore = defineStore('rides', () => {
         addMembers([[userId, driver]]);
     }
 
+    function addGuest(name: string) {
+        const cleaned = name.trim().slice(0, 80);
+        if (!cleaned || members.value.length >= MAX_PEOPLE) return;
+        const guest = newMember(`guest:${crypto.randomUUID()}`, false);
+        guest.manualName = cleaned;
+        members.value.push(guest);
+        changed();
+    }
+
     function addMembers(people: Iterable<readonly [string, boolean]>) {
         const before = members.value.length;
         for (const [userId, driver] of people) {
@@ -749,6 +778,7 @@ export const useRidesStore = defineStore('rides', () => {
         setSearchedPlace,
         setDepartAt,
         addMember,
+        addGuest,
         addMembers,
         removeMember,
         setDriver,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -253,6 +254,9 @@ class RidePlannerController extends ChangeNotifier {
 
   String nameOf(String userId) {
     if (userId == self.id) return 'You';
+    for (final member in members) {
+      if (member.id == userId && member.manualName != null) return member.name;
+    }
     if (_calendarMembers[userId] case final member?) return member.name;
     for (final user in _roster) {
       if (user.id == userId) return userId == self.id ? 'You' : user.name;
@@ -320,6 +324,33 @@ class RidePlannerController extends ChangeNotifier {
     final blocked = <RideBlocker>[];
     for (final member in members) {
       final name = nameOf(member.id);
+      if (member.manualName != null) {
+        final homeSide = _direction == RideDirection.toPlace
+            ? member.origin
+            : member.destination;
+        if (homeSide == null ||
+            (homeSide.kind != RideLocationKind.custom &&
+                homeSide.kind != RideLocationKind.checkpoint)) {
+          blocked.add(
+            RideBlocker(
+              member.id,
+              '$name needs a pickup or drop-off location.',
+            ),
+          );
+        }
+        final venueSide = _direction == RideDirection.toPlace
+            ? member.destination
+            : member.origin;
+        if (venueSide != null && venueSide.kind != RideLocationKind.place) {
+          blocked.add(
+            RideBlocker(
+              member.id,
+              "$name must start or end at the trip's place.",
+            ),
+          );
+        }
+        continue;
+      }
       if (calendarRide) {
         final going = _direction == RideDirection.toPlace;
         final homeSide = going ? member.origin : member.destination;
@@ -369,6 +400,16 @@ class RidePlannerController extends ChangeNotifier {
     final going = _direction == RideDirection.toPlace;
     for (final blocker in blockers) {
       if (blocker.userId != userId) continue;
+      if (_member(userId)?.manualName != null) {
+        if (blocker.message.contains('trip\'s place')) {
+          return RideIssue(
+            'Choose the trip place',
+            fixOrigin: !going,
+            blocking: true,
+          );
+        }
+        return RideIssue('Choose a location', fixOrigin: going, blocking: true);
+      }
       if (calendarRide) {
         return RideIssue(
           _calendarMembers[userId]?.manualName == null
@@ -617,6 +658,25 @@ class RidePlannerController extends ChangeNotifier {
       added = true;
     }
     if (added) _changed();
+  }
+
+  void addGuest(String name) {
+    final cleaned = name.trim();
+    if (cleaned.isEmpty || members.length >= kMaxRidePeople) return;
+    final random = Random.secure();
+    String hex(int count) => List.generate(
+      count,
+      (_) => random.nextInt(16).toRadixString(16),
+    ).join();
+    final id = 'guest:${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}';
+    final displayName = cleaned.substring(0, min(cleaned.length, 80));
+    members.add(
+      RideMember(
+        UserProfile(id: id, name: displayName),
+        manualName: displayName,
+      ),
+    );
+    _changed();
   }
 
   void removeMember(String userId) {

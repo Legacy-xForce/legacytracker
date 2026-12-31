@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
+import '../../core/navigation.dart';
 import '../../core/segmented_control.dart';
 import '../../core/palette.dart';
 import '../../core/tokens.dart';
@@ -146,7 +147,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           return choice.label ?? 'A pin';
       }
     }
-    if (_c.calendarRide && origin == _going) {
+    if ((_c.calendarRide || member.manualName != null) && origin == _going) {
       return member.manualName == null ? 'Home' : 'Choose a location';
     }
     if (origin) return _going ? 'Live location' : _placeName;
@@ -282,7 +283,10 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 selected: current == null,
                 value: noChoice,
               ),
-            if (origin && _going && !_c.calendarRide)
+            if (member.manualName == null &&
+                origin &&
+                _going &&
+                !_c.calendarRide)
               option(
                 key: 'location-option-live',
                 icon: Icons.my_location_rounded,
@@ -345,7 +349,8 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => _AddPeopleSheet(candidates: _c.candidates),
+      builder: (_) =>
+          _AddPeopleSheet(candidates: _c.candidates, controller: _c),
     );
     if (picked != null && picked.isNotEmpty) _c.addMembers(picked);
   }
@@ -2186,9 +2191,10 @@ class _PersonSheet extends StatelessWidget {
 
 /// Pick several people at once, marking drivers on the way.
 class _AddPeopleSheet extends StatefulWidget {
-  const _AddPeopleSheet({required this.candidates});
+  const _AddPeopleSheet({required this.candidates, required this.controller});
 
   final List<UserProfile> candidates;
+  final RidePlannerController controller;
 
   @override
   State<_AddPeopleSheet> createState() => _AddPeopleSheetState();
@@ -2198,13 +2204,67 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
   /// Picked people, in the order they were tapped, each with "drives".
   final Map<String, bool> _picked = {};
   String _query = '';
+  String _guest = '';
+  String _radius = '5';
+  String _latitude = '';
+  String _longitude = '';
+  bool _useSelf = true;
+  String _radiusMessage = '';
+
+  void _selectNearby() => setState(() {
+    final self = widget.controller.self.lastLocation;
+    final lat = _useSelf ? self?.latitude : double.tryParse(_latitude);
+    final lng = _useSelf ? self?.longitude : double.tryParse(_longitude);
+    final radius = double.tryParse(_radius);
+    if (lat == null ||
+        lng == null ||
+        !lat.isFinite ||
+        !lng.isFinite ||
+        lat.abs() > 90 ||
+        lng.abs() > 180 ||
+        radius == null ||
+        !radius.isFinite ||
+        radius <= 0) {
+      _radiusMessage = 'Enter a valid center and a radius greater than zero.';
+      return;
+    }
+    var found = 0;
+    var skipped = 0;
+    for (final user in widget.candidates) {
+      final location = user.lastLocation;
+      if (!user.sharesWithMe ||
+          location == null ||
+          metersBetween(
+                LatLng(lat, lng),
+                LatLng(location.latitude, location.longitude),
+              ) >
+              radius * 1000) {
+        continue;
+      }
+      found++;
+      if (_picked.containsKey(user.id)) continue;
+      if (widget.controller.members.length + _picked.length >= kMaxRidePeople) {
+        skipped++;
+        continue;
+      }
+      _picked[user.id] = false;
+    }
+    _radiusMessage =
+        '$found nearby people found. ${skipped > 0 ? '$skipped could not be selected because the ride is full. ' : ''}People without a visible position are excluded.';
+  });
 
   void _toggle(UserProfile user) => setState(() {
-    if (_picked.remove(user.id) == null) _picked[user.id] = false;
+    if (_picked.remove(user.id) == null &&
+        widget.controller.members.length + _picked.length < kMaxRidePeople) {
+      _picked[user.id] = false;
+    }
   });
 
   void _toggleDriver(UserProfile user) => setState(() {
-    _picked[user.id] = !(_picked[user.id] ?? false);
+    if (_picked.containsKey(user.id) ||
+        widget.controller.members.length + _picked.length < kMaxRidePeople) {
+      _picked[user.id] = !(_picked[user.id] ?? false);
+    }
   });
 
   @override
@@ -2226,44 +2286,138 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Text(
-                  "Who's coming?",
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(
-                  'Tap people to add them. Tap the car to make someone a '
-                  'driver.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              if (widget.candidates.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
-                  child: Text('Everyone is already in the ride.'),
-                )
-              else ...[
-                if (widget.candidates.length > 6)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                    child: _SearchField(
-                      onChanged: (value) => setState(() => _query = value),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                  child: Text(
+                    "Who's coming?",
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                Flexible(
-                  child: ListView(
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Text(
+                    'Tap people to add them. Tap the car to make someone a '
+                    'driver.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Select nearby people'),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Use my current position'),
+                        value: _useSelf,
+                        onChanged: (v) => setState(() => _useSelf = v),
+                      ),
+                      if (!_useSelf)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                decoration: const InputDecoration(
+                                  labelText: 'Latitude',
+                                ),
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                      signed: true,
+                                    ),
+                                onChanged: (v) => _latitude = v,
+                              ),
+                            ),
+                            Expanded(
+                              child: TextField(
+                                decoration: const InputDecoration(
+                                  labelText: 'Longitude',
+                                ),
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                      signed: true,
+                                    ),
+                                onChanged: (v) => _longitude = v,
+                              ),
+                            ),
+                          ],
+                        ),
+                      TextFormField(
+                        initialValue: '5',
+                        decoration: const InputDecoration(
+                          labelText: 'Radius (km)',
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        onChanged: (v) => _radius = v,
+                      ),
+                      TextButton(
+                        onPressed: _selectNearby,
+                        child: const Text('Select people in radius'),
+                      ),
+                      if (_radiusMessage.isNotEmpty) Text(_radiusMessage),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              maxLength: 80,
+                              decoration: const InputDecoration(
+                                labelText: 'Guest name',
+                                counterText: '',
+                              ),
+                              onChanged: (v) => setState(() => _guest = v),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed:
+                                _guest.trim().isEmpty ||
+                                    widget.controller.members.length +
+                                            _picked.length >=
+                                        kMaxRidePeople
+                                ? null
+                                : () {
+                                    widget.controller.addMembers([
+                                      for (final user in widget.candidates)
+                                        if (_picked.containsKey(user.id))
+                                          (user, _picked[user.id]!),
+                                    ]);
+                                    widget.controller.addGuest(_guest);
+                                    Navigator.of(context).pop();
+                                  },
+                            child: const Text('Add guest'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.candidates.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    child: Text('Everyone is already in the ride.'),
+                  )
+                else ...[
+                  if (widget.candidates.length > 6)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: _SearchField(
+                        onChanged: (value) => setState(() => _query = value),
+                      ),
+                    ),
+                  ListView(
+                    physics: const NeverScrollableScrollPhysics(),
                     shrinkWrap: true,
                     children: [
                       for (final user in shown)
@@ -2276,32 +2430,32 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                         ),
                     ],
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: FilledButton.icon(
-                    key: const Key('add-confirm'),
-                    onPressed: count == 0
-                        ? null
-                        : () => Navigator.of(context).pop([
-                            for (final user in widget.candidates)
-                              if (_picked.containsKey(user.id))
-                                (user, _picked[user.id]!),
-                          ]),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
-                      shape: const StadiumBorder(),
-                    ),
-                    icon: const Icon(Icons.group_add_rounded),
-                    label: Text(
-                      count == 0
-                          ? 'Choose people'
-                          : 'Add ${_plural(count, 'person', 'people')}',
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: FilledButton.icon(
+                      key: const Key('add-confirm'),
+                      onPressed: count == 0
+                          ? null
+                          : () => Navigator.of(context).pop([
+                              for (final user in widget.candidates)
+                                if (_picked.containsKey(user.id))
+                                  (user, _picked[user.id]!),
+                            ]),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(50),
+                        shape: const StadiumBorder(),
+                      ),
+                      icon: const Icon(Icons.group_add_rounded),
+                      label: Text(
+                        count == 0
+                            ? 'Choose people'
+                            : 'Add ${_plural(count, 'person', 'people')}',
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

@@ -265,10 +265,22 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
 
     const manualName = label(rawParticipant.manual_name, `${path}.manual_name`);
     if (manualName instanceof Error) return fail(manualName.message);
-    if (userId.startsWith("calendar:") || rawParticipant.manual_name != null) {
-      if (!/^calendar:-?[1-9][0-9]{0,15}$/.test(userId) || !manualName) {
+    if (
+      userId.startsWith("calendar:") ||
+      userId.startsWith("guest:") ||
+      rawParticipant.manual_name != null
+    ) {
+      if (
+        !(
+          /^calendar:-?[1-9][0-9]{0,15}$/.test(userId) ||
+          /^guest:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            userId,
+          )
+        ) ||
+        !manualName
+      ) {
         return fail(
-          `${path}: a manual participant needs a Calendar id and name`,
+          `${path}: a manual participant needs a Calendar or guest id and name`,
         );
       }
       const homeSide = trip.direction === "to_place" ? origin : destination;

@@ -1699,7 +1699,7 @@ export const openApiDocument = {
                                     type: 'string',
                                     maxLength: 80,
                                     description:
-                                        'Name of a plan-local Calendar participant. Requires a calendar-prefixed user id and a custom location or checkpoint on the home side.'
+                                        'Name of a plan-local participant. Requires a calendar:<participant id> or guest:<UUID v4> user id and a custom location or checkpoint on the home side.'
                                 },
                                 user_id: { type: 'string' },
                                 role: { type: 'string', enum: ['driver', 'passenger'] },

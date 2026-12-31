@@ -30,6 +30,22 @@ function rejects(
 }
 
 describe("a valid request", () => {
+  it("accepts named guests only with a specific pickup or drop-off", () => {
+    const body = valid();
+    Object.assign(body.participants[1], {
+      user_id: "guest:12345678-1234-4123-8123-123456789abc",
+      manual_name: "A guest",
+      origin: { source: "custom", latitude: 43.5, longitude: 11 },
+    });
+    assert.ok(parseRideRequest(body, NOW).ok);
+    Object.assign(body.participants[1], { origin: { source: "live" } });
+    assert.equal(parseRideRequest(body, NOW).ok, false);
+    Object.assign(body.participants[1], {
+      user_id: "real-user",
+      origin: { source: "custom", latitude: 43.5, longitude: 11 },
+    });
+    assert.equal(parseRideRequest(body, NOW).ok, false);
+  });
   it("is parsed with defaults", () => {
     const result = parse(() => undefined);
     assert.ok(result.ok);
