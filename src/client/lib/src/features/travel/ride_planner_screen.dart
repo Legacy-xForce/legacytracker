@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -19,6 +20,7 @@ import '../../data/network/mapbox_token_gate.dart';
 import '../tracking/map_settings.dart';
 import '../tracking/map_variant.dart';
 import '../tracking/widgets/mapbox_map.dart';
+import '../tracking/widgets/marker_icons.dart';
 import '../tracking/widgets/tracking_map_layer.dart';
 import '../../data/network/place_search_service.dart';
 import '../../data/network/nominatim.dart';
@@ -2351,8 +2353,21 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                                                   self.latitude,
                                                   self.longitude,
                                                 ),
+                                          selfCenter: self == null
+                                              ? null
+                                              : LatLng(
+                                                  self.latitude,
+                                                  self.longitude,
+                                                ),
                                           initialRadius:
                                               double.tryParse(_radius) ?? 5,
+                                          candidates: widget.candidates,
+                                          self: widget.controller.self,
+                                          selectedIds: _picked.keys.toSet(),
+                                          availableSlots:
+                                              kMaxRidePeople -
+                                              widget.controller.members.length -
+                                              _picked.length,
                                           tokenService: widget.tokenService,
                                           devToken: widget.devToken,
                                         ),
@@ -2366,67 +2381,18 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                                   _radius = result.$2.toStringAsFixed(1);
                                 });
                                 _selectNearby();
+                                if (!mounted) return;
+                                Navigator.of(this.context).pop([
+                                  for (final user in widget.candidates)
+                                    if (_picked.containsKey(user.id))
+                                      (user, _picked[user.id]!),
+                                ]);
                               },
                         child: const Text('Choose area on map'),
                       ),
 
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Use my current position'),
-                        value: _useSelf,
-                        onChanged: (v) => setState(() => _useSelf = v),
-                      ),
-                      if (!_useSelf)
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                key: ValueKey('latitude-$_latitude'),
-                                initialValue: _latitude,
-                                decoration: const InputDecoration(
-                                  labelText: 'Latitude',
-                                ),
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                      signed: true,
-                                    ),
-                                onChanged: (v) => _latitude = v,
-                              ),
-                            ),
-                            Expanded(
-                              child: TextFormField(
-                                key: ValueKey('longitude-$_longitude'),
-                                initialValue: _longitude,
-                                decoration: const InputDecoration(
-                                  labelText: 'Longitude',
-                                ),
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                      signed: true,
-                                    ),
-                                onChanged: (v) => _longitude = v,
-                              ),
-                            ),
-                          ],
-                        ),
-                      TextFormField(
-                        key: ValueKey('radius-$_radius'),
-                        initialValue: _radius,
-                        decoration: const InputDecoration(
-                          labelText: 'Radius (km)',
-                        ),
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (v) => _radius = v,
-                      ),
-                      TextButton(
-                        onPressed: _selectNearby,
-                        child: const Text('Select people in radius'),
-                      ),
-                      if (_radiusMessage.isNotEmpty) Text(_radiusMessage),
+                      if (_radiusMessage.isNotEmpty)
+                        Text(_radiusMessage, style: theme.textTheme.bodySmall),
                       Row(
                         children: [
                           Expanded(
@@ -2526,11 +2492,21 @@ class _RideRadiusMap extends StatefulWidget {
   const _RideRadiusMap({
     required this.initialCenter,
     required this.initialRadius,
+    this.selfCenter,
+    required this.candidates,
+    required this.self,
+    required this.selectedIds,
+    required this.availableSlots,
     this.tokenService,
     required this.devToken,
   });
   final LatLng initialCenter;
+  final LatLng? selfCenter;
   final double initialRadius;
+  final List<UserProfile> candidates;
+  final UserProfile self;
+  final Set<String> selectedIds;
+  final int availableSlots;
   final MapboxTokenService? tokenService;
   final String devToken;
   @override
@@ -2541,6 +2517,70 @@ class _RideRadiusMapState extends State<_RideRadiusMap> {
   late LatLng center = widget.initialCenter;
   late double radius = widget.initialRadius.clamp(0.1, 50);
   final scene = MapScene();
+  MapboxMap? map;
+  Timer? previewTimer;
+  final icons = MarkerIconFactory();
+  List<UserProfile> get nearby => [
+    for (final person in widget.candidates)
+      if (person.sharesWithMe &&
+          person.lastLocation != null &&
+          metersBetween(
+                center,
+                LatLng(
+                  person.lastLocation!.latitude,
+                  person.lastLocation!.longitude,
+                ),
+              ) <=
+              radius * 1000)
+        person,
+  ];
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_markersStarted) {
+      _markersStarted = true;
+      _loadMarkers(Theme.of(context).colorScheme.primary);
+    }
+  }
+
+  bool _markersStarted = false;
+  Future<void> _loadMarkers(Color color) async {
+    final markers = <MapMarker>[];
+    final groups = <String, List<UserProfile>>{};
+    for (final person in [
+      widget.self,
+      ...widget.candidates.where((person) => person.id != widget.self.id),
+    ]) {
+      final location = person.lastLocation;
+      if (!person.sharesWithMe || location == null) continue;
+      final key =
+          '${location.latitude.toStringAsFixed(5)},${location.longitude.toStringAsFixed(5)}';
+      groups.putIfAbsent(key, () => []).add(person);
+    }
+    for (final group in groups.values) {
+      for (var index = 0; index < group.length; index++) {
+        final person = group[index];
+        final location = person.lastLocation!;
+        final image = await icons.rideAvatar(
+          MarkerPerson(id: person.id, name: person.name),
+          color,
+        );
+        if (!mounted) return;
+        markers.add(
+          MapMarker(
+            id: person.id,
+            position: LatLng(location.latitude, location.longitude),
+            image: image,
+            layer: MapMarkerLayer.person,
+            iconOffset: Offset((index - (group.length - 1) / 2) * 28, 0),
+          ),
+        );
+      }
+    }
+    scene.markers = markers;
+    scene.markChanged();
+  }
+
   String? sceneSpec;
   void sync() {
     final spec =
@@ -2560,7 +2600,9 @@ class _RideRadiusMapState extends State<_RideRadiusMap> {
 
   @override
   void dispose() {
+    previewTimer?.cancel();
     scene.dispose();
+    icons.dispose();
     super.dispose();
   }
 
@@ -2589,13 +2631,23 @@ class _RideRadiusMapState extends State<_RideRadiusMap> {
                       DateTime.now(),
                     ),
                     scene: scene,
+                    onMapCreated: (created) => map = created,
                     onLoadError: (_) => session.recover(),
                     onCameraChanged: (state) {
-                      center = LatLng(
+                      final next = LatLng(
                         state.center.coordinates.lat.toDouble(),
                         state.center.coordinates.lng.toDouble(),
                       );
+                      if (next == center) return;
+                      center = next;
                       sync();
+                      previewTimer ??= Timer(
+                        const Duration(milliseconds: 100),
+                        () {
+                          previewTimer = null;
+                          if (mounted) setState(() {});
+                        },
+                      );
                     },
                   ),
                 ),
@@ -2613,21 +2665,96 @@ class _RideRadiusMapState extends State<_RideRadiusMap> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('Move the map to choose the center'),
-                  Text('Radius: ${radius.toStringAsFixed(1)} km'),
+                  Text(
+                    'People nearby',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  Text(
+                    'Move the map to choose the center',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (widget.selfCenter case final self?)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => map?.setCamera(
+                          CameraOptions(
+                            center: Point(
+                              coordinates: Position(
+                                self.longitude,
+                                self.latitude,
+                              ),
+                            ),
+                            zoom: 11,
+                          ),
+                        ),
+                        icon: const Icon(Icons.my_location),
+                        label: const Text('Center on me'),
+                      ),
+                    ),
+                  Text(
+                    'Radius · ${radius.toStringAsFixed(1)} km',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
                   Slider(
                     value: radius,
                     min: 0.1,
                     max: 50,
+                    divisions: 499,
                     onChanged: (value) => setState(() => radius = value),
                   ),
+                  Text(
+                    '${nearby.length} ${nearby.length == 1 ? 'person' : 'people'} in this area',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  if (nearby.isEmpty)
+                    const Text('No available people in this area.')
+                  else
+                    SizedBox(
+                      height: 56,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: nearby.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, index) => Chip(
+                          avatar: UserAvatar(
+                            userId: nearby[index].id,
+                            name: nearby[index].name,
+                            size: 28,
+                          ),
+                          label: Text(nearby[index].name),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Only visible positions are shown.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  if (nearby
+                          .where(
+                            (person) => !widget.selectedIds.contains(person.id),
+                          )
+                          .length >
+                      widget.availableSlots)
+                    Text(
+                      'Some people will not fit in this ride.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  const SizedBox(height: 8),
                   FilledButton(
-                    onPressed: () =>
-                        Navigator.of(context).pop((center, radius)),
-                    child: const Text('Use this area'),
+                    onPressed: nearby.isEmpty
+                        ? null
+                        : () => Navigator.of(context).pop((center, radius)),
+                    child: const Text('Select people'),
                   ),
                 ],
               ),

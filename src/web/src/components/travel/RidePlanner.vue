@@ -39,7 +39,10 @@ const props = defineProps<{
     sidebar?: boolean;
     cursor?: { latitude: number; longitude: number } | null;
 }>();
-const emit = defineEmits<{ 'radius-draft': [draft: PlaceDraft | null] }>();
+const emit = defineEmits<{
+    'radius-draft': [draft: PlaceDraft | null];
+    'radius-goto': [latitude: number, longitude: number];
+}>();
 const pickingRadius = ref(false);
 const sheet = ref<'place' | 'depart' | 'add' | 'person' | null>(null);
 const editingId = ref<string | null>(null);
@@ -149,6 +152,33 @@ function startRadiusMap() {
     sheet.value = null;
 }
 
+const radiusPeople = computed(() => {
+    if (radiusLat.value === null || radiusLng.value === null) return [];
+    const center = { lat: radiusLat.value, lng: radiusLng.value };
+    return rides.candidates.filter(
+        (person) =>
+            hasPosition(person) &&
+            metersBetween(center, { lat: person.latitude!, lng: person.longitude! }) <= radiusKm.value * 1000
+    );
+});
+const radiusOverflow = computed(() =>
+    Math.max(
+        0,
+        radiusPeople.value.filter((person) => !pickedPeople.value.has(person.id)).length -
+            (MAX_PEOPLE - rides.members.length - pickedPeople.value.size)
+    )
+);
+function addRadiusPeople() {
+    selectNearby();
+    rides.addMembers(pickedPeople.value);
+    pickingRadius.value = false;
+    emit('radius-draft', null);
+    sheet.value = null;
+}
+function centerRadiusOnMe() {
+    const self = peers.peers.get(rides.selfId);
+    if (self && hasPosition(self)) emit('radius-goto', self.latitude!, self.longitude!);
+}
 function finishRadiusMap() {
     pickingRadius.value = false;
     emit('radius-draft', null);
@@ -452,15 +482,52 @@ function tokenColor(index: number): string {
 </script>
 
 <template>
-    <div v-if="pickingRadius" class="bg-surface-container-high space-y-3 rounded-xl p-4">
-        <p class="type-title-md">Move the map to choose the center</p>
-        <label class="type-body-sm block"
-            >Radius: {{ radiusKm }} km
+    <div v-if="pickingRadius" class="bg-surface-container-high space-y-3 rounded-xl p-4" data-radius-picker>
+        <div>
+            <h2 class="type-title-lg font-bold">People nearby</h2>
+            <p class="type-body-sm text-on-surface-variant">Move the map to choose the center.</p>
+        </div>
+        <button
+            type="button"
+            class="text-primary type-label-lg"
+            :disabled="!peers.peers.get(rides.selfId) || !hasPosition(peers.peers.get(rides.selfId)!)"
+            @click="centerRadiusOnMe"
+        >
+            Center on me
+        </button>
+        <label class="type-label-lg block"
+            >Radius · {{ radiusKm }} km
             <input v-model.number="radiusKm" type="range" min="0.1" max="50" step="0.1" class="w-full" />
         </label>
-        <button type="button" class="primary-action rounded-full px-5 py-3" @click="finishRadiusMap">
-            Use this area
-        </button>
+        <p class="type-label-lg">{{ plural(radiusPeople.length, 'person', 'people') }} in this area</p>
+        <div v-if="radiusPeople.length" class="flex max-h-32 flex-wrap gap-2 overflow-auto">
+            <div
+                v-for="person in radiusPeople"
+                :key="person.id"
+                :data-radius-person="person.id"
+                class="bg-surface-container-highest flex items-center gap-2 rounded-full py-1 pr-3 pl-1"
+            >
+                <UserAvatar :user-id="person.id" :name="person.name" :size="32" /><span class="type-label-md">{{
+                    person.name
+                }}</span>
+            </div>
+        </div>
+        <p v-else class="type-body-sm text-on-surface-variant">No available people in this area.</p>
+        <p class="type-body-sm text-on-surface-variant">
+            Only visible positions are shown. Up to {{ MAX_PEOPLE }} people can join a ride.
+        </p>
+        <p v-if="radiusOverflow" class="type-body-sm text-error">{{ radiusOverflow }} won't fit in this ride.</p>
+        <div class="flex gap-2">
+            <button type="button" class="text-primary type-label-lg px-4" @click="finishRadiusMap">Cancel</button>
+            <button
+                type="button"
+                class="primary-action type-label-lg flex-1 rounded-full px-5 py-3"
+                :disabled="!radiusPeople.length"
+                @click="addRadiusPeople"
+            >
+                Select people
+            </button>
+        </div>
     </div>
     <div v-if="importing" class="mx-auto w-full max-w-[640px] px-4 pt-1 pb-8" role="status">
         <span class="sr-only">Loading the Calendar carpool</span>
@@ -477,7 +544,7 @@ function tokenColor(index: number): string {
         <p>{{ importError }}</p>
         <button type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
     </div>
-    <div v-else class="mx-auto w-full max-w-[640px] space-y-5 px-4 pt-1 pb-8" data-ride-planner>
+    <div v-else-if="!pickingRadius" class="mx-auto w-full max-w-[640px] space-y-5 px-4 pt-1 pb-8" data-ride-planner>
         <RideTripSettings @place="sheet = 'place'" @depart="sheet = 'depart'" />
 
         <!-- What stops a plan, then the plan. -->
@@ -705,51 +772,10 @@ function tokenColor(index: number): string {
                 <h2 id="ride-add-title" class="type-title-lg font-bold">Who's coming?</h2>
                 <div class="bg-surface-container-high space-y-2 rounded-xl p-3">
                     <p class="type-title-sm">Select nearby people</p>
+                    <p v-if="radiusMessage" role="status" class="type-body-sm">{{ radiusMessage }}</p>
                     <button type="button" class="text-primary type-label-lg block" @click="startRadiusMap">
                         Choose area on map
                     </button>
-                    <label class="type-body-sm"
-                        >Center
-                        <select v-model="radiusCenter" class="bg-surface-container-highest rounded p-2">
-                            <option value="self">My current position</option>
-                            <option value="point">Coordinates</option>
-                        </select>
-                    </label>
-                    <div v-if="radiusCenter === 'point'" class="flex gap-2">
-                        <label class="type-body-sm min-w-0 flex-1"
-                            >Latitude
-                            <input
-                                v-model.number="radiusLat"
-                                type="number"
-                                min="-90"
-                                max="90"
-                                step="any"
-                                class="bg-surface-container-highest w-full rounded p-2"
-                        /></label>
-                        <label class="type-body-sm min-w-0 flex-1"
-                            >Longitude
-                            <input
-                                v-model.number="radiusLng"
-                                type="number"
-                                min="-180"
-                                max="180"
-                                step="any"
-                                class="bg-surface-container-highest w-full rounded p-2"
-                        /></label>
-                    </div>
-                    <label class="type-body-sm block"
-                        >Radius (km)
-                        <input
-                            v-model.number="radiusKm"
-                            type="number"
-                            min="0.01"
-                            step="any"
-                            class="bg-surface-container-highest w-24 rounded p-2"
-                    /></label>
-                    <button type="button" class="text-primary type-label-lg" @click="selectNearby">
-                        Select people in radius
-                    </button>
-                    <p v-if="radiusMessage" role="status" class="type-body-sm">{{ radiusMessage }}</p>
                 </div>
                 <form class="flex gap-2" @submit.prevent="addGuest">
                     <label class="min-w-0 flex-1"

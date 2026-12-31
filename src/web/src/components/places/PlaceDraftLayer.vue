@@ -109,10 +109,10 @@ function reportCentre() {
 }
 
 /** Brings a point under the crosshair, closing in on it. */
-function goto(latitude: number, longitude: number) {
+function goto(latitude: number, longitude: number, zoomOverride?: number) {
     const target = map.value;
     if (!target) return;
-    const zoom = Math.max(target.getZoom(), ZOOM);
+    const zoom = zoomOverride ?? Math.max(target.getZoom(), ZOOM);
     const centre = centerShowing(target, { lat: latitude, lng: longitude }, zoom, insets.value);
     target.flyTo({ center: [centre.lng, centre.lat], zoom, duration: motion(duration.extraLong * 1.6) });
 }

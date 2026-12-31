@@ -110,6 +110,7 @@ const placeDraft = ref<PlaceDraft | null>(null);
 const rideRadiusDraft = ref<PlaceDraft | null>(null);
 const crosshair = ref<{ latitude: number; longitude: number } | null>(null);
 const draftLayer = ref<InstanceType<typeof PlaceDraftLayer> | null>(null);
+const rideRadiusLayer = ref<InstanceType<typeof PlaceDraftLayer> | null>(null);
 
 const mapStyleOptions = MAP_STYLES.map((option) => ({
     ...option,
@@ -173,6 +174,7 @@ const insets = computed<Insets>(() =>
 );
 
 function select(id: string) {
+    if (rideRadiusDraft.value) return;
     selectedId.value = id;
     view.value = 'person';
     sheetExpanded.value = true;
@@ -186,6 +188,7 @@ function showPeople() {
 
 /** Tapping a cluster bubble opens the panel on everyone folded into it. */
 function openGroup(ids: string[]) {
+    if (rideRadiusDraft.value) return;
     groupIds.value = ids;
     selectedId.value = null;
     view.value = 'group';
@@ -434,7 +437,7 @@ watch(replaying, (isReplaying) => {
     <div class="bg-surface relative h-full overflow-hidden">
         <PeersMap
             ref="mapView"
-            :peers="view === 'ride' ? [] : onMap"
+            :peers="view === 'ride' && !rideRadiusDraft ? [] : onMap"
             :self-id="selfId"
             :selected-id="selectedId"
             :now="mapNow"
@@ -462,6 +465,7 @@ watch(replaying, (isReplaying) => {
             />
             <PlaceDraftLayer
                 v-if="view === 'ride' && rideRadiusDraft && !replaying"
+                ref="rideRadiusLayer"
                 :draft="rideRadiusDraft"
                 @move="onCrosshair"
             />
@@ -470,7 +474,7 @@ watch(replaying, (isReplaying) => {
                 :plan="rides.plan"
                 :place="rides.place"
                 :dimmed="rides.loading"
-                :people="rides.mapPeople"
+                :people="rideRadiusDraft ? [] : rides.mapPeople"
                 :visible-routes="rides.visibleRoutes"
             />
             <EventsLayer
@@ -746,6 +750,7 @@ watch(replaying, (isReplaying) => {
                     :sidebar="wide"
                     :cursor="crosshair"
                     @radius-draft="rideRadiusDraft = $event"
+                    @radius-goto="(lat, lng) => rideRadiusLayer?.goto(lat, lng, 11)"
                 />
                 <TravelLeaderboard
                     v-else-if="view === 'travel'"
