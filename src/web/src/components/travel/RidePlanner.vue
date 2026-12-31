@@ -4,19 +4,10 @@ import UserAvatar from '../UserAvatar.vue';
 import Dialog from '../ui/Dialog.vue';
 import Icon from '../ui/Icon.vue';
 import IconButton from '../ui/IconButton.vue';
-import ProgressBar from '../ui/ProgressBar.vue';
 import StateBlock from '../ui/StateBlock.vue';
 import Switch from '../ui/Switch.vue';
-import { formatClock, formatDistance, formatTripDuration, plural } from '../../lib/format';
-import {
-    carColorToken,
-    carIndexOf,
-    longestDurationS,
-    totalDurationS,
-    type RideDirection,
-    type RideLocation,
-    type RideMode
-} from '../../lib/ride-plan';
+import { formatDistance, plural } from '../../lib/format';
+import { carColorToken, carIndexOf, type RideLocation } from '../../lib/ride-plan';
 import { metersBetween } from '../../lib/geo';
 import type { IconName } from '../../lib/icons';
 import { usePeersStore } from '../../stores/peers';
@@ -24,7 +15,8 @@ import { hasPosition } from '../../lib/peers';
 import { searchPlaces, type PlaceResult } from '../../lib/places';
 import { fetchRideDraft, fetchRideProfiles } from '../../api/calendar';
 import type { CalendarRideLink } from '../../lib/calendar-ride';
-import RideCarCard from './RideCarCard.vue';
+import RideTripSettings from './RideTripSettings.vue';
+import RidePlanResults from './RidePlanResults.vue';
 import RideLocationSearch from './RideLocationSearch.vue';
 import RidePickerOption from './RidePickerOption.vue';
 import SegmentedControl from '../ui/SegmentedControl.vue';
@@ -36,14 +28,6 @@ const rides = useRidesStore();
 const checkpoints = useCheckpointsStore();
 
 const peers = usePeersStore();
-const DIRECTIONS = [
-    { id: 'to_place', label: 'Going there', icon: 'nearMe' },
-    { id: 'from_place', label: 'Heading home', icon: 'homeFill' }
-] as const satisfies readonly { id: RideDirection; label: string; icon: IconName }[];
-const MODES = [
-    { id: 'fastest_total', label: 'Least driving', icon: 'bolt' },
-    { id: 'balanced_detours', label: 'Fair detours', icon: 'balance' }
-] as const satisfies readonly { id: RideMode; label: string; icon: IconName }[];
 const ROLES = [
     { id: 'passenger', label: 'Passenger', icon: 'seat' },
     { id: 'driver', label: 'Driver', icon: 'directionsCar' }
@@ -161,16 +145,6 @@ const checklist = computed(() => [
 ]);
 const nextStep = computed(() => checklist.value.findIndex(({ done }) => !done));
 const placeName = computed(() => rides.place?.name ?? 'the place');
-const departureLabel = computed(() => {
-    if (rides.departAt === null) return 'Leave now';
-    const day = new Date(rides.departAt).toDateString() === new Date().toDateString() ? '' : ' tomorrow';
-    return `Leave${day} at ${formatClock(rides.departAt)}`;
-});
-const staleWarning = computed(() => rides.plan?.warnings.some((w) => w.code === 'stale_gps_location') ?? false);
-const finishAt = computed(() => {
-    const times = rides.plan?.cars.flatMap((car) => car.stops.slice(-1).map((stop) => stop.eta)) ?? [];
-    return times.length ? formatClock(Math.max(...times)) : '–';
-});
 const memberColors = computed(
     () =>
         new Map(
@@ -403,107 +377,7 @@ function tokenColor(index: number): string {
         <button type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
     </div>
     <div v-else class="mx-auto w-full max-w-[640px] space-y-5 px-4 pt-1 pb-8" data-ride-planner>
-        <!-- The trip: which way, and the place. -->
-        <section class="space-y-3" aria-label="Trip">
-            <SegmentedControl
-                v-if="!rides.calendar"
-                kind="direction"
-                label="Direction"
-                :options="DIRECTIONS"
-                :value="rides.direction"
-                @select="rides.setDirection"
-            />
-
-            <div v-if="rides.calendar" class="flex items-center justify-between gap-3 px-1">
-                <span class="type-label-lg">Ignore previous plan</span>
-                <Switch
-                    label="Ignore previous plan"
-                    :model-value="rides.ignorePreviousPlan"
-                    @update:model-value="rides.setIgnorePreviousPlan"
-                />
-            </div>
-
-            <div v-if="rides.calendar" class="flex items-center justify-between gap-3 px-1">
-                <span class="type-label-lg">All cars always needed</span>
-                <Switch
-                    label="All cars always needed"
-                    :model-value="rides.allCarsAlwaysNeeded"
-                    @update:model-value="rides.setAllCarsAlwaysNeeded"
-                />
-            </div>
-
-            <div class="flex items-center justify-between gap-3 px-1">
-                <span class="type-label-lg">Avoid highways</span>
-                <Switch
-                    label="Avoid highways"
-                    :model-value="rides.avoidHighways"
-                    @update:model-value="rides.setAvoidHighways"
-                />
-            </div>
-
-            <div class="bg-surface-container-high overflow-hidden rounded-lg">
-                <button
-                    type="button"
-                    class="hover:bg-on-surface/5 flex w-full items-center gap-3 px-3.5 py-3 text-left"
-                    data-open-place
-                    @click="sheet = 'place'"
-                >
-                    <span
-                        class="flex size-10 shrink-0 items-center justify-center rounded-full text-white"
-                        :class="rides.place ? 'bg-arrival' : 'bg-outline'"
-                    >
-                        <Icon name="flag" :size="22" />
-                    </span>
-                    <span class="min-w-0 flex-1">
-                        <span class="type-label-md text-on-surface-variant block">{{
-                            going ? 'Going to' : 'Leaving from'
-                        }}</span>
-                        <span class="type-title-md block truncate font-bold" :class="{ 'text-primary': !rides.place }">
-                            {{
-                                rides.place
-                                    ? [rides.place.emoji, rides.place.name].filter(Boolean).join(' ')
-                                    : 'Choose a place'
-                            }}
-                        </span>
-                        <span class="type-body-sm text-on-surface-variant block truncate">
-                            {{
-                                going
-                                    ? rides.calendar
-                                        ? 'Pickup defaults to home'
-                                        : 'Everyone is picked up where they are'
-                                    : 'Everyone is dropped at their own home'
-                            }}
-                        </span>
-                    </span>
-                    <Icon name="chevronRight" class="text-on-surface-variant" />
-                </button>
-                <div class="bg-outline-variant ml-[66px] h-px" />
-                <div class="flex items-center pr-1">
-                    <button
-                        type="button"
-                        class="hover:bg-on-surface/5 flex min-h-12 min-w-0 flex-1 items-center gap-3 px-3.5 text-left"
-                        data-open-depart
-                        @click="sheet = 'depart'"
-                    >
-                        <span class="text-on-surface-variant flex w-10 shrink-0 justify-center"
-                            ><Icon name="schedule" :size="22"
-                        /></span>
-                        <span class="type-title-sm min-w-0 flex-1 truncate font-semibold">
-                            {{ departureLabel }}
-                        </span>
-                        <span v-if="rides.departAt === null" class="type-label-lg text-primary pr-2">Change</span>
-                    </button>
-                    <IconButton
-                        v-if="rides.departAt !== null"
-                        icon="close"
-                        label="Leave now"
-                        :icon-size="20"
-                        data-leave-now
-                        @click="rides.setDepartAt(null)"
-                    />
-                </div>
-            </div>
-        </section>
+        <RideTripSettings @place="sheet = 'place'" @depart="sheet = 'depart'" />
 
         <!-- What stops a plan, then the plan. -->
         <section aria-label="Plan" aria-live="polite">
@@ -566,186 +440,7 @@ function tokenColor(index: number): string {
                 @retry="rides.retry()"
             />
 
-            <template v-if="rides.plan">
-                <div :class="{ 'opacity-50': rides.loading }" data-plan>
-                    <div class="flex items-end justify-between gap-3 px-1">
-                        <div>
-                            <p class="type-label-lg text-on-surface-variant">
-                                {{ rides.direction === 'to_place' ? 'Everyone arrives by' : 'Everyone is home by' }}
-                            </p>
-                            <h3 class="type-display-sm font-extrabold tabular-nums">{{ finishAt }}</h3>
-                        </div>
-                        <div class="type-body-sm text-on-surface-variant pb-1 text-right">
-                            <p>
-                                {{ plural(rides.plan.cars.length, 'car') }} ·
-                                {{ formatTripDuration(totalDurationS(rides.plan)) }} of driving
-                            </p>
-                            <p v-if="rides.plan.estimated">Estimated times</p>
-                        </div>
-                    </div>
-
-                    <div class="flex h-3.5 flex-col justify-center">
-                        <ProgressBar v-if="rides.loading" loading label="Planning rides" />
-                    </div>
-                    <div v-if="rides.drivers.length >= 2" class="mb-3">
-                        <SegmentedControl
-                            kind="mode"
-                            label="Planning mode"
-                            dense
-                            :options="MODES"
-                            :value="rides.mode"
-                            @select="rides.setMode"
-                        />
-                        <p class="type-body-sm text-on-surface-variant px-1 pt-1.5">
-                            {{
-                                rides.mode === 'fastest_total'
-                                    ? 'The shortest total time behind the wheel.'
-                                    : `No driver gets stuck with a much longer ride. Longest: ${formatTripDuration(longestDurationS(rides.plan))}.`
-                            }}
-                        </p>
-                    </div>
-
-                    <section
-                        v-if="rides.plan.cars.length"
-                        class="bg-surface-container-high mb-3 rounded-lg px-3 py-2"
-                        aria-label="Routes on map"
-                    >
-                        <div class="flex items-center justify-between gap-2">
-                            <h4 class="type-title-sm font-bold">Routes on map</h4>
-                            <button
-                                type="button"
-                                class="secondary-action type-label-md min-h-9 rounded-full px-3 disabled:opacity-50"
-                                :disabled="!rides.visibleRoutes"
-                                data-show-all-routes
-                                @click="rides.showAllRoutes()"
-                            >
-                                Show all
-                            </button>
-                        </div>
-                        <ul>
-                            <li
-                                v-for="(car, index) in rides.plan.cars"
-                                :key="car.driverId"
-                                class="flex min-h-10 items-center gap-2"
-                            >
-                                <span
-                                    class="size-3 shrink-0 rounded-full"
-                                    :style="{ background: tokenColor(index) }"
-                                    aria-hidden="true"
-                                />
-                                <span class="type-body-md min-w-0 flex-1 truncate">{{
-                                    rides.nameOf(car.driverId)
-                                }}</span>
-                                <IconButton
-                                    :icon="
-                                        !rides.visibleRoutes || rides.visibleRoutes.has(car.driverId)
-                                            ? 'visibility'
-                                            : 'visibilityOff'
-                                    "
-                                    :label="`Show route for ${rides.objectOf(car.driverId)} on map`"
-                                    :aria-pressed="!rides.visibleRoutes || rides.visibleRoutes.has(car.driverId)"
-                                    :data-toggle-route="car.driverId"
-                                    :icon-size="18"
-                                    @click="rides.toggleRoute(car.driverId)"
-                                />
-                                <button
-                                    type="button"
-                                    class="type-label-md min-h-10 rounded-full px-3"
-                                    :class="
-                                        rides.soloRoute === car.driverId
-                                            ? 'primary-action'
-                                            : 'text-primary hover:bg-on-surface/5'
-                                    "
-                                    :aria-label="`Show only the route for ${rides.objectOf(car.driverId)}`"
-                                    :aria-pressed="rides.soloRoute === car.driverId"
-                                    :data-solo-route="car.driverId"
-                                    @click="rides.showOnlyRoute(car.driverId)"
-                                >
-                                    Only
-                                </button>
-                            </li>
-                        </ul>
-                    </section>
-
-                    <section
-                        v-if="rides.changes"
-                        class="bg-surface-container mb-3 space-y-2 rounded-xl p-3"
-                        aria-label="Changes from Calendar"
-                    >
-                        <h3 class="type-title-sm font-bold">Changes from Calendar</h3>
-                        <p v-if="!rides.changes.length" class="type-body-sm">No assignment changes</p>
-                        <ul v-else class="type-body-sm space-y-1">
-                            <li
-                                v-for="(change, index) in rides.changes"
-                                :key="index"
-                                :class="
-                                    change.action === 'add'
-                                        ? 'text-green-700 dark:text-green-300'
-                                        : 'text-red-700 dark:text-red-300'
-                                "
-                            >
-                                <span aria-hidden="true">{{ change.action === 'add' ? '+' : '−' }}</span>
-                                <span class="sr-only">{{ change.action === 'add' ? 'Added' : 'Removed' }} </span>
-                                {{ change.text }}
-                            </li>
-                        </ul>
-                    </section>
-                    <ul v-if="rides.plan.warnings.length" class="mb-3 space-y-2" data-warnings>
-                        <li
-                            v-for="(warning, index) in rides.plan.warnings"
-                            :key="`${warning.code}-${warning.userId ?? ''}-${index}`"
-                            class="bg-surface-container-high type-body-md flex items-start gap-2 rounded-lg px-3 py-2"
-                        >
-                            <Icon name="error" :size="20" class="text-on-surface-variant mt-0.5" />
-                            <span>{{ rides.describeWarning(warning) }}</span>
-                        </li>
-                    </ul>
-                    <button
-                        v-if="staleWarning"
-                        class="text-primary type-label-lg hover:bg-on-surface/5 mb-3 flex items-center gap-1 rounded-full px-3 py-2"
-                        :disabled="rides.loading"
-                        data-refresh-positions
-                        @click="rides.refreshPositions()"
-                    >
-                        <Icon name="refresh" :size="18" /> Refresh positions
-                    </button>
-
-                    <ul class="space-y-3">
-                        <RideCarCard
-                            v-for="(car, index) in rides.plan.cars"
-                            :key="car.driverId"
-                            :car="car"
-                            :color="tokenColor(index)"
-                        />
-                    </ul>
-                    <p
-                        v-if="!rides.plan.optimal && !rides.plan.warnings.some((w) => w.code === 'solver_timeout')"
-                        class="type-body-sm text-on-surface-variant mt-3 px-1"
-                    >
-                        {{ rides.describeWarning({ code: 'solver_timeout', message: '', userId: null }) }}
-                    </p>
-                </div>
-            </template>
-            <div v-else-if="rides.loading" role="status">
-                <span class="sr-only">Planning rides</span>
-                <div class="space-y-3.5 motion-safe:animate-pulse" aria-hidden="true">
-                    <div class="px-1">
-                        <div class="bg-surface-container-highest mb-2 h-3.5 w-33 rounded-full" />
-                        <div class="flex items-end justify-between">
-                            <div class="bg-surface-container-highest h-8.5 w-22.5 rounded-full" />
-                            <div class="bg-surface-container-highest h-3.5 w-24 rounded-full" />
-                        </div>
-                    </div>
-                    <div class="bg-surface-container rounded-lg p-3.5">
-                        <div class="mb-3.5 flex items-center gap-3">
-                            <div class="bg-surface-container-highest size-9 shrink-0 rounded-full" />
-                            <div class="bg-surface-container-highest h-4 w-28 rounded-full" />
-                        </div>
-                        <div class="bg-surface-container-highest mb-2.5 h-3 w-36 rounded-full" />
-                        <div class="bg-surface-container-highest h-3 w-28 rounded-full" />
-                    </div>
-                </div>
-            </div>
+            <RidePlanResults />
         </section>
 
         <section aria-label="Who's coming">
