@@ -14,6 +14,7 @@ import '../../data/models/ride_plan.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
 import '../../data/network/place_search_service.dart';
+import '../../data/network/nominatim.dart';
 import '../tracking/tracking_controller.dart';
 import '../tracking/widgets/user_avatar.dart';
 import 'ride_planner_controller.dart';
@@ -259,7 +260,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           title: origin
               ? 'Pick up ${_c.objectOf(member.id)} from'
               : 'Drop ${_c.objectOf(member.id)} at',
-          searchPlaces: _c.calendarRide,
+          searchPlaces: true,
           searchResult: (result) => RideLocation.custom(
             latitude: result.point.latitude,
             longitude: result.point.longitude,
@@ -575,6 +576,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
     final scheme = Theme.of(context).colorScheme;
     final topInset = MediaQuery.paddingOf(context).top;
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: ListenableBuilder(
         listenable: Listenable.merge([_c, widget.tracking]),
         builder: (context, _) => LayoutBuilder(
@@ -2485,6 +2487,8 @@ class _SearchSheetState<T> extends State<_SearchSheet<T>> {
     if (!_searching) return;
     _searchTimer = Timer(const Duration(milliseconds: 500), () async {
       try {
+        await nominatimThrottle.acquire();
+        if (!mounted || sequence != _searchSequence) return;
         final results = await _placeSearch.search(value);
         if (mounted && sequence == _searchSequence) {
           setState(() {

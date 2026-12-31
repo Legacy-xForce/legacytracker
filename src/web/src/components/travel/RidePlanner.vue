@@ -96,7 +96,7 @@ let searchSequence = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 const activeSearch = computed(() => {
     if (sheet.value === 'place') return query.value;
-    if (sheet.value === 'person' && locationSide.value && rides.calendar) return locationQuery.value;
+    if (sheet.value === 'person' && locationSide.value) return locationQuery.value;
     return '';
 });
 watch(activeSearch, (value) => {
@@ -1111,7 +1111,7 @@ function tokenColor(index: number): string {
                         : `Drop ${rides.objectOf(editingMember.id)} at`
                 }}
             </h2>
-            <div v-if="rides.calendar || places.length > 8" class="px-4 pt-1 pb-2">
+            <div class="px-4 pt-1 pb-2">
                 <RideLocationSearch v-model="locationQuery" label="Search for a location" />
             </div>
             <ul v-if="!locationQuery.trim()">
