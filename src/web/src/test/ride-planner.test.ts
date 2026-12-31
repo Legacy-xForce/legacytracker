@@ -172,6 +172,7 @@ beforeEach(async () => {
     optimizeAnswer = async () => jsonResponse(planBody());
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         const path = new URL(String(url)).pathname;
+        if (path === '/search') return jsonResponse([{ display_name: 'Piazza Test, Torino', lat: '45.07', lon: '7.68' }]);
         if (path === '/api/v1/rides/optimize') {
             optimizeBodies.push(JSON.parse(String(init?.body)));
             return optimizeAnswer();
@@ -191,6 +192,23 @@ afterEach(() => {
 });
 
 describe('ride planner panel', () => {
+    it.each(['origin', 'destination'] as const)('searches and selects a custom %s for a regular ride', async (side) => {
+        await mountPlanner(peer('b', 'Bea'));
+        await choosePlace();
+        await addPeople('b');
+        await editPerson('b');
+        await dialog().get(`[data-edit-location="${side}"]`).trigger('click');
+        await dialog().get('input[type="search"]').setValue('Piazza Test');
+        await vi.advanceTimersByTimeAsync(2000);
+        await flushPromises();
+        const result = dialog().findAll('button').find((button) => button.text().includes('Piazza Test, Torino'));
+        expect(result).toBeDefined();
+        await result!.trigger('click');
+        expect(useRidesStore().members.find((member) => member.id === 'b')?.[side]).toEqual({
+            source: 'custom', label: 'Piazza Test, Torino', latitude: 45.07, longitude: 7.68
+        });
+    });
+
     it('sends the avoid highways setting when changed', async () => {
         await mountPlanner(peer('b', 'Bea'));
         await choosePlace();
