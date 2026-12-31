@@ -191,6 +191,69 @@ afterEach(() => {
 });
 
 describe('ride planner panel', () => {
+    it('saves a named draft, reopens it after remounting and updates the same trip', async () => {
+        await mountPlanner(peer('b', 'Bea'));
+        await addPeople('b');
+        await wrapper.get('[role="switch"][aria-label="Avoid highways"]').trigger('click');
+        const accountFetch = fetchMock.getMockImplementation() as typeof fetch;
+        let stored: { id: string; name: string; setup: unknown } | undefined;
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+            const path = new URL(url).pathname;
+            if (path === '/api/v1/rides/saved' && init?.method === 'POST') {
+                stored = { id: 'trip-1', ...JSON.parse(String(init.body)) };
+                return jsonResponse({ id: stored!.id, name: stored!.name }, 201);
+            }
+            if (path === '/api/v1/rides/saved') {
+                return jsonResponse({ trips: [{ id: stored!.id, name: stored!.name }] });
+            }
+            if (path === '/api/v1/rides/saved/trip-1') {
+                if (init?.method === 'PUT') {
+                    stored = { id: 'trip-1', ...JSON.parse(String(init.body)) };
+                }
+                return jsonResponse(stored);
+            }
+            return accountFetch(url, init);
+        });
+        const clickButton = async (label: string, container: VueWrapper | DOMWrapper<Element> = wrapper) => {
+            await container
+                .findAll('button')
+                .find((button) => button.text() === label)!
+                .trigger('click');
+            await flushPromises();
+        };
+
+        await clickButton('Save trip');
+        await dialog().get('input').setValue('Weekend away');
+        await dialog().get('form').trigger('submit');
+        await flushPromises();
+        expect(stored?.setup).toMatchObject({
+            trip: { place: null },
+            avoid_highways: true,
+            participants: [
+                { user_id: ME, role: 'driver' },
+                { user_id: 'b', role: 'passenger' }
+            ]
+        });
+
+        wrapper.unmount();
+        await mountPlanner(peer('b', 'Bea'));
+        expect(useRidesStore().members).toHaveLength(1);
+        await clickButton('Saved trips');
+        await clickButton('Weekend away', dialog());
+        expect(useRidesStore().members.map((member) => member.id)).toEqual([ME, 'b']);
+        expect(useRidesStore().avoidHighways).toBe(true);
+        expect(wrapper.text()).toContain('Weekend away');
+
+        await clickButton('Save trip');
+        await dialog().get('input').setValue('Sunday drive');
+        await dialog().get('form').trigger('submit');
+        await flushPromises();
+        expect(stored?.name).toBe('Sunday drive');
+        expect(fetchMock.mock.calls.some(([url, init]) => url.endsWith('/trip-1') && init?.method === 'PUT')).toBe(
+            true
+        );
+    });
+
     it('sends the avoid highways setting when changed', async () => {
         await mountPlanner(peer('b', 'Bea'));
         await choosePlace();

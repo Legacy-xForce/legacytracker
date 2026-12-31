@@ -42,6 +42,19 @@ export interface RideRequest {
     participants: RideParticipant[];
 }
 
+export interface RideSetup extends Omit<RideRequest, 'trip'> {
+    trip: Omit<RideRequest['trip'], 'place'> & { place: RideRequest['trip']['place'] | null };
+}
+
+export interface SavedRideSummary {
+    id: string;
+    name: string;
+}
+
+export interface SavedRide extends SavedRideSummary {
+    setup: RideSetup;
+}
+
 export type RideStopType = 'start' | 'pickup' | 'dropoff' | 'destination';
 export type RideSource = 'live' | 'home' | 'custom' | 'checkpoint' | 'place';
 

@@ -61,6 +61,12 @@ import {
 import { memoryIsNewer } from "./services/ride-locations";
 import { planRide } from "./services/ride-planner";
 import { MAX_PARTICIPANTS, parseRideRequest } from "./services/ride-request";
+import {
+  SAVED_RIDE_SCHEMA,
+  SavedRides,
+  parseSavedRide,
+  isSavedRideId,
+} from "./services/saved-rides";
 import { createRoutingProvider } from "./services/routing";
 import {
   fcmAvailable,
@@ -215,6 +221,7 @@ const deviceAuth = new DeviceAuth(pool, {
     ),
 });
 const apiTokens = new ApiTokens(pool);
+const savedRides = new SavedRides(pool);
 const apiTokenRequests = new ApiTokenRequests(pool);
 // The phone app has no Mapbox token of its own: it asks this server for a
 // short-lived one. The secret below can mint tokens and must stay server-side.
@@ -904,6 +911,9 @@ async function ensureBackendSchema(): Promise<void> {
     await pool.query(
       "ALTER TABLE location_history ADD COLUMN IF NOT EXISTS accuracy double precision",
     );
+    for (const statement of SAVED_RIDE_SCHEMA) {
+      await pool.query(statement);
+    }
     for (const statement of DEVICE_SCHEMA) {
       await pool.query(statement);
     }
@@ -1585,6 +1595,67 @@ app.get<{ Querystring: { ids?: string } }>(
       ids,
     ]);
     return reply.header("Cache-Control", "private, no-store").send(rows);
+  },
+);
+
+app.get("/api/v1/rides/saved", async (request, reply) => {
+  const identity = await authenticate(request, reply, { sessionOnly: true });
+  if (!identity) return reply;
+  return reply.header("Cache-Control", "private, no-store").send({
+    trips: await savedRides.list(identity.userId),
+  });
+});
+
+app.get<{ Params: { id: string } }>(
+  "/api/v1/rides/saved/:id",
+  async (request, reply) => {
+    const identity = await authenticate(request, reply, { sessionOnly: true });
+    if (!identity) return reply;
+    reply.header("Cache-Control", "private, no-store");
+    const { id } = request.params;
+    const trip = isSavedRideId(id)
+      ? await savedRides.get(identity.userId, id)
+      : null;
+    return trip
+      ? reply.send(trip)
+      : reply.code(404).send({ error: "Saved trip not found." });
+  },
+);
+
+app.post(
+  "/api/v1/rides/saved",
+  { bodyLimit: 64 * 1024 },
+  async (request, reply) => {
+    const identity = await authenticate(request, reply, { sessionOnly: true });
+    if (!identity) return reply;
+    const input = parseSavedRide(request.body);
+    if (input.error !== undefined)
+      return reply.code(400).send({ error: input.error });
+    await ensureUserExists(identity.userId, identity.displayName);
+    return reply
+      .code(201)
+      .header("Cache-Control", "private, no-store")
+      .send(await savedRides.create(identity.userId, input));
+  },
+);
+
+app.put<{ Params: { id: string } }>(
+  "/api/v1/rides/saved/:id",
+  { bodyLimit: 64 * 1024 },
+  async (request, reply) => {
+    const identity = await authenticate(request, reply, { sessionOnly: true });
+    if (!identity) return reply;
+    const input = parseSavedRide(request.body);
+    if (input.error !== undefined)
+      return reply.code(400).send({ error: input.error });
+    reply.header("Cache-Control", "private, no-store");
+    const { id } = request.params;
+    const trip = isSavedRideId(id)
+      ? await savedRides.update(identity.userId, id, input)
+      : null;
+    return trip
+      ? reply.send(trip)
+      : reply.code(404).send({ error: "Saved trip not found." });
   },
 );
 

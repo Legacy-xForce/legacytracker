@@ -58,7 +58,7 @@ class RideRefusal extends ApiException {
   final List<String> warningCodes;
 }
 
-/// Plans group rides on the server. The call is stateless and stores nothing.
+/// Calculates group routes and manages the account’s saved trips.
 class RideService {
   RideService({required String baseUrl, http.Client? httpClient})
     : _api = ApiClient(
@@ -72,6 +72,72 @@ class RideService {
   final ApiClient _api;
 
   void close() => _api.close();
+
+  static const _savedPath = '/api/v1/rides/saved';
+
+  Future<List<SavedRideSummary>> listSaved(String accessToken) async {
+    final body = await _savedResponse(
+      () => _api.httpClient.get(
+        _api.uri(_savedPath),
+        headers: _api.headers(accessToken),
+      ),
+      200,
+      'Could not load saved trips.',
+    );
+    return [
+      for (final trip in body['trips'] as List<dynamic>)
+        SavedRideSummary.fromJson(trip as Map<String, dynamic>),
+    ];
+  }
+
+  Future<RideRequest> fetchSaved(String accessToken, String id) async {
+    final body = await _savedResponse(
+      () => _api.httpClient.get(
+        _api.uri('$_savedPath/${Uri.encodeComponent(id)}'),
+        headers: _api.headers(accessToken),
+      ),
+      200,
+      'Could not open this trip.',
+    );
+    return RideRequest.fromJson(body['setup'] as Map<String, dynamic>);
+  }
+
+  Future<SavedRideSummary> save(
+    String accessToken,
+    String name,
+    RideRequest setup, {
+    String? id,
+  }) async {
+    final path = id == null
+        ? _savedPath
+        : '$_savedPath/${Uri.encodeComponent(id)}';
+    final write = id == null ? _api.httpClient.post : _api.httpClient.put;
+    final body = await _savedResponse(
+      () => write(
+        _api.uri(path),
+        headers: _api.headers(accessToken, json: true),
+        body: jsonEncode({'name': name, 'setup': setup.toJson()}),
+      ),
+      id == null ? 201 : 200,
+      'Could not save this trip.',
+    );
+    return SavedRideSummary.fromJson(body);
+  }
+
+  Future<Map<String, dynamic>> _savedResponse(
+    Future<http.Response> Function() send,
+    int expectedStatus,
+    String fallback,
+  ) async {
+    final response = await _api.send(send);
+    if (response.statusCode != expectedStatus) {
+      throw ApiException(
+        ApiClient.serverMessage(response) ?? fallback,
+        status: response.statusCode,
+      );
+    }
+    return ApiClient.json(response);
+  }
 
   Future<RidePlan> optimize(String accessToken, RideRequest request) async {
     final response = await _api.send(

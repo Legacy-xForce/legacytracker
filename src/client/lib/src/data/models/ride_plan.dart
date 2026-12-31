@@ -71,6 +71,22 @@ class RideLocation {
   final double? longitude;
   final String? label;
 
+  static RideLocation? fromJson(Map<String, dynamic>? json) =>
+      switch (json?['source']) {
+        'live' => const RideLocation.live(),
+        'home' => const RideLocation.home(),
+        'place' => const RideLocation.place(),
+        'checkpoint' => RideLocation.checkpoint(
+          json!['checkpoint_id'] as String,
+        ),
+        'custom' => RideLocation.custom(
+          latitude: (json!['latitude'] as num).toDouble(),
+          longitude: (json['longitude'] as num).toDouble(),
+          label: json['label'] as String?,
+        ),
+        _ => null,
+      };
+
   Map<String, dynamic> toJson() => switch (kind) {
     RideLocationKind.live => {'source': 'live'},
     RideLocationKind.home => {'source': 'home'},
@@ -130,6 +146,20 @@ class RideParticipant {
   final RideLocation? origin;
   final RideLocation? destination;
 
+  factory RideParticipant.fromJson(Map<String, dynamic> json) =>
+      RideParticipant(
+        userId: json['user_id'] as String,
+        isDriver: json['role'] == 'driver',
+        manualName: json['manual_name'] as String?,
+        passengerSeats: json['passenger_seats'] as int?,
+        driverRequired: json['driver_required'] as bool?,
+        preferredDriverId: json['preferred_driver_id'] as String?,
+        origin: RideLocation.fromJson(json['origin'] as Map<String, dynamic>?),
+        destination: RideLocation.fromJson(
+          json['destination'] as Map<String, dynamic>?,
+        ),
+      );
+
   Map<String, dynamic> toJson() => {
     'user_id': userId,
     if (manualName != null) 'manual_name': manualName,
@@ -171,11 +201,33 @@ class RideRequest {
   final bool refreshStale;
   final bool avoidHighways;
 
+  factory RideRequest.fromJson(Map<String, dynamic> json) {
+    final trip = json['trip'] as Map<String, dynamic>;
+    final place = trip['place'] as Map<String, dynamic>?;
+    final departure = trip['depart_at'] as String?;
+    return RideRequest(
+      direction: RideDirection.parse(trip['direction'] as String?),
+      placeCheckpointId: place?['checkpoint_id'] as String?,
+      placeLatitude: (place?['latitude'] as num?)?.toDouble(),
+      placeLongitude: (place?['longitude'] as num?)?.toDouble(),
+      placeLabel: place?['label'] as String?,
+      mode: RideMode.parse(json['mode'] as String?),
+      departAt: departure == null ? null : DateTime.parse(departure),
+      avoidHighways: json['avoid_highways'] == true,
+      participants: [
+        for (final person in json['participants'] as List<dynamic>)
+          RideParticipant.fromJson(person as Map<String, dynamic>),
+      ],
+    );
+  }
+
   Map<String, dynamic> toJson() => {
     'trip': {
       'direction': direction.wire,
       'place': placeCheckpointId != null
           ? {'checkpoint_id': placeCheckpointId}
+          : placeLatitude == null || placeLongitude == null
+          ? null
           : {
               'latitude': placeLatitude,
               'longitude': placeLongitude,
@@ -188,6 +240,16 @@ class RideRequest {
     if (refreshStale) 'refresh_stale': true,
     'participants': [for (final p in participants) p.toJson()],
   };
+}
+
+class SavedRideSummary {
+  const SavedRideSummary({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory SavedRideSummary.fromJson(Map<String, dynamic> json) =>
+      SavedRideSummary(id: json['id'] as String, name: json['name'] as String);
 }
 
 enum RideStopType { start, pickup, dropoff, destination }

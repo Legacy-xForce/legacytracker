@@ -18,6 +18,17 @@ CREATE TABLE IF NOT EXISTS users (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS saved_rides (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 80),
+  setup jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS saved_rides_owner_idx
+  ON saved_rides (user_id, created_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS user_fcm_tokens (
   user_id text NOT NULL REFERENCES users(id),
   token text NOT NULL,

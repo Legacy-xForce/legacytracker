@@ -257,7 +257,7 @@ class RidePlannerController extends ChangeNotifier {
     for (final user in _roster) {
       if (user.id == userId) return userId == self.id ? 'You' : user.name;
     }
-    return 'Someone';
+    return _member(userId)?.manualName ?? 'Someone';
   }
 
   bool _isYou(String userId) => userId == self.id;
@@ -320,7 +320,7 @@ class RidePlannerController extends ChangeNotifier {
     final blocked = <RideBlocker>[];
     for (final member in members) {
       final name = nameOf(member.id);
-      if (calendarRide) {
+      if (calendarRide || member.manualName != null) {
         final going = _direction == RideDirection.toPlace;
         final homeSide = going ? member.origin : member.destination;
         final hasHome =
@@ -369,9 +369,9 @@ class RidePlannerController extends ChangeNotifier {
     final going = _direction == RideDirection.toPlace;
     for (final blocker in blockers) {
       if (blocker.userId != userId) continue;
-      if (calendarRide) {
+      if (calendarRide || _member(userId)?.manualName != null) {
         return RideIssue(
-          _calendarMembers[userId]?.manualName == null
+          _member(userId)?.manualName == null
               ? 'No home set'
               : 'Choose a location',
           fixOrigin: going,
@@ -530,34 +530,100 @@ class RidePlannerController extends ChangeNotifier {
     _changed();
   }
 
-  RideRequest buildRequest({bool refreshStale = false}) => RideRequest(
-    direction: _direction,
-    placeCheckpointId: _place!.id.isEmpty ? null : _place!.id,
-    placeLatitude: _place!.id.isEmpty ? _place!.latitude : null,
-    placeLongitude: _place!.id.isEmpty ? _place!.longitude : null,
-    placeLabel: _place!.id.isEmpty
-        ? _place!.name.substring(0, _place!.name.length.clamp(0, 80))
-        : null,
-    mode: _mode,
-    departAt: _departAt,
-    refreshStale: refreshStale,
-    avoidHighways: _avoidHighways,
-    participants: [
-      for (final member in members)
-        RideParticipant(
-          userId: member.id,
-          manualName: member.manualName,
-          driverRequired: member.isDriver && allCarsAlwaysNeeded
-              ? true
-              : member.driverRequired,
-          isDriver: member.isDriver,
-          passengerSeats: member.isDriver ? member.passengerSeats : null,
-          preferredDriverId: effectiveDriverId(member),
-          origin: effectiveOrigin(member),
-          destination: member.destination,
-        ),
-    ],
-  );
+  RideRequest buildRequest({bool refreshStale = false}) =>
+      _buildSetup(refreshStale: refreshStale);
+
+  RideRequest _buildSetup({bool refreshStale = false, bool saving = false}) =>
+      RideRequest(
+        direction: _direction,
+        placeCheckpointId: _place?.id == '' ? null : _place?.id,
+        placeLatitude: _place?.id == '' ? _place?.latitude : null,
+        placeLongitude: _place?.id == '' ? _place?.longitude : null,
+        placeLabel: _place?.id == ''
+            ? _place!.name.substring(0, _place!.name.length.clamp(0, 80))
+            : null,
+        mode: _mode,
+        departAt: _departAt,
+        refreshStale: refreshStale,
+        avoidHighways: _avoidHighways,
+        participants: [
+          for (final member in members)
+            RideParticipant(
+              userId: member.id,
+              manualName: member.manualName,
+              driverRequired: member.isDriver && allCarsAlwaysNeeded
+                  ? true
+                  : member.driverRequired,
+              isDriver: member.isDriver,
+              passengerSeats: member.isDriver ? member.passengerSeats : null,
+              preferredDriverId: effectiveDriverId(member),
+              origin: saving && !calendarRide
+                  ? member.origin
+                  : effectiveOrigin(member),
+              destination: member.destination,
+            ),
+        ],
+      );
+
+  String _savedRideToken() =>
+      _getAccessToken() ?? (throw ApiException('You are signed out.'));
+
+  Future<List<SavedRideSummary>> listSavedRides() async =>
+      _service.listSaved(_savedRideToken());
+
+  Future<SavedRideSummary> saveRide(String name, {String? id}) async =>
+      _service.save(_savedRideToken(), name, _buildSetup(saving: true), id: id);
+
+  Future<RideRequest> fetchSavedRide(String id) async =>
+      _service.fetchSaved(_savedRideToken(), id);
+
+  void restoreSetup(RideRequest setup) {
+    eventTitle = null;
+    venueQuery = null;
+    _calendarMembers.clear();
+    _calendarDrivers.clear();
+    _calendarAssignments.clear();
+    _ignorePreviousPlan = false;
+    _allCarsAlwaysNeeded = false;
+    _direction = setup.direction;
+    _mode = setup.mode;
+    _avoidHighways = setup.avoidHighways;
+    _departAt = setup.departAt;
+    final latitude = setup.placeLatitude;
+    final longitude = setup.placeLongitude;
+    _place = latitude != null && longitude != null
+        ? Checkpoint(
+            id: '',
+            name: setup.placeLabel ?? 'Saved place',
+            latitude: latitude,
+            longitude: longitude,
+            radiusM: 10,
+            canEdit: false,
+          )
+        : checkpointById(setup.placeCheckpointId);
+    members.clear();
+    for (final person in setup.participants) {
+      final user =
+          _roster.where((user) => user.id == person.userId).firstOrNull ??
+          UserProfile(id: person.userId, name: person.manualName ?? 'Someone');
+      members.add(
+        RideMember(
+            user,
+            isDriver: person.isDriver,
+            manualName: person.manualName,
+            passengerSeats: person.passengerSeats ?? kDefaultPassengerSeats,
+          )
+          ..driverRequired = person.driverRequired
+          ..origin = person.origin
+          ..destination = person.destination
+          ..pinnedDriverId = person.preferredDriverId
+          ..overridesCalendarCar = person.preferredDriverId != null,
+      );
+    }
+    _plan = null;
+    _error = null;
+    _changed();
+  }
 
   // --- Changing the setup: every change plans again. ---
 

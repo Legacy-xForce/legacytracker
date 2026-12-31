@@ -15,13 +15,15 @@ import {
     totalDurationS,
     type RideDirection,
     type RideLocation,
-    type RideMode
+    type RideMode,
+    type SavedRideSummary
 } from '../../lib/ride-plan';
 import { metersBetween } from '../../lib/geo';
 import type { IconName } from '../../lib/icons';
 import { usePeersStore } from '../../stores/peers';
 import { hasPosition } from '../../lib/peers';
 import { searchPlaces, type PlaceResult } from '../../lib/places';
+import { fetchSavedRide, listSavedRides, saveRide } from '../../api/rides';
 import { fetchRideDraft, fetchRideProfiles } from '../../api/calendar';
 import type { CalendarRideLink } from '../../lib/calendar-ride';
 import RideCarCard from './RideCarCard.vue';
@@ -59,10 +61,84 @@ const pickedPeople = ref(new Map<string, boolean>());
 const peopleQuery = ref('');
 const importing = ref(false);
 const importError = ref('');
+const savedDialog = ref<'save' | 'list' | null>(null);
+const tripName = ref('');
+const currentSavedTrip = ref<SavedRideSummary | null>(null);
+const savedName = computed(() => currentSavedTrip.value?.name);
+const savedTrips = ref<SavedRideSummary[]>([]);
+const savedBusy = ref(false);
+const savedError = ref('');
+const savedNotice = ref('');
+let savedSequence = 0;
+
+function closeSavedDialog() {
+    savedSequence++;
+    savedDialog.value = null;
+    savedBusy.value = false;
+    savedError.value = '';
+}
+
+function openSaveDialog() {
+    tripName.value = (savedName.value ?? rides.calendar?.title ?? rides.place?.name ?? '').slice(0, 80);
+    savedNotice.value = '';
+    savedDialog.value = 'save';
+}
+
+async function openSavedTrips() {
+    savedDialog.value = 'list';
+    savedTrips.value = [];
+    savedNotice.value = '';
+    await savedAction(async (current) => {
+        const trips = await listSavedRides();
+        if (current()) savedTrips.value = trips;
+    }, 'Could not load saved trips.');
+}
+
+async function savedAction(action: (current: () => boolean) => Promise<void>, fallback: string) {
+    if (savedBusy.value) return;
+    const sequence = ++savedSequence;
+    const current = () => sequence === savedSequence;
+    savedBusy.value = true;
+    savedError.value = '';
+    try {
+        await action(current);
+    } catch (error) {
+        if (current()) savedError.value = error instanceof Error ? error.message : fallback;
+    } finally {
+        if (current()) savedBusy.value = false;
+    }
+}
+
+async function saveCurrentRide() {
+    const name = tripName.value.trim();
+    if (!name) return;
+    await savedAction(async (current) => {
+        const trip = await saveRide(name, rides.savedSetup(), currentSavedTrip.value?.id);
+        if (!current()) return;
+        currentSavedTrip.value = trip;
+        savedNotice.value = 'Trip saved.';
+        closeSavedDialog();
+    }, 'Could not save this trip.');
+}
+
+async function openSavedRide(id: string) {
+    await savedAction(async (current) => {
+        const trip = await fetchSavedRide(id);
+        if (!current()) return;
+        rides.restoreSetup(trip.setup);
+        currentSavedTrip.value = trip;
+        query.value = '';
+        closeSavedDialog();
+    }, 'Could not open this trip.');
+}
+
 let importSequence = 0;
 async function loadDraft() {
     const sequence = ++importSequence;
     importError.value = '';
+    closeSavedDialog();
+    currentSavedTrip.value = null;
+    savedNotice.value = '';
     sheet.value = null;
     locationSide.value = null;
     const link = props.calendarLink;
@@ -96,7 +172,8 @@ let searchSequence = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 const activeSearch = computed(() => {
     if (sheet.value === 'place') return query.value;
-    if (sheet.value === 'person' && locationSide.value && rides.calendar) return locationQuery.value;
+    if (sheet.value === 'person' && locationSide.value && (rides.calendar || editingMember.value?.manualName))
+        return locationQuery.value;
     return '';
 });
 watch(activeSearch, (value) => {
@@ -122,6 +199,7 @@ watch(() => props.calendarLink, loadDraft, { immediate: true });
 
 onBeforeUnmount(() => {
     importSequence++;
+    savedSequence++;
     searchSequence++;
     clearTimeout(searchTimer);
     rides.reset();
@@ -251,7 +329,9 @@ function locationLabel(member: RideMember, side: 'origin' | 'destination'): stri
         case 'custom':
             return location.label ?? 'A pin';
     }
-    if (rides.calendar) return member.manualName ? 'Choose a location' : 'Home';
+    if ((side === 'origin') === going.value && (rides.calendar || member.manualName)) {
+        return member.manualName ? 'Choose a location' : 'Home';
+    }
     return side === 'origin'
         ? going.value
             ? 'Live position'
@@ -265,7 +345,7 @@ const locationRows = computed(() => {
     const member = editingMember.value;
     if (!member) return [];
     return (['origin', 'destination'] as const)
-        .filter((side) => !rides.calendar || (side === 'origin') === going.value)
+        .filter((side) => (!rides.calendar && !member.manualName) || (side === 'origin') === going.value)
         .map((side) => ({
             side,
             label:
@@ -319,7 +399,7 @@ const locationOptions = computed(() => {
             value: null
         });
     }
-    if (!rides.calendar && side === 'origin' && going.value) {
+    if (!rides.calendar && !member.manualName && side === 'origin' && going.value) {
         const shared = rides.sharesWithMe(member.id);
         options.push({
             id: 'live',
@@ -343,7 +423,7 @@ const locationOptions = computed(() => {
             value: { source: 'home' }
         });
     }
-    if (!rides.calendar) {
+    if (!rides.calendar && !member.manualName) {
         options.push({
             id: 'place',
             icon: 'flag',
@@ -403,6 +483,100 @@ function tokenColor(index: number): string {
         <button type="button" class="text-primary font-medium" @click="loadDraft">Try again</button>
     </div>
     <div v-else class="mx-auto w-full max-w-[640px] space-y-5 px-4 pt-1 pb-8" data-ride-planner>
+        <div class="space-y-2">
+            <h2 v-if="savedName" class="type-title-md break-words">{{ savedName }}</h2>
+            <div class="flex flex-wrap gap-2">
+                <button
+                    type="button"
+                    class="type-label-lg bg-primary text-on-primary min-h-11 rounded-full px-4"
+                    @click="openSaveDialog"
+                >
+                    Save trip
+                </button>
+                <button
+                    type="button"
+                    class="type-label-lg bg-secondary-container text-on-secondary-container min-h-11 rounded-full px-4"
+                    @click="openSavedTrips"
+                >
+                    Saved trips
+                </button>
+            </div>
+            <p v-if="savedNotice" role="status" class="type-body-sm text-on-surface-variant">{{ savedNotice }}</p>
+        </div>
+
+        <Dialog v-if="savedDialog" centered labelledby="saved-ride-title" @close="closeSavedDialog">
+            <div class="space-y-4 p-6">
+                <h2 id="saved-ride-title" class="type-headline-sm">
+                    {{ savedDialog === 'save' ? 'Save trip' : 'Saved trips' }}
+                </h2>
+                <form v-if="savedDialog === 'save'" class="space-y-4" @submit.prevent="saveCurrentRide">
+                    <label class="type-label-lg block">
+                        Trip name
+                        <input
+                            v-model="tripName"
+                            required
+                            maxlength="80"
+                            :disabled="savedBusy"
+                            class="type-body-lg border-outline mt-1 min-h-12 w-full rounded-md border px-3"
+                        />
+                    </label>
+                    <p v-if="savedError" role="alert" class="type-body-sm text-error">{{ savedError }}</p>
+                    <div class="flex justify-end gap-2">
+                        <button
+                            type="button"
+                            class="type-label-lg text-primary min-h-11 px-4"
+                            @click="closeSavedDialog"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            class="type-label-lg bg-primary text-on-primary min-h-11 rounded-full px-4 disabled:opacity-40"
+                            :disabled="savedBusy || !tripName.trim()"
+                        >
+                            {{ savedBusy ? 'Saving…' : 'Save' }}
+                        </button>
+                    </div>
+                </form>
+                <div v-else class="space-y-3">
+                    <p v-if="savedBusy" role="status" class="type-body-md">Loading…</p>
+                    <p v-if="savedError" role="alert" class="type-body-sm text-error">{{ savedError }}</p>
+                    <p v-if="!savedBusy && !savedError && !savedTrips.length" class="type-body-md">
+                        No saved trips yet.
+                    </p>
+                    <ul v-if="savedTrips.length">
+                        <li v-for="trip in savedTrips" :key="trip.id">
+                            <button
+                                type="button"
+                                class="type-body-lg hover:bg-surface-container-high min-h-12 w-full rounded-md px-2 text-start break-words"
+                                :disabled="savedBusy"
+                                @click="openSavedRide(trip.id)"
+                            >
+                                {{ trip.name }}
+                            </button>
+                        </li>
+                    </ul>
+                    <div class="flex justify-end gap-2">
+                        <button
+                            v-if="savedError && !savedTrips.length"
+                            type="button"
+                            class="type-label-lg text-primary min-h-11 px-4"
+                            @click="openSavedTrips"
+                        >
+                            Try again
+                        </button>
+                        <button
+                            type="button"
+                            class="type-label-lg text-primary min-h-11 px-4"
+                            @click="closeSavedDialog"
+                        >
+                            Close
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Dialog>
+
         <!-- The trip: which way, and the place. -->
         <section class="space-y-3" aria-label="Trip">
             <SegmentedControl
@@ -1111,7 +1285,7 @@ function tokenColor(index: number): string {
                         : `Drop ${rides.objectOf(editingMember.id)} at`
                 }}
             </h2>
-            <div v-if="rides.calendar || places.length > 8" class="px-4 pt-1 pb-2">
+            <div v-if="rides.calendar || editingMember?.manualName || places.length > 8" class="px-4 pt-1 pb-2">
                 <RideLocationSearch v-model="locationQuery" label="Search for a location" />
             </div>
             <ul v-if="!locationQuery.trim()">

@@ -118,6 +118,176 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  SavedRideSummary? _currentSavedTrip;
+
+  Future<void> _saveTrip() async {
+    var name = _currentSavedTrip?.name ?? _c.eventTitle ?? _c.place?.name ?? '';
+    if (name.length > 80) name = name.substring(0, 80);
+    var saving = false;
+    String? error;
+    final saved = await showDialog<SavedRideSummary>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: const Text('Save trip'),
+          scrollable: true,
+          content: TextFormField(
+            initialValue: name,
+            autofocus: true,
+            enabled: !saving,
+            maxLength: 80,
+            decoration: InputDecoration(
+              labelText: 'Trip name',
+              errorText: error,
+            ),
+            onChanged: (value) => update(() => name = value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving || name.trim().isEmpty
+                  ? null
+                  : () async {
+                      update(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        final trip = await _c.saveRide(
+                          name.trim(),
+                          id: _currentSavedTrip?.id,
+                        );
+                        if (context.mounted &&
+                            ModalRoute.of(context)?.isCurrent == true) {
+                          Navigator.pop(context, trip);
+                        }
+                      } catch (failure) {
+                        if (!context.mounted) return;
+                        update(() {
+                          saving = false;
+                          error = _c.describeError(failure);
+                        });
+                      }
+                    },
+              child: Text(saving ? 'Saving…' : 'Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || saved == null) return;
+    setState(() => _currentSavedTrip = saved);
+    _say('Trip saved.');
+  }
+
+  Future<void> _showSavedTrips() async {
+    var trips = _c.listSavedRides();
+    var opening = false;
+    String? error;
+    final selected =
+        await showDialog<({SavedRideSummary trip, RideRequest setup})>(
+          context: context,
+          builder: (context) => StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+              title: const Text('Saved trips'),
+              scrollable: true,
+              content: SizedBox(
+                width: 360,
+                child: FutureBuilder<List<SavedRideSummary>>(
+                  future: trips,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const LinearProgressIndicator(
+                        semanticsLabel: 'Loading saved trips',
+                      );
+                    }
+                    if (snapshot.hasError) {
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_c.describeError(snapshot.error!)),
+                          TextButton(
+                            onPressed: () =>
+                                update(() => trips = _c.listSavedRides()),
+                            child: const Text('Try again'),
+                          ),
+                        ],
+                      );
+                    }
+                    final savedTrips = snapshot.data!;
+                    if (savedTrips.isEmpty) {
+                      return const Text('No saved trips yet.');
+                    }
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (opening)
+                          const LinearProgressIndicator(
+                            semanticsLabel: 'Opening saved trip',
+                          ),
+                        if (error != null) Text(error!),
+                        for (final trip in savedTrips)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(trip.name),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            enabled: !opening,
+                            onTap: opening
+                                ? null
+                                : () async {
+                                    update(() {
+                                      opening = true;
+                                      error = null;
+                                    });
+                                    try {
+                                      final setup = await _c.fetchSavedRide(
+                                        trip.id,
+                                      );
+                                      if (context.mounted &&
+                                          ModalRoute.of(context)?.isCurrent ==
+                                              true) {
+                                        Navigator.pop(context, (
+                                          trip: trip,
+                                          setup: setup,
+                                        ));
+                                      }
+                                    } catch (failure) {
+                                      if (!context.mounted) return;
+                                      update(() {
+                                        opening = false;
+                                        error = _c.describeError(failure);
+                                      });
+                                    }
+                                  },
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ),
+        );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _currentSavedTrip = selected.trip;
+      _hiddenRoutes.clear();
+      _soloRoute = null;
+      _fitRequest++;
+    });
+    _c.restoreSetup(selected.setup);
+  }
+
   bool get _going => _c.direction == RideDirection.toPlace;
 
   String get _placeName => _c.place?.name ?? 'the place';
@@ -145,7 +315,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           return choice.label ?? 'A pin';
       }
     }
-    if (_c.calendarRide && origin == _going) {
+    if ((_c.calendarRide || member.manualName != null) && origin == _going) {
       return member.manualName == null ? 'Home' : 'Choose a location';
     }
     if (origin) return _going ? 'Live location' : _placeName;
@@ -259,7 +429,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           title: origin
               ? 'Pick up ${_c.objectOf(member.id)} from'
               : 'Drop ${_c.objectOf(member.id)} at',
-          searchPlaces: _c.calendarRide,
+          searchPlaces: _c.calendarRide || member.manualName != null,
           searchResult: (result) => RideLocation.custom(
             latitude: result.point.latitude,
             longitude: result.point.longitude,
@@ -281,7 +451,10 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 selected: current == null,
                 value: noChoice,
               ),
-            if (origin && _going && !_c.calendarRide)
+            if (origin &&
+                _going &&
+                !_c.calendarRide &&
+                member.manualName == null)
               option(
                 key: 'location-option-live',
                 icon: Icons.my_location_rounded,
@@ -303,7 +476,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                 selected: current?.kind == RideLocationKind.home,
                 value: const RideLocation.home(),
               ),
-            if (!_c.calendarRide)
+            if (!_c.calendarRide && member.manualName == null)
               option(
                 key: 'location-option-place',
                 icon: Icons.flag_rounded,
@@ -374,10 +547,11 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             onRole: (driver) => _c.setDriver(member.id, driver),
             onSeats: (seats) => _c.setSeats(member.id, seats),
             onCar: (driverId) => _c.pinCar(member.id, driverId),
-            onPickFrom: !_c.calendarRide || _going
+            onPickFrom:
+                (!_c.calendarRide && member.manualName == null) || _going
                 ? () => _pickLocation(current.first, origin: true)
                 : null,
-            onPickTo: !_c.calendarRide || !_going
+            onPickTo: (!_c.calendarRide && member.manualName == null) || !_going
                 ? () => _pickLocation(current.first, origin: false)
                 : null,
             onDriverRequired: current.first.isDriver && !_c.allCarsAlwaysNeeded
@@ -619,7 +793,10 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                   right: 12,
                   child: _TopBar(
                     onBack: () => Navigator.of(context).maybePop(),
-                    title: _c.eventTitle ?? 'Group Ride Planner',
+                    title:
+                        _currentSavedTrip?.name ??
+                        _c.eventTitle ??
+                        'Group Ride Planner',
                   ),
                 ),
                 NotificationListener<DraggableScrollableNotification>(
@@ -649,6 +826,20 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
                         ),
                         children: [
                           const _Grabber(),
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              FilledButton(
+                                onPressed: _saveTrip,
+                                child: const Text('Save trip'),
+                              ),
+                              FilledButton.tonal(
+                                onPressed: _showSavedTrips,
+                                child: const Text('Saved trips'),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
                           _buildTrip(context),
                           const SizedBox(height: 20),
                           ..._buildResult(context, colors),

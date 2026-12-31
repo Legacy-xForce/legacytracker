@@ -1,5 +1,12 @@
-import { parseRidePlan, type RidePlan, type RideRequest } from '../lib/ride-plan';
-import { ApiError, trackerFetch } from './tracker';
+import {
+    parseRidePlan,
+    type RidePlan,
+    type RideRequest,
+    type RideSetup,
+    type SavedRide,
+    type SavedRideSummary
+} from '../lib/ride-plan';
+import { ApiError, trackerFetch, trackerJson } from './tracker';
 
 /** Asking phones for a fresh position can take the server up to 25 s. */
 const TIMEOUT_MS = 40_000;
@@ -122,4 +129,23 @@ export async function optimizeRide(request: RideRequest): Promise<RidePlan> {
         }
     }
     throw refusal(response.status, typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {});
+}
+
+const SAVED_RIDES = '/api/v1/rides/saved';
+
+export async function listSavedRides(): Promise<SavedRideSummary[]> {
+    return (await trackerJson<{ trips: SavedRideSummary[] }>(SAVED_RIDES)).trips;
+}
+
+export function fetchSavedRide(id: string): Promise<SavedRide> {
+    return trackerJson<SavedRide>(`${SAVED_RIDES}/${encodeURIComponent(id)}`);
+}
+
+export function saveRide(name: string, setup: RideSetup, id?: string): Promise<SavedRideSummary> {
+    const path = id ? `${SAVED_RIDES}/${encodeURIComponent(id)}` : SAVED_RIDES;
+    return trackerJson<SavedRideSummary>(path, {
+        method: id ? 'PUT' : 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name, setup })
+    });
 }

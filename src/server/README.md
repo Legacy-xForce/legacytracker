@@ -199,6 +199,16 @@ read-only tokens may call it. See `src/services/ride-planner.ts` and `docs/group
 |--------|---------------------------|-------------|
 | `POST` | `/api/v1/rides/optimize`  | Body `{ "trip": { "direction": "to_place" \| "from_place", "place": { "checkpoint_id" \| "latitude", "longitude", "label"? }, "depart_at"? }, "mode": "fastest_total" \| "balanced_detours", "alpha"?, "refresh_stale"?, "participants": [{ "user_id", "manual_name"?, "role": "driver" \| "passenger", "passenger_seats"?, "driver_required"?, "preferred_driver_id"?, "origin"?, "destination"? }] }` where a location is `{ "source": "live" \| "home" \| "place" }`, `{ "source": "checkpoint", "checkpoint_id" }` or `{ "source": "custom", "latitude", "longitude", "label"? }`. Returns `{ "routes": [{ "driver_id", "seats_used", "seats_total", "total_duration_s", "total_distance_m", "direct_duration_s", "polyline" (precision 6), "google_maps_url", "stops": [{ "type": "start" \| "pickup" \| "dropoff" \| "destination", "user_id", "label", "latitude", "longitude", "eta", "leg_duration_s", "detour_delta_s", "location_source", "fix_age_s", "passenger_ids"? }] }], "warnings": [{ "code", "user_id"?, "message" }], "optimal", "routing": "osrm" \| "estimate", … }`. `400` on a malformed body (more than 25 people or 6 drivers, no driver, a lock on a non-driver…); `403 { "error": "not_sharing", "user_ids" }` when `live` is asked for someone who hides from you; `404` for an unknown user or place; `422` when no plan exists (`unresolvable_location` with `problems`, or `no_feasible_plan` with an `insufficient_seats` or `pin_infeasible` warning). Warnings: `stale_gps_location`, `routing_estimated`, `unroutable_location`, `solver_timeout`, `maps_url_truncated`. |
 
+Saved trips belong to the signed-in account. Saving a trip stores its planner setup, including location choices.
+The planner recalculates routes when the saved setup is opened. Creating or updating a trip needs a write session.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v1/rides/saved` | Returns `{ "trips": [{ "id", "name" }] }` in newest-first order. |
+| `POST` | `/api/v1/rides/saved` | Accepts `{ "name", "setup" }`. Names may have up to 80 characters. Draft setups may have a null `trip.place` and an empty `participants` array. Returns `201` with `{ "id", "name" }`. |
+| `GET` | `/api/v1/rides/saved/:id` | Returns `{ "id", "name", "setup" }` or `404` if the account has no trip with that ID. |
+| `PUT` | `/api/v1/rides/saved/:id` | Replaces the name and setup using the same body as creation. Returns `{ "id", "name" }` or `404`. |
+
 Calendar participants without Tracker profiles use request-local ids of the form `calendar:<participant id>` and the optional `manual_name` field. Specify a custom location or checkpoint on the home side of the trip for each of these participants. The authenticated `GET /api/v1/rides/profiles?ids=<comma-separated account ids>` endpoint returns the matching Tracker ids and home checkpoint ids for up to 25 accounts.
 
 Going to a place, people start from their live position (or `home`, or a pin) and arrive at `trip.place`; coming

@@ -41,8 +41,10 @@ export interface RideRequest {
   participants: ParsedParticipant[];
 }
 
-export type RideRequestResult =
-  { ok: true; value: RideRequest } | { ok: false; error: string };
+type RideDraft = Omit<RideRequest, "place"> & { place: ParsedPlace | null };
+
+export type RideRequestResult<T = RideRequest> =
+  { ok: true; value: T } | { ok: false; error: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_LABEL_LENGTH = 80;
@@ -118,6 +120,20 @@ function parseSpec(raw: unknown, path: string): LocationSpec | Error | null {
 
 /** Checks the body of `POST /api/v1/rides/optimize`. Nothing here touches the database. */
 export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
+  const parsed = parseRideSetup(body, now, false);
+  if (!parsed.ok) return parsed;
+  const { place } = parsed.value;
+  return place
+    ? { ok: true, value: { ...parsed.value, place } }
+    : fail("trip.place is required");
+}
+
+/** A saved trip may still be missing choices needed by the optimizer. */
+export function parseRideSetup(
+  body: unknown,
+  now: Date,
+  draft = true,
+): RideRequestResult<RideDraft> {
   if (!isObject(body)) return fail("Invalid body");
 
   const trip = body.trip;
@@ -126,31 +142,37 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
     return fail("trip.direction must be to_place or from_place");
   }
   const rawPlace = trip.place;
-  if (!isObject(rawPlace)) return fail("trip.place is required");
-  let place: ParsedPlace;
-  const placeLabel = label(rawPlace.label, "trip.place.label");
-  if (placeLabel instanceof Error) return fail(placeLabel.message);
-  if (rawPlace.checkpoint_id !== undefined && rawPlace.checkpoint_id !== null) {
+  let place: ParsedPlace | null = null;
+  if (isObject(rawPlace)) {
+    const placeLabel = label(rawPlace.label, "trip.place.label");
+    if (placeLabel instanceof Error) return fail(placeLabel.message);
     if (
-      typeof rawPlace.checkpoint_id !== "string" ||
-      !UUID.test(rawPlace.checkpoint_id)
+      rawPlace.checkpoint_id !== undefined &&
+      rawPlace.checkpoint_id !== null
     ) {
-      return fail("trip.place.checkpoint_id must be a uuid");
+      if (
+        typeof rawPlace.checkpoint_id !== "string" ||
+        !UUID.test(rawPlace.checkpoint_id)
+      ) {
+        return fail("trip.place.checkpoint_id must be a uuid");
+      }
+      place = {
+        checkpointId: rawPlace.checkpoint_id.toLowerCase(),
+        latitude: null,
+        longitude: null,
+        label: placeLabel,
+      };
+    } else {
+      const point = coordinates(rawPlace, "trip.place");
+      if (point instanceof Error) {
+        return fail(
+          "trip.place needs a checkpoint_id or a latitude and longitude",
+        );
+      }
+      place = { checkpointId: null, ...point, label: placeLabel };
     }
-    place = {
-      checkpointId: rawPlace.checkpoint_id.toLowerCase(),
-      latitude: null,
-      longitude: null,
-      label: placeLabel,
-    };
-  } else {
-    const point = coordinates(rawPlace, "trip.place");
-    if (point instanceof Error) {
-      return fail(
-        "trip.place needs a checkpoint_id or a latitude and longitude",
-      );
-    }
-    place = { checkpointId: null, ...point, label: placeLabel };
+  } else if (!draft || rawPlace != null) {
+    return fail("trip.place is required");
   }
 
   let departAt: Date | null = null;
@@ -160,7 +182,7 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
     if (parsed === null || Number.isNaN(parsed.getTime())) {
       return fail("trip.depart_at must be an ISO 8601 date");
     }
-    if (parsed.getTime() - now.getTime() > MAX_DEPART_AHEAD_MS) {
+    if (!draft && parsed.getTime() - now.getTime() > MAX_DEPART_AHEAD_MS) {
       return fail("trip.depart_at is too far ahead");
     }
     departAt = parsed;
@@ -192,7 +214,10 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
     return fail("refresh_stale must be a boolean");
   }
 
-  if (!Array.isArray(body.participants) || body.participants.length === 0) {
+  if (
+    !Array.isArray(body.participants) ||
+    (!draft && body.participants.length === 0)
+  ) {
     return fail("participants must be a non-empty array");
   }
   if (body.participants.length > MAX_PARTICIPANTS) {
@@ -274,8 +299,9 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
       const homeSide = trip.direction === "to_place" ? origin : destination;
       const venueSide = trip.direction === "to_place" ? destination : origin;
       if (
-        (homeSide?.source !== "custom" && homeSide?.source !== "checkpoint") ||
-        (venueSide !== null && venueSide.source !== "place")
+        !draft &&
+        ((homeSide?.source !== "custom" && homeSide?.source !== "checkpoint") ||
+          (venueSide !== null && venueSide.source !== "place"))
       ) {
         return fail(
           `${path}: choose a pickup or drop-off point for the manual participant`,
@@ -299,9 +325,9 @@ export function parseRideRequest(body: unknown, now: Date): RideRequestResult {
   }
 
   const drivers = participants.filter((p) => p.role === "driver");
-  if (drivers.length === 0)
+  if (!draft && drivers.length === 0)
     return fail("At least one participant must be a driver");
-  if (drivers.length > MAX_DRIVERS)
+  if (!draft && drivers.length > MAX_DRIVERS)
     return fail(`At most ${MAX_DRIVERS} drivers`);
   for (const p of participants) {
     if (

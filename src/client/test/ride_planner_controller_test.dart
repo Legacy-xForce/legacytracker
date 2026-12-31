@@ -62,7 +62,7 @@ RideCar _car(String driver, List<RideStop> stops) => RideCar(
 );
 
 /// Answers from a script and remembers what it was asked.
-class _FakeRides implements RideService {
+class _FakeRides extends Fake implements RideService {
   @override
   void close() {}
 

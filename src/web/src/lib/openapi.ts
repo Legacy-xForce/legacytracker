@@ -40,6 +40,31 @@ const rideRequestExample = {
     ]
 };
 
+const savedRideExample = { id: '85727010-10b1-42b0-8d86-289198fce8e7', name: 'Lakeside Cabin' };
+const savedRideSetupExample = {
+    trip: rideRequestExample.trip,
+    mode: rideRequestExample.mode,
+    participants: rideRequestExample.participants
+};
+const savedRideBody = {
+    required: true,
+    description:
+        'The setup uses the ride planner request fields. A draft can have a null place and an empty participant list.',
+    content: {
+        'application/json': {
+            schema: {
+                type: 'object',
+                required: ['name', 'setup'],
+                properties: {
+                    name: { type: 'string', minLength: 1, maxLength: 80 },
+                    setup: { type: 'object' }
+                }
+            },
+            example: { name: savedRideExample.name, setup: savedRideSetupExample }
+        }
+    }
+};
+
 const rideResponseExample = {
     direction: 'to_place',
     mode: 'balanced_detours',
@@ -336,6 +361,69 @@ export const openApiDocument = {
                         }
                     },
                     '404': { description: 'No checkpoint has that id.' },
+                    ...commonErrors
+                }
+            }
+        },
+        '/api/v1/rides/saved': {
+            get: {
+                tags: ['Group rides'],
+                operationId: 'list-saved-rides',
+                summary: 'List the signed-in account’s saved trips',
+                security: sessionOnly,
+                responses: {
+                    '200': {
+                        description: 'Trip IDs and names, newest first.',
+                        content: { 'application/json': { example: { trips: [savedRideExample] } } }
+                    },
+                    ...commonErrors
+                }
+            },
+            post: {
+                tags: ['Group rides'],
+                operationId: 'create-saved-ride',
+                summary: 'Save a named trip',
+                security: sessionOnly,
+                requestBody: savedRideBody,
+                responses: {
+                    '201': {
+                        description: 'The saved trip ID and name.',
+                        content: { 'application/json': { example: savedRideExample } }
+                    },
+                    ...commonErrors
+                }
+            }
+        },
+        '/api/v1/rides/saved/{id}': {
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+            get: {
+                tags: ['Group rides'],
+                operationId: 'get-saved-ride',
+                summary: 'Open a saved trip',
+                security: sessionOnly,
+                responses: {
+                    '200': {
+                        description: 'The trip name and planner setup.',
+                        content: {
+                            'application/json': { example: { ...savedRideExample, setup: savedRideSetupExample } }
+                        }
+                    },
+                    '404': { description: 'The signed-in account has no saved trip with that ID.' },
+                    ...commonErrors
+                }
+            },
+            put: {
+                tags: ['Group rides'],
+                operationId: 'update-saved-ride',
+                summary: 'Update a saved trip',
+                security: sessionOnly,
+                requestBody: savedRideBody,
+                responses: {
+                    '200': {
+                        description: 'The saved trip ID and updated name.',
+                        content: { 'application/json': { example: savedRideExample } }
+                    },
+                    '404': { description: 'The signed-in account has no saved trip with that ID.' },
                     ...commonErrors
                 }
             }

@@ -108,6 +108,46 @@ RideService _service(http.Response Function(http.Request) answer) =>
     );
 
 void main() {
+  test(
+    'saves, lists and reopens the same trip setup on another client',
+    () async {
+      final setup = _request(direction: RideDirection.fromPlace);
+      final calls = <String>[];
+      Map<String, dynamic>? stored;
+      http.Response server(http.Request request) {
+        expect(request.headers['authorization'], 'Bearer session-token');
+        calls.add('${request.method} ${request.url.path}');
+        const summary = {'id': 'trip-1', 'name': 'Weekend away'};
+        if (request.method == 'POST') {
+          stored = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(stored!['name'], 'Weekend away');
+          return http.Response(jsonEncode(summary), 201, headers: _json);
+        }
+        final data = request.url.path.endsWith('/trip-1')
+            ? {...summary, 'setup': stored!['setup']}
+            : {
+                'trips': [summary],
+              };
+        return http.Response(jsonEncode(data), 200, headers: _json);
+      }
+
+      final writer = _service(server);
+      final reader = _service(server);
+      addTearDown(writer.close);
+      addTearDown(reader.close);
+      final saved = await writer.save('session-token', 'Weekend away', setup);
+      final list = await reader.listSaved('session-token');
+      expect(list.single.name, saved.name);
+      final reopened = await reader.fetchSaved('session-token', list.single.id);
+      expect(reopened.toJson(), setup.toJson());
+      expect(calls, [
+        'POST /api/v1/rides/saved',
+        'GET /api/v1/rides/saved',
+        'GET /api/v1/rides/saved/trip-1',
+      ]);
+    },
+  );
+
   group('decodePolyline', () {
     test('reads precision 6 from the server', () {
       final points = decodePolyline(_line);

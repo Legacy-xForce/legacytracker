@@ -15,6 +15,7 @@ import type {
     RideMode,
     RidePlan,
     RideRequest,
+    RideSetup,
     RideStop,
     RideWarning
 } from '../lib/ride-plan';
@@ -180,7 +181,12 @@ export const useRidesStore = defineStore('rides', () => {
 
     function nameOf(userId: string): string {
         if (isYou(userId)) return 'You';
-        return calendar.value?.names.get(userId) ?? peers.peers.get(userId)?.name ?? 'Someone';
+        return (
+            calendar.value?.names.get(userId) ??
+            member(userId)?.manualName ??
+            peers.peers.get(userId)?.name ??
+            'Someone'
+        );
     }
 
     /** How a sentence refers to `userId` as the object ("pick up you"). */
@@ -262,7 +268,7 @@ export const useRidesStore = defineStore('rides', () => {
         const blocked: RideBlocker[] = [];
         for (const member of members.value) {
             const name = nameOf(member.id);
-            if (calendar.value) {
+            if (calendar.value || member.manualName) {
                 const going = direction.value === 'to_place';
                 const homeSide = going ? member.origin : member.destination;
                 const canUseHome = !member.manualName && hasHome(member.id);
@@ -339,19 +345,26 @@ export const useRidesStore = defineStore('rides', () => {
     }
 
     function buildRequest(refreshStale = false): RideRequest {
+        const setup = buildSetup(refreshStale);
+        return { ...setup, trip: { ...setup.trip, place: setup.trip.place! } };
+    }
+
+    function buildSetup(refreshStale = false, saving = false): RideSetup {
         return {
             trip: {
                 direction: direction.value,
                 place: searchedPlace.value
                     ? { ...searchedPlace.value, label: searchedPlace.value.label.slice(0, 80) }
-                    : { checkpoint_id: place.value!.id },
+                    : placeId.value
+                      ? { checkpoint_id: placeId.value }
+                      : null,
                 ...(departAt.value !== null ? { depart_at: new Date(departAt.value).toISOString() } : {})
             },
             mode: mode.value,
             ...(avoidHighways.value ? { avoid_highways: true } : {}),
             ...(refreshStale ? { refresh_stale: true } : {}),
             participants: members.value.map((member) => {
-                const origin = effectiveOrigin(member);
+                const origin = saving && !calendar.value ? member.origin : effectiveOrigin(member);
                 const driverId = effectiveDriverId(member);
                 return {
                     user_id: member.id,
@@ -367,6 +380,34 @@ export const useRidesStore = defineStore('rides', () => {
                 };
             })
         };
+    }
+
+    function savedSetup(): RideSetup {
+        return buildSetup(false, true);
+    }
+
+    function restoreSetup(setup: RideSetup) {
+        reset();
+        direction.value = setup.trip.direction;
+        mode.value = setup.mode;
+        avoidHighways.value = setup.avoid_highways ?? false;
+        departAt.value = setup.trip.depart_at ? Date.parse(setup.trip.depart_at) : null;
+        const savedPlace = setup.trip.place;
+        if (savedPlace) {
+            if ('checkpoint_id' in savedPlace) placeId.value = savedPlace.checkpoint_id;
+            else searchedPlace.value = savedPlace;
+        }
+        members.value = setup.participants.map((person) => ({
+            ...newMember(person.user_id, person.role === 'driver'),
+            manualName: person.manual_name,
+            driverRequired: person.driver_required,
+            passengerSeats: person.passenger_seats ?? DEFAULT_PASSENGER_SEATS,
+            pinnedDriverId: person.preferred_driver_id ?? null,
+            overridesCalendarCar: !!person.preferred_driver_id,
+            origin: person.origin ?? null,
+            destination: person.destination ?? null
+        }));
+        changed();
     }
 
     // --- Planning. ---
@@ -759,6 +800,8 @@ export const useRidesStore = defineStore('rides', () => {
         refreshPositions,
         retry,
         buildRequest,
+        savedSetup,
+        restoreSetup,
         effectiveOrigin,
         nameOf,
         objectOf,

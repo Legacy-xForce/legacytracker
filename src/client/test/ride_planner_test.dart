@@ -124,10 +124,35 @@ RidePlan _returnPlan() => RidePlan.fromJson({
   'warnings': const <Map<String, dynamic>>[],
 });
 
-class _FakeRides implements RideService {
+class _FakeRides extends Fake implements RideService {
   final List<RideRequest> requests = [];
   Object? failure;
   RidePlan plan = _plan();
+
+  final saved = <String, (SavedRideSummary, RideRequest)>{};
+
+  @override
+  Future<SavedRideSummary> save(
+    String accessToken,
+    String name,
+    RideRequest setup, {
+    String? id,
+  }) async {
+    final summary = SavedRideSummary(
+      id: id ?? 'saved-${saved.length}',
+      name: name,
+    );
+    saved[summary.id] = (summary, setup);
+    return summary;
+  }
+
+  @override
+  Future<List<SavedRideSummary>> listSaved(String accessToken) async =>
+      saved.values.map((entry) => entry.$1).toList();
+
+  @override
+  Future<RideRequest> fetchSaved(String accessToken, String id) async =>
+      saved[id]!.$2;
 
   @override
   void close() {}
@@ -251,6 +276,35 @@ void main() {
     await choosePlace(tester);
     await addPeople(tester, ['bob']);
   }
+
+  testWidgets('saves a named draft and reopens its settings', (tester) async {
+    final controller = await pumpPlanner(tester);
+    controller.setAvoidHighways(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save trip'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Weekend away');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing);
+    controller.setAvoidHighways(false);
+    await tester.pump();
+    await tester.tap(find.text('Saved trips'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Weekend away'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.avoidHighways, isTrue);
+    expect(controller.place, isNull);
+    expect(find.text('Weekend away'), findsOneWidget);
+  });
 
   testWidgets('the map places a rider at home or at their latest shared fix', (
     tester,
