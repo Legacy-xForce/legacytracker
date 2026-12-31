@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme.dart';
@@ -14,6 +15,11 @@ import '../../data/models/checkpoint.dart';
 import '../../data/models/ride_plan.dart';
 import '../../data/models/user_model.dart';
 import '../../data/network/mapbox_token_service.dart';
+import '../../data/network/mapbox_token_gate.dart';
+import '../tracking/map_settings.dart';
+import '../tracking/map_variant.dart';
+import '../tracking/widgets/mapbox_map.dart';
+import '../tracking/widgets/tracking_map_layer.dart';
 import '../../data/network/place_search_service.dart';
 import '../../data/network/nominatim.dart';
 import '../tracking/tracking_controller.dart';
@@ -349,8 +355,12 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) =>
-          _AddPeopleSheet(candidates: _c.candidates, controller: _c),
+      builder: (_) => _AddPeopleSheet(
+        candidates: _c.candidates,
+        controller: _c,
+        tokenService: widget.tokenService,
+        devToken: widget.devToken,
+      ),
     );
     if (picked != null && picked.isNotEmpty) _c.addMembers(picked);
   }
@@ -2191,10 +2201,17 @@ class _PersonSheet extends StatelessWidget {
 
 /// Pick several people at once, marking drivers on the way.
 class _AddPeopleSheet extends StatefulWidget {
-  const _AddPeopleSheet({required this.candidates, required this.controller});
+  const _AddPeopleSheet({
+    required this.candidates,
+    required this.controller,
+    this.tokenService,
+    this.devToken = '',
+  });
 
   final List<UserProfile> candidates;
   final RidePlannerController controller;
+  final MapboxTokenService? tokenService;
+  final String devToken;
 
   @override
   State<_AddPeopleSheet> createState() => _AddPeopleSheetState();
@@ -2316,6 +2333,43 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const Text('Select nearby people'),
+                      TextButton(
+                        onPressed:
+                            widget.tokenService == null &&
+                                widget.devToken.isEmpty
+                            ? null
+                            : () async {
+                                final self =
+                                    widget.controller.self.lastLocation;
+                                final result = await Navigator.of(context)
+                                    .push<(LatLng, double)>(
+                                      MaterialPageRoute(
+                                        builder: (_) => _RideRadiusMap(
+                                          initialCenter: self == null
+                                              ? const LatLng(42.5, 12.5)
+                                              : LatLng(
+                                                  self.latitude,
+                                                  self.longitude,
+                                                ),
+                                          initialRadius:
+                                              double.tryParse(_radius) ?? 5,
+                                          tokenService: widget.tokenService,
+                                          devToken: widget.devToken,
+                                        ),
+                                      ),
+                                    );
+                                if (!mounted || result == null) return;
+                                setState(() {
+                                  _useSelf = false;
+                                  _latitude = result.$1.latitude.toString();
+                                  _longitude = result.$1.longitude.toString();
+                                  _radius = result.$2.toStringAsFixed(1);
+                                });
+                                _selectNearby();
+                              },
+                        child: const Text('Choose area on map'),
+                      ),
+
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Use my current position'),
@@ -2326,7 +2380,9 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                         Row(
                           children: [
                             Expanded(
-                              child: TextField(
+                              child: TextFormField(
+                                key: ValueKey('latitude-$_latitude'),
+                                initialValue: _latitude,
                                 decoration: const InputDecoration(
                                   labelText: 'Latitude',
                                 ),
@@ -2339,7 +2395,9 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                               ),
                             ),
                             Expanded(
-                              child: TextField(
+                              child: TextFormField(
+                                key: ValueKey('longitude-$_longitude'),
+                                initialValue: _longitude,
                                 decoration: const InputDecoration(
                                   labelText: 'Longitude',
                                 ),
@@ -2354,7 +2412,8 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
                           ],
                         ),
                       TextFormField(
-                        initialValue: '5',
+                        key: ValueKey('radius-$_radius'),
+                        initialValue: _radius,
                         decoration: const InputDecoration(
                           labelText: 'Radius (km)',
                         ),
@@ -2458,6 +2517,123 @@ class _AddPeopleSheetState extends State<_AddPeopleSheet> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _RideRadiusMap extends StatefulWidget {
+  const _RideRadiusMap({
+    required this.initialCenter,
+    required this.initialRadius,
+    this.tokenService,
+    required this.devToken,
+  });
+  final LatLng initialCenter;
+  final double initialRadius;
+  final MapboxTokenService? tokenService;
+  final String devToken;
+  @override
+  State<_RideRadiusMap> createState() => _RideRadiusMapState();
+}
+
+class _RideRadiusMapState extends State<_RideRadiusMap> {
+  late LatLng center = widget.initialCenter;
+  late double radius = widget.initialRadius.clamp(0.1, 50);
+  final scene = MapScene();
+  String? sceneSpec;
+  void sync() {
+    final spec =
+        '${center.latitude},${center.longitude},$radius,${Theme.of(context).colorScheme.primary.toARGB32()}';
+    if (spec == sceneSpec) return;
+    sceneSpec = spec;
+    scene.checkpoints = [
+      MapCheckpointOverlay(
+        id: 'ride-radius',
+        center: center,
+        radiusMeters: radius * 1000,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+    ];
+    scene.markChanged();
+  }
+
+  @override
+  void dispose() {
+    scene.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    sync();
+    final settings = context.watch<MapSettings?>();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Choose an area')),
+      body: Column(
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                MapboxTokenGate(
+                  service: widget.tokenService,
+                  devToken: widget.devToken,
+                  builder: (context, session) => MapboxMapWidget(
+                    key: ValueKey('radius-map-${session.generation}'),
+                    accessToken: session.token,
+                    initialCenter: widget.initialCenter,
+                    initialZoom: 11,
+                    style: settings?.defaultLayer ?? MapLayer.standard,
+                    lightPreset: resolveMapPreset(
+                      settings?.mapVariant ?? MapVariant.auto,
+                      DateTime.now(),
+                    ),
+                    scene: scene,
+                    onLoadError: (_) => session.recover(),
+                    onCameraChanged: (state) {
+                      center = LatLng(
+                        state.center.coordinates.lat.toDouble(),
+                        state.center.coordinates.lng.toDouble(),
+                      );
+                      sync();
+                    },
+                  ),
+                ),
+                IgnorePointer(
+                  child: Center(
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 28,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  const Text('Move the map to choose the center'),
+                  Text('Radius: ${radius.toStringAsFixed(1)} km'),
+                  Slider(
+                    value: radius,
+                    min: 0.1,
+                    max: 50,
+                    onChanged: (value) => setState(() => radius = value),
+                  ),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(context).pop((center, radius)),
+                    child: const Text('Use this area'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

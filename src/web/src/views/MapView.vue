@@ -107,6 +107,7 @@ const groupIds = ref<string[] | null>(null);
 const view = ref<'people' | 'group' | 'person' | 'history' | 'travel' | 'places' | 'ride'>('people');
 // The saved place being drawn in the editor, and what is under the crosshair meanwhile.
 const placeDraft = ref<PlaceDraft | null>(null);
+const rideRadiusDraft = ref<PlaceDraft | null>(null);
 const crosshair = ref<{ latitude: number; longitude: number } | null>(null);
 const draftLayer = ref<InstanceType<typeof PlaceDraftLayer> | null>(null);
 
@@ -205,6 +206,7 @@ function back() {
 watch(view, (now) => {
     if (now !== 'places') placeDraft.value = null;
     if (now !== 'ride') rideSheetFull.value = false;
+    if (now !== 'ride') rideRadiusDraft.value = null;
 });
 
 function showPlaces() {
@@ -458,6 +460,11 @@ watch(replaying, (isReplaying) => {
                 :draft="placeDraft"
                 @move="onCrosshair"
             />
+            <PlaceDraftLayer
+                v-if="view === 'ride' && rideRadiusDraft && !replaying"
+                :draft="rideRadiusDraft"
+                @move="onCrosshair"
+            />
             <RideLayer
                 v-if="view === 'ride' && !replaying"
                 :plan="rides.plan"
@@ -484,7 +491,7 @@ watch(replaying, (isReplaying) => {
 
         <!-- The point a saved place is set on, in the middle of the part of the map nothing covers. -->
         <div
-            v-if="placeDraft && view === 'places'"
+            v-if="(placeDraft && view === 'places') || (rideRadiusDraft && view === 'ride')"
             class="pointer-events-none absolute z-[1000] flex items-center justify-center"
             :style="{
                 top: `${insets.top}px`,
@@ -733,7 +740,13 @@ watch(replaying, (isReplaying) => {
                 "
             >
                 <LocationHistory v-if="view === 'history'" />
-                <RidePlanner v-else-if="view === 'ride'" :calendar-link="eventRide" :sidebar="wide" />
+                <RidePlanner
+                    v-else-if="view === 'ride'"
+                    :calendar-link="eventRide"
+                    :sidebar="wide"
+                    :cursor="crosshair"
+                    @radius-draft="rideRadiusDraft = $event"
+                />
                 <TravelLeaderboard
                     v-else-if="view === 'travel'"
                     :self-id="selfId"

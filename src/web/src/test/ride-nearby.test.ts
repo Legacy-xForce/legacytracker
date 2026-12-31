@@ -50,14 +50,26 @@ it('selects only visible people within the radius and adds a named guest', async
     expect(dialog.get('[data-add-member="near"]').attributes('aria-pressed')).toBe('true');
     expect(dialog.get('[data-add-member="far"]').attributes('aria-pressed')).toBe('false');
     expect(dialog.get('[data-add-member="hidden"]').attributes('aria-pressed')).toBe('false');
-    await dialog.get('select').setValue('point');
-    const coordinates = dialog.findAll('input[type="number"]');
+    await wrapper.setProps({ cursor: { latitude: 43, longitude: 10 } });
+    await buttons.find((b) => b.text() === 'Choose area on map')!.trigger('click');
+    await wrapper.setProps({ cursor: { latitude: 44, longitude: 10 } });
+    expect(wrapper.emitted('radius-draft')?.at(-1)?.[0]).toMatchObject({ latitude: 44, longitude: 10, radius: 5000 });
+    await wrapper
+        .findAll('button')
+        .find((b) => b.text() === 'Use this area')!
+        .trigger('click');
+    const updatedDialog = new DOMWrapper(document.body).get('[role="dialog"]');
+    await updatedDialog.get('select').setValue('point');
+    const coordinates = updatedDialog.findAll('input[type="number"]');
     await coordinates[0].setValue('44');
     await coordinates[1].setValue('10');
-    await buttons.find((b) => b.text() === 'Select people in radius')!.trigger('click');
-    expect(dialog.get('[data-add-member="far"]').attributes('aria-pressed')).toBe('true');
-    await dialog.get('input[placeholder="Guest name"]').setValue(' Pat ');
-    await dialog.get('form').trigger('submit');
+    await updatedDialog
+        .findAll('button')
+        .find((b) => b.text() === 'Select people in radius')!
+        .trigger('click');
+    expect(updatedDialog.get('[data-add-member="far"]').attributes('aria-pressed')).toBe('true');
+    await updatedDialog.get('input[placeholder="Guest name"]').setValue(' Pat ');
+    await updatedDialog.get('form').trigger('submit');
     const rides = useRidesStore();
     const guest = rides.members.find((m) => m.manualName === 'Pat')!;
     expect(rides.members.some((m) => m.id === 'near')).toBe(true);

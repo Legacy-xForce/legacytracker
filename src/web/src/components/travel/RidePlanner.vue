@@ -21,6 +21,7 @@ import RideLocationSearch from './RideLocationSearch.vue';
 import RidePickerOption from './RidePickerOption.vue';
 import SegmentedControl from '../ui/SegmentedControl.vue';
 import RideTimePicker from './RideTimePicker.vue';
+import type { PlaceDraft } from '../places/PlaceDraftLayer.vue';
 import { useCheckpointsStore, type Checkpoint } from '../../stores/checkpoints';
 import { MAX_DRIVERS, MAX_PASSENGER_SEATS, MAX_PEOPLE, useRidesStore, type RideMember } from '../../stores/rides';
 
@@ -33,7 +34,13 @@ const ROLES = [
     { id: 'driver', label: 'Driver', icon: 'directionsCar' }
 ] as const;
 
-const props = defineProps<{ calendarLink?: CalendarRideLink | null; sidebar?: boolean }>();
+const props = defineProps<{
+    calendarLink?: CalendarRideLink | null;
+    sidebar?: boolean;
+    cursor?: { latitude: number; longitude: number } | null;
+}>();
+const emit = defineEmits<{ 'radius-draft': [draft: PlaceDraft | null] }>();
+const pickingRadius = ref(false);
 const sheet = ref<'place' | 'depart' | 'add' | 'person' | null>(null);
 const editingId = ref<string | null>(null);
 const locationSide = ref<'origin' | 'destination' | null>(null);
@@ -111,11 +118,42 @@ watch(activeSearch, (value) => {
 watch(() => props.calendarLink, loadDraft, { immediate: true });
 
 onBeforeUnmount(() => {
+    emit('radius-draft', null);
     importSequence++;
     searchSequence++;
     clearTimeout(searchTimer);
     rides.reset();
 });
+watch([pickingRadius, () => props.cursor, radiusKm], () => {
+    const point = props.cursor;
+    if (pickingRadius.value && point) {
+        radiusLat.value = point.latitude;
+        radiusLng.value = point.longitude;
+        emit('radius-draft', { id: null, ...point, radius: radiusKm.value * 1000 });
+    }
+});
+
+function startRadiusMap() {
+    radiusKm.value = Number.isFinite(radiusKm.value) ? Math.min(50, Math.max(0.1, radiusKm.value)) : 5;
+    const self = peers.peers.get(rides.selfId);
+    const point =
+        props.cursor ??
+        (self && hasPosition(self)
+            ? { latitude: self.latitude!, longitude: self.longitude! }
+            : { latitude: 0, longitude: 0 });
+    radiusLat.value = point.latitude;
+    radiusLng.value = point.longitude;
+    radiusCenter.value = 'point';
+    pickingRadius.value = true;
+    emit('radius-draft', { id: null, ...point, radius: radiusKm.value * 1000 });
+    sheet.value = null;
+}
+
+function finishRadiusMap() {
+    pickingRadius.value = false;
+    emit('radius-draft', null);
+    sheet.value = 'add';
+}
 function pickSearchResult(place: PlaceResult) {
     rides.setSearchedPlace(place);
     query.value = '';
@@ -414,6 +452,16 @@ function tokenColor(index: number): string {
 </script>
 
 <template>
+    <div v-if="pickingRadius" class="bg-surface-container-high space-y-3 rounded-xl p-4">
+        <p class="type-title-md">Move the map to choose the center</p>
+        <label class="type-body-sm block"
+            >Radius: {{ radiusKm }} km
+            <input v-model.number="radiusKm" type="range" min="0.1" max="50" step="0.1" class="w-full" />
+        </label>
+        <button type="button" class="primary-action rounded-full px-5 py-3" @click="finishRadiusMap">
+            Use this area
+        </button>
+    </div>
     <div v-if="importing" class="mx-auto w-full max-w-[640px] px-4 pt-1 pb-8" role="status">
         <span class="sr-only">Loading the Calendar carpool</span>
         <div class="space-y-3 motion-safe:animate-pulse" aria-hidden="true">
@@ -657,6 +705,9 @@ function tokenColor(index: number): string {
                 <h2 id="ride-add-title" class="type-title-lg font-bold">Who's coming?</h2>
                 <div class="bg-surface-container-high space-y-2 rounded-xl p-3">
                     <p class="type-title-sm">Select nearby people</p>
+                    <button type="button" class="text-primary type-label-lg block" @click="startRadiusMap">
+                        Choose area on map
+                    </button>
                     <label class="type-body-sm"
                         >Center
                         <select v-model="radiusCenter" class="bg-surface-container-highest rounded p-2">
