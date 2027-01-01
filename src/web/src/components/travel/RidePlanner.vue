@@ -1020,8 +1020,9 @@ function tokenColor(index: number): string {
             <ul>
                 <li v-for="place in matchingLocationPlaces" :key="place.id">
                     <RidePickerOption
-                        :label="[place.emoji, place.name].filter(Boolean).join(' ')"
+                        :label="place.name"
                         icon="pinDrop"
+                        :emoji="place.emoji"
                         :selected="
                             currentLocation?.source === 'checkpoint' && currentLocation.checkpoint_id === place.id
                         "

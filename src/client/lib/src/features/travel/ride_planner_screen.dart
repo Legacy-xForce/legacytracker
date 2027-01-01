@@ -243,6 +243,7 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           required IconData icon,
           required String title,
           String? subtitle,
+          String? emoji,
           required bool selected,
           required Object? value,
           bool enabled = true,
@@ -256,6 +257,9 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
             background: selected
                 ? scheme.primaryAction
                 : scheme.surfaceContainerHighest,
+            child: emoji == null || emoji.isEmpty
+                ? null
+                : Text(emoji, style: theme.textTheme.titleMedium),
           ),
           title: Text(title),
           subtitle: subtitle == null ? null : Text(subtitle),
@@ -332,7 +336,8 @@ class _RidePlannerScreenState extends State<RidePlannerScreen> {
           itemBuilder: (context, checkpoint) => option(
             key: 'location-option-${checkpoint.id}',
             icon: Icons.pin_drop_outlined,
-            title: _checkpointLabel(checkpoint),
+            title: checkpoint.name,
+            emoji: checkpoint.emoji,
             selected:
                 current?.kind == RideLocationKind.checkpoint &&
                 current?.checkpointId == checkpoint.id,
